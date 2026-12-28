@@ -1,0 +1,70 @@
+package dev.tether.app
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import okhttp3.OkHttpClient
+import uniffi.tether_core.Notification
+import uniffi.tether_core.PhoneChannel
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+class Links(context: Context) {
+    val store = PairingStore(context)
+    val statuses = MutableStateFlow<Map<String, Status>>(emptyMap())
+
+    private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
+    private val executor = Executors.newSingleThreadScheduledExecutor()
+    private val clients = mutableMapOf<String, Pair<PhoneChannel, LinkClient>>()
+
+    init {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        connectivity.registerDefaultNetworkCallback(
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    each { it.networkChanged() }
+                }
+            },
+        )
+    }
+
+    @Synchronized
+    fun sync() {
+        val pairings = store.load().associateBy { it.id }
+        for (id in clients.keys - pairings.keys) {
+            clients.remove(id)?.second?.stop()
+            statuses.update { it - id }
+        }
+        for ((id, pairing) in pairings - clients.keys) {
+            val channel = runCatching {
+                PhoneChannel(pairing.code, pairing.privateKey, pairing.publicKey)
+            }.getOrNull() ?: continue
+            val client = LinkClient(channel, http, executor) { status ->
+                statuses.update { it + (id to status) }
+            }
+            clients[id] = channel to client
+            client.start()
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        clients.values.forEach { it.second.stop() }
+        clients.clear()
+        statuses.value = emptyMap()
+    }
+
+    fun notify(notification: Notification) = each { it.notify(notification) }
+
+    fun remove(key: String) = each { it.remove(key) }
+
+    @Synchronized
+    fun unacknowledged() = clients.values.sumOf { it.first.unacknowledged().toInt() }
+
+    @Synchronized
+    private fun each(action: (LinkClient) -> Unit) {
+        clients.values.forEach { action(it.second) }
+    }
+}

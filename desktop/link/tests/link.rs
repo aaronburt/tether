@@ -4,7 +4,11 @@ use std::{
     time::Duration,
 };
 
-use tether_core::{KeyPair, Message, Notification, Refusal, Secret, SetupString};
+use futures_util::{SinkExt, StreamExt};
+use tether_core::{
+    KeyPair, LinkState, Message, Notification, PhoneChannel, Refusal, Secret, SetupString, Step,
+    generate_phone_keys,
+};
 use tether_link::{LinkError, Pairing, Status, TestPhone, Timing, Update, run};
 use tether_relay::{Limits, app};
 use tokio::{
@@ -13,6 +17,9 @@ use tokio::{
     sync::mpsc,
     task::{AbortHandle, JoinHandle},
     time::timeout,
+};
+use tokio_tungstenite::{
+    MaybeTlsStream, WebSocketStream, connect_async, tungstenite::Message as Frame,
 };
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -270,4 +277,106 @@ async fn a_secure_address_fails_cleanly_against_a_plain_server() {
         Pairing::create(&setup).await,
         Err(LinkError::Network(_))
     ));
+}
+
+struct Handset {
+    socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    channel: Arc<PhoneChannel>,
+}
+
+impl Handset {
+    async fn connect(channel: Arc<PhoneChannel>) -> Self {
+        let (mut socket, _) = connect_async(channel.relay_url()).await.unwrap();
+        socket
+            .send(Frame::text(channel.join_request()))
+            .await
+            .unwrap();
+        let mut handset = Self { socket, channel };
+        loop {
+            if handset.turn().await.contains(&Step::Changed {
+                state: LinkState::Secured,
+            }) {
+                return handset;
+            }
+        }
+    }
+
+    async fn perform(&mut self, steps: &[Step]) {
+        for step in steps {
+            match step {
+                Step::Send { frame } => self
+                    .socket
+                    .send(Frame::binary(frame.clone()))
+                    .await
+                    .unwrap(),
+                Step::Changed { .. } => {}
+                Step::Reconnect => panic!("asked to reconnect"),
+            }
+        }
+    }
+
+    async fn turn(&mut self) -> Vec<Step> {
+        let steps = match timeout(WAIT, self.socket.next())
+            .await
+            .expect("relay went quiet")
+            .unwrap()
+            .unwrap()
+        {
+            Frame::Text(text) => self.channel.received_text(text.to_string()),
+            Frame::Binary(frame) => self.channel.received_frame(frame.to_vec()),
+            _ => Vec::new(),
+        };
+        self.perform(&steps).await;
+        steps
+    }
+
+    async fn settle(&mut self) {
+        while self.channel.unacknowledged() > 0 {
+            self.turn().await;
+        }
+    }
+}
+
+fn channel_for(pairing: &Pairing) -> Arc<PhoneChannel> {
+    let keys = generate_phone_keys().unwrap();
+    PhoneChannel::new(pairing.code().encode(), keys.private_key, keys.public_key).unwrap()
+}
+
+#[tokio::test]
+async fn the_phone_app_logic_delivers_to_the_desktop() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    assert!(channel.notify(notification("before connecting")).is_empty());
+
+    let mut handset = Handset::connect(channel.clone()).await;
+    for text in ["", "emoji 🙂 ქართული 中文", "third"] {
+        let steps = channel.notify(notification(text));
+        handset.perform(&steps).await;
+        handset.settle().await;
+        assert_eq!(desktop.posted().await.text, text);
+    }
+    let steps = channel.remove("0|com.example|1".into());
+    handset.perform(&steps).await;
+    handset.settle().await;
+    assert!(matches!(desktop.next().await, Update::Removed { .. }));
+}
+
+#[tokio::test]
+async fn the_phone_resends_what_was_never_acknowledged() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    let handset = Handset::connect(channel.clone()).await;
+
+    let lost = channel.notify(notification("lost on the way"));
+    assert_eq!(lost.len(), 1);
+    assert_eq!(channel.unacknowledged(), 1);
+    drop(handset);
+
+    let mut handset = Handset::connect(channel.clone()).await;
+    handset.settle().await;
+    assert_eq!(desktop.posted().await.text, "lost on the way");
 }

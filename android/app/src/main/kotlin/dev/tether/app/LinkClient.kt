@@ -1,0 +1,134 @@
+package dev.tether.app
+
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import uniffi.tether_core.LinkState
+import uniffi.tether_core.Notification
+import uniffi.tether_core.PhoneChannel
+import uniffi.tether_core.Step
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+
+enum class Status {
+    Connecting,
+    WaitingForDesktop,
+    Connected,
+    Refused,
+}
+
+class LinkClient(
+    private val channel: PhoneChannel,
+    private val http: OkHttpClient,
+    private val executor: ScheduledExecutorService,
+    private val changed: (Status) -> Unit,
+) {
+    private var socket: WebSocket? = null
+    private var retry: ScheduledFuture<*>? = null
+    private var wait = FIRST_RETRY
+    private var stopped = false
+
+    fun start() = run { open() }
+
+    fun stop() = run {
+        stopped = true
+        retry?.cancel(false)
+        socket?.close(1000, null)
+        socket = null
+    }
+
+    fun notify(notification: Notification) = run { perform(channel.notify(notification)) }
+
+    fun remove(key: String) = run { perform(channel.remove(key)) }
+
+    fun networkChanged() = run {
+        wait = FIRST_RETRY
+        reconnect(0)
+    }
+
+    private fun run(task: () -> Unit) {
+        executor.execute(task)
+    }
+
+    private fun open() {
+        if (stopped) return
+        changed(Status.Connecting)
+        val request = runCatching { Request.Builder().url(channel.relayUrl()).build() }
+        socket = request.map { http.newWebSocket(it, Listener()) }.getOrNull()
+        if (socket == null) changed(Status.Refused)
+    }
+
+    private fun reconnect(delay: Long) {
+        if (stopped) return
+        socket?.cancel()
+        socket = null
+        retry?.cancel(false)
+        changed(Status.Connecting)
+        retry = executor.schedule(::open, delay, TimeUnit.SECONDS)
+    }
+
+    private fun backOff() {
+        reconnect(wait)
+        wait = (wait * 2).coerceAtMost(LONGEST_RETRY)
+    }
+
+    private fun perform(steps: List<Step>) {
+        for (step in steps) {
+            when (step) {
+                is Step.Send -> {
+                    if (socket?.send(step.frame.toByteString()) != true) return backOff()
+                }
+
+                is Step.Changed -> when (step.state) {
+                    LinkState.WAITING_FOR_DESKTOP -> changed(Status.WaitingForDesktop)
+                    LinkState.SECURED -> {
+                        wait = FIRST_RETRY
+                        changed(Status.Connected)
+                    }
+
+                    LinkState.REFUSED -> {
+                        reconnect(LONGEST_RETRY)
+                        changed(Status.Refused)
+                        return
+                    }
+                }
+
+                Step.Reconnect -> return backOff()
+            }
+        }
+    }
+
+    private inner class Listener : WebSocketListener() {
+        private fun current(webSocket: WebSocket, task: () -> Unit) = run {
+            if (webSocket === socket) task()
+        }
+
+        override fun onOpen(webSocket: WebSocket, response: Response) = current(webSocket) {
+            webSocket.send(channel.joinRequest())
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) = current(webSocket) {
+            perform(channel.receivedText(text))
+        }
+
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) = current(webSocket) {
+            perform(channel.receivedFrame(bytes.toByteArray()))
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) =
+            current(webSocket) { backOff() }
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
+            current(webSocket) { backOff() }
+    }
+
+    private companion object {
+        const val FIRST_RETRY = 1L
+        const val LONGEST_RETRY = 60L
+    }
+}
