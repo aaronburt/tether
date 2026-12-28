@@ -1,0 +1,295 @@
+package dev.tether.app
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import uniffi.tether_core.Notification
+import uniffi.tether_core.generatePhoneKeys
+import uniffi.tether_core.readPairingCode
+
+@Composable
+fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> Unit) {
+    val context = LocalContext.current
+    var changes by remember { mutableStateOf(0) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var removing by remember { mutableStateOf<Pairing?>(null) }
+    val pairings = remember(changes, resumed) { app.links.store.load() }
+    val statuses by app.links.statuses.collectAsState()
+    val scope = rememberCoroutineScope()
+    var testing by remember { mutableStateOf(false) }
+    var tested by remember { mutableStateOf<String?>(null) }
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    val extras = LocalExtras.current
+
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val code = result.contents ?: return@rememberLauncherForActivityResult
+        runCatching {
+            readPairingCode(code)
+            val keys = generatePhoneKeys()
+            app.links.store.add(code, keys.privateKey, keys.publicKey)
+        }.onSuccess {
+            problem = null
+            changes++
+            access.askNotifications()
+            LinkService.refresh(context)
+        }.onFailure {
+            problem = "That is not a Tether pairing code."
+        }
+    }
+    val scan = {
+        scanner.launch(
+            ScanOptions()
+                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setCaptureActivity(ScanActivity::class.java)
+                .setPrompt("")
+                .setBeepEnabled(false),
+        )
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(extras.deck)
+                .statusBarsPadding()
+                .padding(24.dp),
+        ) {
+            Text("Tether", color = extras.onDeck, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Text(summary(pairings.size), color = extras.dim)
+        }
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (!access.unrestricted) {
+                Surface(color = extras.side, shape = Corner) {
+                    Column(
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("Battery optimisation can cut the connection while the screen is off.")
+                        SecondaryButton("Keep Tether running", onClick = access.askBattery)
+                    }
+                }
+            }
+            if (pairings.isEmpty()) {
+                Text("Open Tether on Windows to show its code, then scan it here.", color = soft)
+                PrimaryButton("Scan the code on your PC", onClick = scan)
+            } else {
+                Text("Your PCs", color = soft, fontWeight = FontWeight.Medium)
+                Column {
+                    for (pairing in pairings) {
+                        PcRow(pairing, statuses[pairing.id]) { removing = pairing }
+                        HorizontalDivider()
+                    }
+                }
+                SecondaryButton("Pair another PC", onClick = scan)
+                SecondaryButton("Send test notification", enabled = !testing) {
+                    testing = true
+                    tested = null
+                    scope.launch {
+                        tested = sendTest(app, pairings.size)
+                        testing = false
+                    }
+                }
+                tested?.let { Text(it, color = soft) }
+            }
+        }
+        AppsRow(app, resumed, chooseApps)
+    }
+
+    removing?.let { pairing ->
+        UnpairSheet(
+            name = name(pairing),
+            keep = { removing = null },
+            unpair = {
+                app.links.store.remove(pairing.id)
+                removing = null
+                tested = null
+                changes++
+                LinkService.refresh(context)
+            },
+        )
+    }
+}
+
+private fun summary(paired: Int) = when (paired) {
+    0 -> "No PC paired yet"
+    1 -> "Sending notifications to your PC"
+    else -> "Sending notifications to your PCs"
+}
+
+private fun name(pairing: Pairing) =
+    "PC " + runCatching { readPairingCode(pairing.code).fingerprint }.getOrDefault("")
+
+@Composable
+private fun PcRow(pairing: Pairing, status: Status?, unpair: () -> Unit) {
+    val title = remember(pairing.id) { name(pairing) }
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    val linked = status == Status.Connected
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Cord(
+            if (linked) "M6 12C20 22 36 22 50 12" else "M6 12q8 8 16 7M50 12q-8 8-16 7",
+            if (linked) Brand else soft,
+            56,
+            24,
+            4f,
+            listOf(6 to 12, 50 to 12),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text(words(status), color = soft, fontSize = 13.sp)
+        }
+        OutlinedButton(
+            onClick = unpair,
+            shape = RoundedCornerShape(4.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.onBackground,
+            ),
+        ) { Text("Unpair") }
+    }
+}
+
+@Composable
+private fun AppsRow(app: TetherApp, resumed: Int, open: () -> Unit) {
+    val extras = LocalExtras.current
+    val summary = remember(resumed) {
+        val count = app.choices.chosen.size
+        when {
+            app.choices.allApps -> "All apps except Tether"
+            count == 0 -> "None chosen, so nothing is forwarded yet"
+            count == 1 -> "1 app chosen"
+            else -> "$count apps chosen"
+        }
+    }
+    Surface(
+        color = extras.side,
+        shape = Corner,
+        modifier = Modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = open)
+                .heightIn(min = 72.dp)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Apps to mirror", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            }
+            Text("›", fontSize = 28.sp)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UnpairSheet(name: String, keep: () -> Unit, unpair: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = keep,
+        containerColor = MaterialTheme.colorScheme.background,
+    ) {
+        Column(
+            Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Unpair $name?", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "It stops getting your notifications. Unpair on the PC too, so it can show a " +
+                    "new code.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                onClick = unpair,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                shape = Corner,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Danger,
+                    contentColor = Color.White,
+                ),
+            ) { Text("Unpair", fontWeight = FontWeight.Bold) }
+            SecondaryButton("Keep paired", onClick = keep)
+        }
+    }
+}
+
+private suspend fun sendTest(app: TetherApp, paired: Int): String {
+    val targets = app.links.statuses.value.filterValues { it == Status.Connected }.keys
+    if (targets.isEmpty()) return "Not sent, because no PC is connected."
+    val now = System.currentTimeMillis()
+    app.links.notify(
+        Notification("tether-test-$now", "Tether", "Test notification", "Sent from your phone", now),
+    )
+    var confirmed = 0
+    withTimeoutOrNull(5000) {
+        while (confirmed < targets.size) {
+            delay(200)
+            confirmed = withContext(Dispatchers.IO) { app.links.confirmed(targets) }
+        }
+    }
+    return "Test received by $confirmed of $paired paired " + if (paired == 1) "PC." else "PCs."
+}
+
+private fun words(status: Status?) = when (status) {
+    Status.Connected -> "Connected"
+    Status.WaitingForDesktop -> "Offline. It misses anything sent until it is back."
+    Status.Refused -> "The relay refused this pairing. Unpair and scan a new code."
+    Status.Connecting -> "Connecting"
+    null -> "Not running"
+}

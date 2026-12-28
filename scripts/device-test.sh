@@ -14,6 +14,7 @@ finish() {
         tail -n 60 "$work"/desktop-*.log "$work/recorder.log" || true
         docker logs tether-e2e | tail -n 60 || true
         adb logcat -d -t 300 || true
+        grep -r -A 30 '<failure' "$results" || true
     fi
     kill "${pids[@]}" || true
     docker rm -f tether-e2e >/dev/null || true
@@ -48,7 +49,7 @@ adb logcat -c
 
 grep -r 'testcase name="rustCoreEncryptsAndDecryptsOnDevice"' "$results"
 grep -r 'testcase name="twoDesktopsReceiveWhatThePhoneSendsAndNobodyElseDoes"' "$results"
-grep -r 'testcase name="appsTabIsClearOfTheSystemBarsAndOpens"' "$results"
+grep -r 'testcase name="appsScreenIsClearOfTheSystemBarsAndOpens"' "$results"
 if grep -r '<skipped' "$results"; then exit 1; fi
 
 adb logcat -d -s TetherE2E:I | grep -o 'hash [0-9a-f]\{64\}' | sort >"$work/sent"
