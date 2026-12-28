@@ -56,4 +56,4 @@ Milestone 1 is complete when all three are Done.
 | --- | --- | --- |
 | Add fuzz targets for oversized and random input | Open | Property tests exist |
 | App icons show in the Windows list and pop-up | Done | Verified by owner |
-| Skip the container, APK and end-to-end jobs when a change cannot affect them | Undecided | |
+| Skip the container, APK and end-to-end jobs when a change cannot affect them | Done | PRs run only jobs affected by the changed paths; main and nightly run everything |

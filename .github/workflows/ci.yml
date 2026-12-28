@@ -38,6 +38,81 @@ jobs:
       - id: plan
         run: scripts/release-plan.sh | tee -a "$GITHUB_OUTPUT"
 
+  changes:
+    name: Check which jobs this change affects
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.filter.outputs.desktop }}
+      relay: ${{ steps.filter.outputs.relay }}
+      android: ${{ steps.filter.outputs.android }}
+      e2e: ${{ steps.filter.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          desktop=false
+          relay=false
+          android=false
+          e2e=false
+          all=false
+
+          if [ "$EVENT_NAME" != "pull_request" ] \
+            || [ -z "$BASE_SHA" ] \
+            || [ -z "$HEAD_SHA" ] \
+            || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null \
+            || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
+            all=true
+          else
+            files="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+            if [ -z "$files" ]; then
+              all=true
+            fi
+            while IFS= read -r path; do
+              [ -z "$path" ] && continue
+              case "$path" in
+                docs/*.md|README.md|AGENTS.md|*/README.md)
+                  ;;
+                .github/workflows/ci.yml|Cargo.toml|Cargo.lock|core/*)
+                  all=true
+                  ;;
+                desktop/link/*)
+                  desktop=true
+                  relay=true
+                  android=true
+                  e2e=true
+                  ;;
+                desktop/*|scripts/update-test.sh|scripts/release-desktop.sh)
+                  desktop=true
+                  ;;
+                server/*|android/*|scripts/device-test.sh)
+                  relay=true
+                  android=true
+                  e2e=true
+                  ;;
+              esac
+            done <<< "$files"
+          fi
+
+          if [ "$all" = true ]; then
+            desktop=true
+            relay=true
+            android=true
+            e2e=true
+          fi
+
+          {
+            echo "desktop=$desktop"
+            echo "relay=$relay"
+            echo "android=$android"
+            echo "e2e=$e2e"
+          } | tee -a "$GITHUB_OUTPUT"
+
   core:
     name: Encryption and core tests
     runs-on: ubuntu-latest
@@ -51,6 +126,8 @@ jobs:
 
   desktop-tests:
     name: Windows desktop tests
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
@@ -61,7 +138,8 @@ jobs:
 
   desktop-installer:
     name: Windows installers build and the app starts
-    needs: plan
+    needs: [plan, changes]
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
@@ -111,6 +189,8 @@ jobs:
 
   desktop-update:
     name: "Windows update installs only when signed (${{ matrix.installer }})"
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -129,6 +209,8 @@ jobs:
 
   relay-image:
     name: Relay container starts and prints a setup string
+    needs: changes
+    if: needs.changes.outputs.relay == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -161,7 +243,8 @@ jobs:
 
   android-build:
     name: Android build and lint
-    needs: plan
+    needs: [plan, changes]
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     outputs:
       signed: ${{ steps.keystore.outputs.signed }}
@@ -240,7 +323,11 @@ jobs:
 
   android-device:
     name: "End to end: phone, two PCs and a listener"
-    needs: [relay-image, android-build]
+    needs: [changes, relay-image, android-build]
+    if: >-
+      needs.changes.outputs.e2e == 'true' &&
+      needs.relay-image.result == 'success' &&
+      needs.android-build.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
