@@ -25,7 +25,7 @@
         android:allowBackup="false"
         android:icon="@drawable/icon"
         android:label="@string/app_name"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight"
+        android:theme="@style/Theme.Tether"
         android:usesCleartextTraffic="true"
         tools:ignore="BatteryLife">
         <activity

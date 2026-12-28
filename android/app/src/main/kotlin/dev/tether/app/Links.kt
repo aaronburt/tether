@@ -67,6 +67,11 @@ class Links(context: Context) {
     ).get()
 
     @Synchronized
+    fun confirmed(ids: Set<String>): Int = executor.submit(
+        Callable { ids.count { clients[it]?.first?.unacknowledged() == 0u } },
+    ).get()
+
+    @Synchronized
     private fun each(action: (LinkClient) -> Unit) {
         clients.values.forEach { action(it.second) }
     }

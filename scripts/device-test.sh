@@ -48,6 +48,7 @@ adb logcat -c
 
 grep -r 'testcase name="rustCoreEncryptsAndDecryptsOnDevice"' "$results"
 grep -r 'testcase name="twoDesktopsReceiveWhatThePhoneSendsAndNobodyElseDoes"' "$results"
+grep -r 'testcase name="appsTabIsClearOfTheSystemBarsAndOpens"' "$results"
 if grep -r '<skipped' "$results"; then exit 1; fi
 
 adb logcat -d -s TetherE2E:I | grep -o 'hash [0-9a-f]\{64\}' | sort >"$work/sent"
