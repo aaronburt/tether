@@ -24,3 +24,4 @@ shared=(core Cargo.toml Cargo.lock ':(exclude)core/tests')
 
 plan desktop "${shared[@]}" desktop/app desktop/link/Cargo.toml desktop/link/src ':(exclude)desktop/link/src/bin'
 plan android "${shared[@]}" android ':(exclude)android/README.md' ':(exclude)android/app/src/androidTest'
+plan relay "${shared[@]}" server ':(exclude)server/tests' ':(exclude)server/README.md' ':(exclude)server/compose.yaml'

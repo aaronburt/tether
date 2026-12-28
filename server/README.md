@@ -12,7 +12,7 @@ HTTPS, such as Caddy or Traefik. No proxy is included.
 git clone https://github.com/aaronburt/tether
 cd tether/server
 echo "TETHER_PUBLIC_URL=wss://relay.example.com" > .env
-docker compose up -d --build
+docker compose up -d
 docker compose exec relay tether-relay setup
 ```
 
@@ -49,9 +49,12 @@ Put these in `server/.env`.
 ## Update
 
 ```
-git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
+
+Each relay release publishes `ghcr.io/aaronburt/tether-relay:latest` and a
+numbered tag such as `:0.3`.
 
 ## Limits
 

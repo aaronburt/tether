@@ -4,7 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ["v*"]
   schedule:
     - cron: "17 3 * * *"
 
@@ -30,6 +29,8 @@ jobs:
       android_version: ${{ steps.plan.outputs.android_version }}
       android_code: ${{ steps.plan.outputs.android_code }}
       android_release: ${{ steps.plan.outputs.android_release }}
+      relay_version: ${{ steps.plan.outputs.relay_version }}
+      relay_release: ${{ steps.plan.outputs.relay_release }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -74,8 +75,22 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.plan.outputs.desktop_version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: |
-          echo "{\"version\":\"$VERSION.0\"}" > "$RUNNER_TEMP/version.json"
+          config="{\"version\":\"$VERSION.0\"}"
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            if [ -z "$UPDATER_PUBKEY" ]; then
+              echo "::error::TAURI_SIGNING_PRIVATE_KEY is set but the TAURI_UPDATER_PUBKEY variable is not (see desktop/README.md)"
+              exit 1
+            fi
+            config=$(jq -nc --arg version "$VERSION.0" --arg pubkey "$UPDATER_PUBKEY" \
+              '{version: $version, plugins: {updater: {pubkey: $pubkey}}, bundle: {createUpdaterArtifacts: true}}')
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            echo "::warning::These installers cannot update themselves: the TAURI_SIGNING_PRIVATE_KEY secret is not set (see desktop/README.md)"
+          fi
+          echo "$config" > "$RUNNER_TEMP/version.json"
           npx --yes @tauri-apps/cli@2.13.1 build --bundles nsis,msi --config "$RUNNER_TEMP/version.json" -- --locked
       - name: Check the app starts and stays running
         shell: pwsh
@@ -90,7 +105,27 @@ jobs:
           path: |
             target/release/bundle/nsis/*.exe
             target/release/bundle/msi/*.msi
+            target/release/bundle/nsis/*.sig
+            target/release/bundle/msi/*.sig
           if-no-files-found: error
+
+  desktop-update:
+    name: "Windows update installs only when signed (${{ matrix.installer }})"
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        installer: [nsis, msi]
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Update an installed app with genuine, altered and replayed releases
+        shell: bash
+        run: scripts/update-test.sh ${{ matrix.installer }}
 
   relay-image:
     name: Relay container starts and prints a setup string
@@ -114,32 +149,6 @@ jobs:
           docker compose up -d --no-build
           curl --fail --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/health
           docker compose exec -T relay tether-relay setup | grep -q '^tether-setup:1:'
-
-  publish-relay:
-    name: Publish the relay image
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [core, desktop-tests, desktop-installer, relay-image, android-build, android-device]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v6
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: server/Dockerfile
-          push: true
-          tags: |
-            ghcr.io/aaronburt/tether-relay:latest
-            ghcr.io/aaronburt/tether-relay:${{ github.ref_name }}
-          cache-from: type=gha
 
   android-build:
     name: Android build and lint
@@ -294,8 +303,9 @@ jobs:
       !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.plan.result == 'success' && needs.core.result == 'success' &&
       needs.desktop-tests.result == 'success' && needs.desktop-installer.result == 'success' &&
-      needs.relay-image.result == 'success' && needs.android-device.result == 'success'
-    needs: [plan, core, desktop-tests, desktop-installer, relay-image, android-build, android-device]
+      needs.relay-image.result == 'success' && needs.desktop-update.result == 'success' &&
+      needs.android-device.result == 'success'
+    needs: [plan, core, desktop-tests, desktop-installer, desktop-update, relay-image, android-build, android-device]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -308,14 +318,15 @@ jobs:
         with:
           name: tether-windows-installer
           path: desktop
+      - uses: actions/checkout@v6
+        if: needs.plan.outputs.desktop_release == 'true'
+        with:
+          path: source
       - name: Release the Windows app
         if: needs.plan.outputs.desktop_release == 'true'
         env:
           VERSION: ${{ needs.plan.outputs.desktop_version }}
-        run: |
-          gh release view "desktop-v$VERSION" > /dev/null 2>&1 && exit 0
-          gh release create "desktop-v$VERSION" desktop/nsis/*.exe desktop/msi/*.msi \
-            --target "$GITHUB_SHA" --title "Tether for Windows $VERSION" --generate-notes
+        run: source/scripts/release-desktop.sh "$VERSION" desktop
       - uses: actions/download-artifact@v7
         if: needs.plan.outputs.android_release == 'true' && needs.android-build.result == 'success' && needs.android-build.outputs.signed == 'true'
         with:
@@ -330,3 +341,44 @@ jobs:
           mv android/app-release.apk "android/tether-$VERSION.apk"
           gh release create "android-v$VERSION" "android/tether-$VERSION.apk" \
             --target "$GITHUB_SHA" --title "Tether for Android $VERSION" --generate-notes
+
+  publish-relay:
+    name: Publish the relay image
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.plan.outputs.relay_release == 'true' &&
+      needs.plan.result == 'success' && needs.core.result == 'success' &&
+      needs.relay-image.result == 'success' && needs.android-device.result == 'success'
+    needs: [plan, core, relay-image, android-device]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.plan.outputs.relay_version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          push: true
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            ghcr.io/aaronburt/tether-relay:latest
+            ghcr.io/aaronburt/tether-relay:${{ env.VERSION }}
+          cache-from: type=gha
+      - name: Record the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "relay-v$VERSION" > /dev/null 2>&1 && exit 0
+          gh release create "relay-v$VERSION" --target "$GITHUB_SHA" --latest=false \
+            --title "Tether relay $VERSION" \
+            --notes "Container image ghcr.io/aaronburt/tether-relay:$VERSION. Update with: docker compose pull && docker compose up -d"

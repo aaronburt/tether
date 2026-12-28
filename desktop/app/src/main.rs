@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod store;
+mod updates;
 
 use std::{collections::VecDeque, sync::Mutex};
 
@@ -36,6 +37,7 @@ struct Inner {
     status: String,
     problem: Option<String>,
     notifications: VecDeque<Entry>,
+    update: Option<String>,
 }
 
 #[derive(Default)]
@@ -48,6 +50,7 @@ struct View {
     problem: Option<String>,
     qr: Option<String>,
     notifications: Vec<Entry>,
+    update: Option<String>,
 }
 
 fn qr(pairing: &Pairing) -> Option<String> {
@@ -66,6 +69,7 @@ fn view_of(inner: &Inner) -> View {
             .filter(|pairing| pairing.phone.is_none())
             .and_then(qr),
         notifications: inner.notifications.iter().cloned().collect(),
+        update: inner.update.clone(),
     }
 }
 
@@ -190,6 +194,7 @@ async fn unpair(app: AppHandle, without_relay: bool) -> Result<(), String> {
         let generation = inner.generation + 1;
         *inner = Inner {
             generation,
+            update: inner.update.take(),
             ..Inner::default()
         };
     }
@@ -239,10 +244,17 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Shared::default())
-        .invoke_handler(tauri::generate_handler![view, set_up, unpair])
+        .invoke_handler(tauri::generate_handler![
+            view,
+            set_up,
+            unpair,
+            updates::install_update
+        ])
         .setup(|app| {
             tray(app.handle())?;
+            updates::watch(app.handle());
             let shared = app.state::<Shared>();
             let mut inner = shared.0.lock().expect("state lock");
             match store::load() {

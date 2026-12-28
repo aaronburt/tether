@@ -22,6 +22,8 @@ function item(notification) {
 
 function render(view) {
   report(view.problem);
+  byId("update").hidden = !view.update;
+  byId("update-text").textContent = view.update ? `Tether ${view.update} is available.` : "";
   byId("setup").hidden = view.set_up;
   byId("running").hidden = !view.set_up;
   byId("status").textContent = view.status;
@@ -54,6 +56,19 @@ byId("unpair").addEventListener("click", async () => {
     if (confirm(`The relay could not be told: ${error}\n\nForget the pairing on this PC anyway?`)) {
       await invoke("unpair", { withoutRelay: true });
     }
+  }
+});
+
+byId("update-install").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  report();
+  try {
+    await invoke("install_update");
+  } catch (error) {
+    report(String(error));
+  } finally {
+    button.disabled = false;
   }
 });
 

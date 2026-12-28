@@ -15,11 +15,19 @@ Milestone 1 is in progress. Nothing here is ready for use yet.
 
 ## Releases
 
-A merge into `main` builds the Windows `.exe` and `.msi` and the Android `.apk`.
-After the tests pass, an app is released only if it changed since its last
-release, including changes to `core/`. Each app has its own `major.minor`
-number (`desktop-v0.3`, `android-v0.5`). The minor number goes up by one per
+A merge into `main` builds the Windows `.exe` and `.msi`, the Android `.apk` and
+the relay image. After the tests pass, each is released only if it changed since
+its last release, including changes to `core/`. Each has its own `major.minor`
+number (`desktop-v0.3`, `android-v0.5`, `relay-v0.2`). The minor number goes up by one per
 release; the major number is `VERSION_MAJOR` in `.github/workflows/ci.yml`.
+
+## Updating
+
+| Part | How |
+| --- | --- |
+| Windows app | [Updates itself](desktop/README.md#updates) after you confirm |
+| Android app | [Obtainium](android/README.md#automatic-updates) |
+| Relay | `docker compose pull && docker compose up -d` ([guide](server/README.md#update)) |
 
 ## Test
 
