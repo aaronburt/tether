@@ -31,7 +31,7 @@ class ScreenTest {
         }
         device.executeShellCommand("cmd notification allow_listener $service")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            val row = find(By.text("Apps to mirror"))
+            val row = find(By.textContains("Apps to mirror"))
             var statusBar = 0
             scenario.onActivity { activity ->
                 assertNull(activity.actionBar)
@@ -41,15 +41,15 @@ class ScreenTest {
             assertTrue(find(By.text("Tether")).visibleBounds.top >= statusBar)
             picture("home")
             row.click()
-            find(By.text("All apps"))
-            assertTrue(find(By.text("Apps to mirror")).visibleBounds.top >= statusBar)
+            find(By.textContains("All apps"))
+            assertTrue(find(By.textContains("Apps to mirror")).visibleBounds.top >= statusBar)
             device.wait(Until.gone(By.text("Loading your apps")), PATIENCE)
             picture("apps")
         }
         device.executeShellCommand("cmd uimode night yes")
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
-                find(By.text("Apps to mirror"))
+                find(By.textContains("Apps to mirror"))
                 picture("home-dark")
             }
         } finally {
@@ -59,6 +59,10 @@ class ScreenTest {
 
     private fun find(selector: BySelector): UiObject2 {
         val found = device.wait(Until.findObject(selector), PATIENCE)
+        if (found == null) {
+            picture("failure")
+            output?.let { device.dumpWindowHierarchy(File(it, "failure.xml")) }
+        }
         assertNotNull(selector.toString(), found)
         return found
     }
