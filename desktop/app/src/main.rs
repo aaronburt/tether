@@ -8,7 +8,7 @@ use std::{collections::VecDeque, sync::Mutex};
 use qrcode::{QrCode, render::svg};
 use serde::Serialize;
 use tauri::{
-    AppHandle, Emitter, Manager, State, WindowEvent,
+    AppHandle, Emitter, Manager, WindowEvent,
     async_runtime::{JoinHandle, spawn},
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -34,7 +34,7 @@ struct Inner {
     pairing: Option<Pairing>,
     link: Option<JoinHandle<()>>,
     generation: u64,
-    status: String,
+    status: Option<Status>,
     problem: Option<String>,
     notifications: VecDeque<Entry>,
     update: Option<String>,
@@ -46,7 +46,11 @@ struct Shared(Mutex<Inner>);
 #[derive(Clone, Serialize)]
 struct View {
     set_up: bool,
-    status: String,
+    paired: bool,
+    link: &'static str,
+    detail: String,
+    relay: Option<String>,
+    version: String,
     problem: Option<String>,
     qr: Option<String>,
     notifications: Vec<Entry>,
@@ -58,10 +62,18 @@ fn qr(pairing: &Pairing) -> Option<String> {
     Some(code.render::<svg::Color>().min_dimensions(320, 320).build())
 }
 
-fn view_of(inner: &Inner) -> View {
+fn view_of(app: &AppHandle) -> View {
+    let version = app.package_info().version.to_string();
+    let shared = app.state::<Shared>();
+    let inner = shared.0.lock().expect("state lock");
+    let (link, detail) = link(inner.status.as_ref());
     View {
         set_up: inner.pairing.is_some(),
-        status: inner.status.clone(),
+        paired: inner.pairing.as_ref().is_some_and(|p| p.phone.is_some()),
+        link,
+        detail,
+        relay: inner.pairing.as_ref().map(|p| p.relay.clone()),
+        version: short(&version).to_string(),
         problem: inner.problem.clone(),
         qr: inner
             .pairing
@@ -74,19 +86,21 @@ fn view_of(inner: &Inner) -> View {
 }
 
 fn publish(app: &AppHandle) {
-    let shared = app.state::<Shared>();
-    let view = view_of(&shared.0.lock().expect("state lock"));
-    let _ = app.emit("state", view);
+    let _ = app.emit("state", view_of(app));
 }
 
-fn words(status: &Status) -> String {
+fn link(status: Option<&Status>) -> (&'static str, String) {
     match status {
-        Status::Connecting => "Connecting to the relay".into(),
-        Status::WaitingForPhone => "Waiting for the phone".into(),
-        Status::Secured => "Connected to the phone".into(),
-        Status::Offline { why } => format!("Offline: {why}"),
-        Status::Refused(reason) => format!("Refused: {}", describe(reason)),
+        None | Some(Status::Connecting) => ("connecting", String::new()),
+        Some(Status::WaitingForPhone) => ("waiting", String::new()),
+        Some(Status::Secured) => ("secured", String::new()),
+        Some(Status::Offline { why }) => ("offline", why.clone()),
+        Some(Status::Refused(reason)) => ("refused", describe(reason).to_string()),
     }
+}
+
+pub(crate) fn short(version: &str) -> &str {
+    version.strip_suffix(".0").unwrap_or(version)
 }
 
 fn apply(app: &AppHandle, generation: u64, update: Update) {
@@ -98,7 +112,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             return;
         }
         match update {
-            Update::Status(status) => inner.status = words(&status),
+            Update::Status(status) => inner.status = Some(status),
             Update::Paired(pairing) => {
                 inner.problem = store::save(&pairing).err();
                 inner.pairing = Some(*pairing);
@@ -148,8 +162,8 @@ impl<T> Drop for StopOnDrop<T> {
 }
 
 #[tauri::command]
-fn view(shared: State<'_, Shared>) -> View {
-    view_of(&shared.0.lock().expect("state lock"))
+fn view(app: AppHandle) -> View {
+    view_of(&app)
 }
 
 #[tauri::command]

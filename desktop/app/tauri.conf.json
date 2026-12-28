@@ -12,8 +12,11 @@
       {
         "label": "main",
         "title": "Tether",
-        "width": 440,
-        "height": 640
+        "width": 960,
+        "height": 540,
+        "minWidth": 760,
+        "minHeight": 480,
+        "center": true
       }
     ],
     "security": {

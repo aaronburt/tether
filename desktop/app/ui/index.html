@@ -3,38 +3,117 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
     <title>Tether</title>
     <link rel="stylesheet" href="style.css">
     <script src="app.js" defer></script>
   </head>
   <body>
-    <p id="problem" role="alert" hidden></p>
+    <svg xmlns="http://www.w3.org/2000/svg" hidden>
+      <symbol id="i-bell" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 11.5V7a5 5 0 0 1 10 0v4.5M1.5 11.5h13M6.5 14h3"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="1.5" width="8" height="13" rx="1.5"/><path d="M7 12h2"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M10.3 2h3.4l.5 2.7 1.7.7 2.3-1.6 2.4 2.4-1.6 2.3.7 1.7 2.3.5v3.4l-2.7.5-.7 1.7 1.6 2.3-2.4 2.4-2.3-1.6-1.7.7-.5 2.3h-3.4l-.5-2.7-1.7-.7-2.3 1.6-2.4-2.4 1.6-2.3-.7-1.7L2 13.7v-3.4l2.7-.5.7-1.7-1.6-2.3 2.4-2.4 2.3 1.6 1.7-.7z"/></symbol>
+      <symbol id="i-close" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></symbol>
+    </svg>
 
-    <p id="update" hidden>
+    <div id="update" class="banner" hidden>
       <span id="update-text"></span>
       <button id="update-install" type="button">Update and restart</button>
-    </p>
+    </div>
 
-    <section id="setup" hidden>
-      <h1>Set up Tether</h1>
-      <p>Paste the setup string from your relay.</p>
-      <form id="setup-form">
-        <textarea id="setup-string" rows="5" required spellcheck="false"></textarea>
-        <button type="submit">Continue</button>
+    <div id="problem" class="banner" role="alert" hidden><span id="problem-text"></span><button id="problem-dismiss" type="button" aria-label="Dismiss"><svg width="14" height="14" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+
+    <div id="frame">
+      <nav id="sidebar" aria-label="Sections" hidden>
+        <div class="nav">
+          <button id="nav-home" type="button"><svg width="18" height="18" aria-hidden="true"><use id="nav-home-icon" href="#i-bell"/></svg><span id="nav-home-label">Notifications</span></button>
+          <button id="nav-settings" type="button"><svg width="18" height="18" aria-hidden="true"><use href="#i-gear"/></svg>Settings</button>
+        </div>
+        <div class="me">
+          <button id="avatar" type="button" aria-label="Open settings"><svg width="18" height="18" aria-hidden="true"><use href="#i-phone"/></svg><span id="dot"></span></button>
+          <div role="status">
+            <div id="status"></div>
+            <div id="detail"></div>
+          </div>
+        </div>
+      </nav>
+
+      <main>
+        <section id="setup" hidden>
+          <form id="setup-form" class="card">
+            <h1>Connect this PC to your relay</h1>
+            <p>Your phone's notifications travel through it, encrypted.</p>
+            <label for="setup-string">Setup string from your relay</label>
+            <textarea id="setup-string" rows="4" required spellcheck="false" placeholder="Paste it here"></textarea>
+            <button id="setup-submit" type="submit" class="primary">Continue</button>
+          </form>
+        </section>
+
+        <section id="notifications-view" hidden>
+          <header><svg width="18" height="18" aria-hidden="true"><use href="#i-bell"/></svg><h1>Notifications</h1></header>
+          <div class="scroll">
+            <ul id="notifications" aria-label="Notifications"></ul>
+            <div id="empty" class="centred">
+              <h2>No notifications yet</h2>
+              <p>New ones from the apps you chose on your phone show up here.</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="pairing" hidden>
+          <header><svg width="18" height="18" aria-hidden="true"><use href="#i-phone"/></svg><h1>Pair your phone</h1></header>
+          <div class="scroll">
+            <div class="centred">
+              <div class="code"><img id="qr" alt="Pairing code"></div>
+              <h2>Scan this with Tether on your phone</h2>
+              <p>It links this one phone to this PC. Don't share a picture of it.</p>
+              <p id="pairing-waits" class="warning" hidden>The code starts working once this PC reaches your relay.</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="settings" hidden>
+          <header><svg width="18" height="18" aria-hidden="true"><use href="#i-gear"/></svg><h1>Settings</h1></header>
+          <div class="scroll groups">
+            <h2>Phone</h2>
+            <div class="row">
+              <div>
+                <strong id="phone-title"></strong>
+                <p id="phone-text"></p>
+              </div>
+              <button id="unpair" type="button" class="danger">Unpair</button>
+            </div>
+            <h2>Relay</h2>
+            <div class="row">
+              <div>
+                <strong id="relay-state"></strong>
+                <p id="relay"></p>
+                <p>To use a different relay, unpair and paste its setup string.</p>
+              </div>
+            </div>
+            <h2>About</h2>
+            <div class="row">
+              <div>
+                <strong id="version"></strong>
+                <p>Closing the window leaves Tether in the tray.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="confirm" aria-labelledby="confirm-title">
+      <form method="dialog">
+        <div class="body">
+          <h2 id="confirm-title">Unpair this PC?</h2>
+          <p id="confirm-text">Notifications stop arriving. To pair again, your phone has to scan a new code.</p>
+        </div>
+        <div class="actions">
+          <button value="cancel" class="quiet" autofocus>Cancel</button>
+          <button id="confirm-ok" value="ok" class="danger">Unpair</button>
+        </div>
       </form>
-    </section>
-
-    <section id="running" hidden>
-      <header>
-        <span id="status"></span>
-        <button id="unpair" type="button">Unpair</button>
-      </header>
-      <div id="pairing" hidden>
-        <p>Scan this code with Tether on your phone.</p>
-        <img id="qr" alt="Pairing code">
-      </div>
-      <p id="empty">No notifications yet.</p>
-      <ul id="notifications"></ul>
-    </section>
+    </dialog>
   </body>
 </html>
