@@ -4,7 +4,10 @@ cd "$(dirname "$0")/.."
 
 work=$(mktemp -d)
 image=ghcr.io/aaronburt/tether-relay:latest
-results=android/app/build/outputs/androidTest-results/connected
+apk=android/app/build/outputs/apk/debug/app-debug.apk
+test_apk=android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+screens=android/app/build/outputs/screens
+device_screens=/sdcard/Android/media/dev.tether.app/screens
 test_client=target/debug/tether-test
 pids=()
 
@@ -14,8 +17,10 @@ finish() {
         tail -n 60 "$work"/desktop-*.log "$work/recorder.log" || true
         docker logs tether-e2e | tail -n 60 || true
         adb logcat -d -t 300 || true
-        grep -r -A 30 '<failure' "$results" || true
+        cat "$work/instrumentation.log" || true
     fi
+    mkdir -p "$screens"
+    adb pull "$device_screens/." "$screens" || true
     kill "${pids[@]}" || true
     docker rm -f tether-e2e >/dev/null || true
     exit "$status"
@@ -42,15 +47,21 @@ adb reverse tcp:8080 tcp:8080
 adb logcat -G 4M
 adb logcat -c
 
-(cd android && ./gradlew --console=plain -Ptether.abis=x86_64 \
-    "-Pandroid.testInstrumentationRunnerArguments.pairingCodeA=${codes[0]}" \
-    "-Pandroid.testInstrumentationRunnerArguments.pairingCodeB=${codes[1]}" \
-    connectedDebugAndroidTest)
+adb install -r -t "$apk"
+adb install -r -t "$test_apk"
+adb shell am instrument -w -r \
+    -e pairingCodeA "'${codes[0]}'" \
+    -e pairingCodeB "'${codes[1]}'" \
+    -e additionalTestOutputDir "$device_screens" \
+    dev.tether.app.test/androidx.test.runner.AndroidJUnitRunner >"$work/instrumentation.log"
 
-grep -r 'testcase name="rustCoreEncryptsAndDecryptsOnDevice"' "$results"
-grep -r 'testcase name="twoDesktopsReceiveWhatThePhoneSendsAndNobodyElseDoes"' "$results"
-grep -r 'testcase name="appsScreenIsClearOfTheSystemBarsAndOpens"' "$results"
-if grep -r '<skipped' "$results"; then exit 1; fi
+for name in rustCoreEncryptsAndDecryptsOnDevice \
+    twoDesktopsReceiveWhatThePhoneSendsAndNobodyElseDoes \
+    appsScreenIsClearOfTheSystemBarsAndOpens; do
+    grep -q "test=$name" "$work/instrumentation.log"
+done
+grep -q '^OK (' "$work/instrumentation.log"
+if grep -qE 'INSTRUMENTATION_STATUS_CODE: -[234]' "$work/instrumentation.log"; then exit 1; fi
 
 adb logcat -d -s TetherE2E:I | grep -o 'hash [0-9a-f]\{64\}' | sort >"$work/sent"
 test "$(wc -l <"$work/sent")" -eq 306

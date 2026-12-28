@@ -69,7 +69,10 @@ class ScreenTest {
 
     private fun picture(name: String) {
         device.waitForIdle()
-        output?.let { device.takeScreenshot(File(it, "$name.png")) }
+        output?.let {
+            File(it).mkdirs()
+            device.takeScreenshot(File(it, "$name.png"))
+        }
     }
 
     private companion object {

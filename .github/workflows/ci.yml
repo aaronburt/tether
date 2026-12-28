@@ -139,6 +139,7 @@ jobs:
           file: server/Dockerfile
           load: true
           tags: ghcr.io/aaronburt/tether-relay:latest
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Start it the way the install guide does
@@ -149,6 +150,14 @@ jobs:
           docker compose up -d --no-build
           curl --fail --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/health
           docker compose exec -T relay tether-relay setup | grep -q '^tether-setup:1:'
+      - name: Save the tested image for the later jobs
+        run: docker save ghcr.io/aaronburt/tether-relay:latest | gzip > tether-relay.tar.gz
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tether-relay-image
+          path: tether-relay.tar.gz
+          compression-level: 0
+          if-no-files-found: error
 
   android-build:
     name: Android build and lint
@@ -211,11 +220,17 @@ jobs:
           ./gradlew --console=plain
           -Ptether.version=${{ needs.plan.outputs.android_version }}
           -Ptether.versionCode=${{ needs.plan.outputs.android_code }}
-          assembleDebug assembleRelease lintDebug
+          assembleDebug assembleDebugAndroidTest assembleRelease lintDebug
       - uses: actions/upload-artifact@v6
         with:
           name: tether-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tether-test-apk
+          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: steps.keystore.outputs.signed == 'true'
         with:
@@ -225,6 +240,7 @@ jobs:
 
   android-device:
     name: "End to end: phone, two PCs and a listener"
+    needs: [relay-image, android-build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -232,25 +248,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Install Rust targets
-        run: |
-          rustup toolchain install stable --profile minimal && rustup default stable
-          rustup target add x86_64-linux-android
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo install cargo-ndk --locked --version 4.1.2
-      - uses: actions/cache@v5
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ github.job }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/*') }}-${{ github.sha }}
-          restore-keys: |
-            gradle-${{ github.job }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/*') }}-
-            gradle-${{ github.job }}-
-      - name: Install Android SDK packages
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platforms;android-37.2" "build-tools;37.0.0" "ndk;29.0.14206865" > /dev/null
       - name: Allow the emulator to use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -275,18 +275,19 @@ jobs:
           script: echo "Snapshot created"
       - name: Build the desktop test client
         run: cargo build --locked -p tether-link
-      - uses: docker/setup-buildx-action@v3
-      - name: Build the relay container
-        uses: docker/build-push-action@v6
+      - uses: actions/download-artifact@v7
         with:
-          context: .
-          file: server/Dockerfile
-          load: true
-          tags: ghcr.io/aaronburt/tether-relay:latest
-          cache-from: type=gha
-      - name: Build the test apps
-        working-directory: android
-        run: ./gradlew --console=plain -Ptether.abis=x86_64 assembleDebug assembleDebugAndroidTest
+          name: tether-relay-image
+      - name: Load the tested relay image
+        run: docker load --input tether-relay.tar.gz
+      - uses: actions/download-artifact@v7
+        with:
+          name: tether-apk
+          path: android/app/build/outputs/apk/debug
+      - uses: actions/download-artifact@v7
+        with:
+          name: tether-test-apk
+          path: android/app/build/outputs/apk/androidTest/debug
       - name: Send a notification from the emulator to the desktop client
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -300,9 +301,7 @@ jobs:
         if: always()
         with:
           name: tether-screens
-          path: |
-            android/app/build/outputs/connected_android_test_additional_output/**/*.png
-            android/app/build/outputs/connected_android_test_additional_output/**/*.xml
+          path: android/app/build/outputs/screens
           if-no-files-found: ignore
 
   release:
@@ -365,23 +364,20 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.relay_version }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/download-artifact@v7
+        with:
+          name: tether-relay-image
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: server/Dockerfile
-          push: true
-          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          tags: |
-            ghcr.io/aaronburt/tether-relay:latest
-            ghcr.io/aaronburt/tether-relay:${{ env.VERSION }}
-          cache-from: type=gha
+      - name: Push the tested image
+        run: |
+          docker load --input tether-relay.tar.gz
+          docker tag ghcr.io/aaronburt/tether-relay:latest "ghcr.io/aaronburt/tether-relay:$VERSION"
+          docker push "ghcr.io/aaronburt/tether-relay:$VERSION"
+          docker push ghcr.io/aaronburt/tether-relay:latest
       - name: Record the release
         env:
           GH_TOKEN: ${{ github.token }}
