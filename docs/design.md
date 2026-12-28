@@ -28,7 +28,9 @@ channel ID, channel token, desktop public key and pre-shared secret. It never
 carries the relay key.
 
 The desktop keeps its pairing in Windows Credential Manager. The phone keeps its
-list of pairings in a file encrypted with an Android Keystore key.
+list of pairings in a file encrypted with an Android Keystore key. On Android,
+a failure to read or decrypt that file falls back to an empty list; this risk
+is accepted for milestone 1.
 
 ## Pairing
 
@@ -56,7 +58,11 @@ Unpairing on the phone only forgets them on the phone.
    does a new handshake and gets new session keys.
 
 Failed connections are retried with a delay that doubles up to 60 seconds.
-`wss://` is the normal transport. `ws://` is for a LAN or development.
+`wss://` is the normal transport. `ws://` is for a LAN or development; over
+`ws://`, Noise still encrypts every session frame, but `relay_key` (during
+register and revoke) and the channel `token` (during join) travel in plaintext
+JSON. Android keeps `usesCleartextTraffic` enabled so LAN and development
+`ws://` relays continue to work.
 
 ## Messages
 
