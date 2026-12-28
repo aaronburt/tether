@@ -1,0 +1,147 @@
+//! The two strings a person moves between devices.
+//!
+//! The relay prints a setup string that is pasted into the desktop. The desktop
+//! shows a pairing code as a QR code that the phone scans.
+
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use zeroize::Zeroizing;
+
+use crate::{ChannelId, Error, PublicKey, Secret};
+
+const SETUP_PREFIX: &str = "tether-setup:1:";
+const PAIR_PREFIX: &str = "tether-pair:1:";
+const MAX_CODE: usize = 4096;
+const MAX_RELAY: usize = 2048;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetupString {
+    /// `wss://` address, or `ws://` on a local network or in development.
+    pub relay: String,
+    pub relay_key: Secret,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PairingCode {
+    pub relay: String,
+    pub channel: ChannelId,
+    pub token: Secret,
+    pub desktop_key: PublicKey,
+    pub psk: Secret,
+}
+
+fn valid_relay(relay: &str) -> bool {
+    let host = relay
+        .strip_prefix("wss://")
+        .or_else(|| relay.strip_prefix("ws://"));
+    relay.len() <= MAX_RELAY
+        && host.is_some_and(|h| !h.is_empty() && !h.starts_with('/'))
+        && !relay.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+fn encode<T: Serialize>(prefix: &str, value: &T) -> String {
+    let json = Zeroizing::new(serde_json::to_vec(value).expect("plain struct"));
+    format!("{prefix}{}", URL_SAFE_NO_PAD.encode(json.as_slice()))
+}
+
+fn decode<T: DeserializeOwned>(prefix: &str, code: &str) -> Result<T, Error> {
+    let code = code.trim();
+    if code.len() > MAX_CODE {
+        return Err(Error::InvalidCode);
+    }
+    let body = code.strip_prefix(prefix).ok_or(Error::InvalidCode)?;
+    let json = Zeroizing::new(
+        URL_SAFE_NO_PAD
+            .decode(body)
+            .map_err(|_| Error::InvalidCode)?,
+    );
+    serde_json::from_slice(&json).map_err(|_| Error::InvalidCode)
+}
+
+impl SetupString {
+    pub fn encode(&self) -> String {
+        encode(SETUP_PREFIX, self)
+    }
+
+    pub fn parse(code: &str) -> Result<Self, Error> {
+        let value: Self = decode(SETUP_PREFIX, code)?;
+        valid_relay(&value.relay)
+            .then_some(value)
+            .ok_or(Error::InvalidCode)
+    }
+}
+
+impl PairingCode {
+    pub fn encode(&self) -> String {
+        encode(PAIR_PREFIX, self)
+    }
+
+    pub fn parse(code: &str) -> Result<Self, Error> {
+        let value: Self = decode(PAIR_PREFIX, code)?;
+        valid_relay(&value.relay)
+            .then_some(value)
+            .ok_or(Error::InvalidCode)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn pairing() -> PairingCode {
+        PairingCode {
+            relay: "wss://relay.example.com".into(),
+            channel: ChannelId::generate().unwrap(),
+            token: Secret::generate().unwrap(),
+            desktop_key: PublicKey::from_bytes([7; 32]),
+            psk: Secret::generate().unwrap(),
+        }
+    }
+
+    #[test]
+    fn codes_survive_a_round_trip_and_cannot_be_swapped() {
+        let code = pairing();
+        assert_eq!(PairingCode::parse(&code.encode()).unwrap(), code);
+
+        let setup = SetupString {
+            relay: "ws://192.168.1.5:8080".into(),
+            relay_key: Secret::generate().unwrap(),
+        };
+        assert_eq!(
+            SetupString::parse(&format!(" {}\n", setup.encode())).unwrap(),
+            setup
+        );
+        assert_eq!(PairingCode::parse(&setup.encode()), Err(Error::InvalidCode));
+        assert_eq!(SetupString::parse(&code.encode()), Err(Error::InvalidCode));
+    }
+
+    #[test]
+    fn non_websocket_relays_are_refused() {
+        for relay in ["https://x", "wss://", "wss:///path", "wss://a b"] {
+            let mut code = pairing();
+            code.relay = relay.into();
+            assert_eq!(
+                PairingCode::parse(&code.encode()),
+                Err(Error::InvalidCode),
+                "{relay}"
+            );
+        }
+    }
+
+    #[test]
+    fn secrets_are_not_printed() {
+        let printed = format!("{:?}", pairing());
+        assert!(printed.contains("Secret(..)"));
+    }
+
+    proptest! {
+        #[test]
+        fn random_strings_never_panic(text in "\\PC{0,200}") {
+            let _ = PairingCode::parse(&text);
+            let _ = SetupString::parse(&format!("{SETUP_PREFIX}{text}"));
+        }
+    }
+}
