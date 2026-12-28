@@ -46,6 +46,7 @@ jobs:
       relay: ${{ steps.filter.outputs.relay }}
       android: ${{ steps.filter.outputs.android }}
       e2e: ${{ steps.filter.outputs.e2e }}
+      fuzz: ${{ steps.filter.outputs.fuzz }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -60,6 +61,7 @@ jobs:
           relay=false
           android=false
           e2e=false
+          fuzz=false
           all=false
 
           if [ "$EVENT_NAME" != "pull_request" ] \
@@ -80,6 +82,9 @@ jobs:
                   ;;
                 .github/workflows/ci.yml|Cargo.toml|Cargo.lock|core/*)
                   all=true
+                  ;;
+                fuzz/*)
+                  fuzz=true
                   ;;
                 desktop/link/*)
                   desktop=true
@@ -104,6 +109,7 @@ jobs:
             relay=true
             android=true
             e2e=true
+            fuzz=true
           fi
 
           {
@@ -111,6 +117,7 @@ jobs:
             echo "relay=$relay"
             echo "android=$android"
             echo "e2e=$e2e"
+            echo "fuzz=$fuzz"
           } | tee -a "$GITHUB_OUTPUT"
 
   core:
@@ -123,6 +130,32 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+
+  fuzz:
+    name: Fuzz targets build and nightly smoke run
+    needs: changes
+    if: needs.changes.outputs.fuzz == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust toolchains
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup toolchain install nightly --profile minimal
+          rustup default stable
+      - run: rustfmt --edition 2024 --check fuzz/fuzz_targets/*.rs
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - run: cargo install cargo-fuzz --locked
+      - name: Build all fuzz targets
+        run: cargo +nightly fuzz build
+      - name: Run fuzz targets on nightly
+        if: github.event_name == 'schedule'
+        run: |
+          for target in pairing_codes handshake message_decode relay_protocol; do
+            cargo +nightly fuzz run "$target" "fuzz/corpus/$target" -- -max_total_time=30
+          done
 
   desktop-tests:
     name: Windows desktop tests
@@ -396,10 +429,11 @@ jobs:
     if: >-
       !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.plan.result == 'success' && needs.core.result == 'success' &&
+      needs.fuzz.result == 'success' &&
       needs.desktop-tests.result == 'success' && needs.desktop-installer.result == 'success' &&
       needs.relay-image.result == 'success' && needs.desktop-update.result == 'success' &&
       needs.android-device.result == 'success'
-    needs: [plan, core, desktop-tests, desktop-installer, desktop-update, relay-image, android-build, android-device]
+    needs: [plan, core, fuzz, desktop-tests, desktop-installer, desktop-update, relay-image, android-build, android-device]
     runs-on: ubuntu-latest
     permissions:
       contents: write
