@@ -381,6 +381,7 @@ jobs:
       - name: Record the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release view "relay-v$VERSION" > /dev/null 2>&1 && exit 0
           gh release create "relay-v$VERSION" --target "$GITHUB_SHA" --latest=false \
