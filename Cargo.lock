@@ -4521,6 +4521,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "tether-core",
  "tether-relay",
  "thiserror 2.0.27",

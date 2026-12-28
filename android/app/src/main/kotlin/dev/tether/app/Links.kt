@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.update
 import okhttp3.OkHttpClient
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -61,7 +62,9 @@ class Links(context: Context) {
     fun remove(key: String) = each { it.remove(key) }
 
     @Synchronized
-    fun unacknowledged() = clients.values.sumOf { it.first.unacknowledged().toInt() }
+    fun unacknowledged(): Int = executor.submit(
+        Callable { clients.values.sumOf { it.first.unacknowledged().toInt() } },
+    ).get()
 
     @Synchronized
     private fun each(action: (LinkClient) -> Unit) {

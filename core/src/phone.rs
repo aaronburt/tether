@@ -157,7 +157,7 @@ impl PhoneChannel {
                 waiting()
             }
             Ok(RelayEvent::Error {
-                reason: Refusal::Refused | Refusal::Version | Refusal::Replaced,
+                reason: Refusal::Refused | Refusal::Version,
             }) => vec![Step::Changed {
                 state: LinkState::Refused,
             }],

@@ -3,40 +3,81 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 work=$(mktemp -d)
-export TETHER_DATA_DIR="$work/relay"
-export TETHER_PUBLIC_URL=ws://127.0.0.1:8080
+image=ghcr.io/aaronburt/tether-relay:latest
 results=android/app/build/outputs/androidTest-results/connected
+test_client=target/debug/tether-test
+pids=()
 
-target/debug/tether-relay &
-relay=$!
-listener=
 finish() {
     status=$?
     if [ "$status" != 0 ]; then
-        cat "$work/desktop.log" || true
+        tail -n 60 "$work"/desktop-*.log "$work/recorder.log" || true
+        docker logs tether-e2e | tail -n 60 || true
         adb logcat -d -t 300 || true
     fi
-    kill "$relay" $listener || true
+    kill "${pids[@]}" || true
+    docker rm -f tether-e2e >/dev/null || true
     exit "$status"
 }
 trap finish EXIT
+
+docker run -d --name tether-e2e -p 127.0.0.1:8081:8080 \
+    -e TETHER_PUBLIC_URL=ws://127.0.0.1:8080 "$image"
+curl --fail --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8081/health
+setup=$(docker exec tether-e2e tether-relay setup)
+
+"$test_client" record 127.0.0.1:8080 ws://127.0.0.1:8081/ "$work/recording" 40 >"$work/recorder.log" &
+pids+=($!)
 sleep 1
 
-setup=$(target/debug/tether-relay setup)
-code=$(target/debug/tether-test pair "$setup" "$work/pairing.json")
-target/debug/tether-test listen "$work/pairing.json" >"$work/desktop.log" &
-listener=$!
+codes=()
+for desktop in a b; do
+    codes+=("$("$test_client" pair "$setup" "$work/$desktop.json")")
+    "$test_client" listen "$work/$desktop.json" >"$work/desktop-$desktop.log" &
+    pids+=($!)
+done
+
 adb reverse tcp:8080 tcp:8080
+adb logcat -G 4M
+adb logcat -c
 
 (cd android && ./gradlew --console=plain -Ptether.abis=x86_64 \
-    "-Pandroid.testInstrumentationRunnerArguments.pairingCode=$code" \
+    "-Pandroid.testInstrumentationRunnerArguments.pairingCodeA=${codes[0]}" \
+    "-Pandroid.testInstrumentationRunnerArguments.pairingCodeB=${codes[1]}" \
     connectedDebugAndroidTest)
 
 grep -r 'testcase name="rustCoreEncryptsAndDecryptsOnDevice"' "$results"
-grep -r 'testcase name="onlyChosenNotificationsReachTheDesktop"' "$results"
+grep -r 'testcase name="twoDesktopsReceiveWhatThePhoneSendsAndNobodyElseDoes"' "$results"
 if grep -r '<skipped' "$results"; then exit 1; fi
 
-cat "$work/desktop.log"
-grep -q 'tether-e2e-chosen' "$work/desktop.log"
-grep -q 'tether-e2e-all' "$work/desktop.log"
-if grep -q 'tether-e2e-unchosen' "$work/desktop.log"; then exit 1; fi
+adb logcat -d -s TetherE2E:I | grep -o 'hash [0-9a-f]\{64\}' | sort >"$work/sent"
+test "$(wc -l <"$work/sent")" -eq 306
+
+for desktop in a b; do
+    log="$work/desktop-$desktop.log"
+    grep -q 'tether-e2e-chosen' "$log"
+    grep -q 'tether-e2e-all' "$log"
+    if grep -q 'tether-e2e-unchosen' "$log"; then exit 1; fi
+    grep '^hash ' "$log" | sort >"$work/received-$desktop"
+    for hash in $(sort -u "$work/sent" | cut -d' ' -f2); do
+        expected=$(grep -c "$hash" "$work/sent")
+        actual=$(grep -c "$hash" "$work/received-$desktop" || true)
+        test "$expected" = "$actual"
+    done
+    echo "desktop $desktop received all $(wc -l <"$work/sent") payloads, each once"
+done
+
+grep -q 'altered one frame' "$work/recorder.log"
+cat "$work"/desktop-*.log | grep -q 'could not be decrypted'
+
+hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
+grep -q "$(hex '"type":"join"')" "$work/recording"
+for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted; do
+    if grep -q "$(hex "$phrase")" "$work/recording"; then
+        echo "found '$phrase' in the clear"
+        exit 1
+    fi
+done
+repeated=$(grep ' binary ' "$work/recording" | grep '^up ' | sort | uniq -d | wc -l)
+test "$repeated" -eq 0
+echo "$(wc -l <"$work/recording") messages recorded, none readable"
