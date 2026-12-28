@@ -5,12 +5,14 @@ mod handshake;
 mod keys;
 mod message;
 mod pairing;
+mod relay;
 
 pub use error::Error;
 pub use handshake::{Initiator, MAX_FRAME, MAX_PLAINTEXT, PendingPeer, Responder, Role, Session};
 pub use keys::{ChannelId, KeyPair, PublicKey, Secret};
 pub use message::{Message, MessageId, Notification};
 pub use pairing::{PairingCode, SetupString};
+pub use relay::{ClientRequest, Refusal, RelayEvent};
 
 pub const PROTOCOL_VERSION: u8 = 1;
 

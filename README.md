@@ -9,9 +9,10 @@ Milestone 1 is in progress. Nothing here is ready for use yet.
 | Folder | Holds |
 | --- | --- |
 | `core/` | Rust: keys, handshake (`Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`), messages, pairing strings |
+| `server/` | The relay. [Install guide](server/README.md) |
 | `android/` | For now, a throwaway app that checks the core runs on a phone |
 
-`server/` (relay) and `desktop/` come next.
+`desktop/` comes next.
 
 ## Test
 
