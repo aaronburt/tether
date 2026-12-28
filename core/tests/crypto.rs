@@ -1,0 +1,349 @@
+use proptest::prelude::*;
+use tether_core::{
+    ChannelId, Error, Initiator, KeyPair, MAX_FRAME, Message, Notification, Responder, Secret,
+    Session, core_self_test,
+};
+
+struct Desktop {
+    keys: KeyPair,
+    psk: Secret,
+    channel: ChannelId,
+}
+
+impl Desktop {
+    fn new() -> Self {
+        Self {
+            keys: KeyPair::generate().unwrap(),
+            psk: Secret::generate().unwrap(),
+            channel: ChannelId::generate().unwrap(),
+        }
+    }
+}
+
+struct Link {
+    phone: Session,
+    desktop: Session,
+    wire: Vec<Vec<u8>>,
+}
+
+fn connect(phone: &KeyPair, desktop: &Desktop) -> Link {
+    let (initiator, first) =
+        Initiator::start(phone, desktop.keys.public(), &desktop.psk, &desktop.channel).unwrap();
+    let (pending, reply) =
+        Responder::accept(&desktop.keys, &desktop.psk, &desktop.channel, None, &first).unwrap();
+    let mut phone_session = initiator.finish(&reply).unwrap();
+    let hello = phone_session
+        .send(&Message::hello(vec!["notifications".into()]).unwrap())
+        .unwrap();
+    let (desktop_session, peer, _) = pending.confirm(&hello).unwrap();
+    assert_eq!(peer, *phone.public());
+    Link {
+        phone: phone_session,
+        desktop: desktop_session,
+        wire: vec![first, reply, hello],
+    }
+}
+
+fn note(text: &str) -> Message {
+    Message::notification_posted(Notification {
+        key: "0|com.example|1".into(),
+        app: "Example".into(),
+        title: "Title".into(),
+        text: text.into(),
+        time: 1_700_000_000_000,
+    })
+    .unwrap()
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+#[test]
+fn correct_keys_exchange_messages_both_ways() {
+    let mut link = connect(&KeyPair::generate().unwrap(), &Desktop::new());
+    for text in ["", "hello", "emoji 🙂 and mixed ქართული 中文 العربية"] {
+        let sent = note(text);
+        let frame = link.phone.send(&sent).unwrap();
+        assert_eq!(link.desktop.receive(&frame).unwrap(), sent);
+        let ack = Message::ack(sent.id().clone()).unwrap();
+        let frame = link.desktop.send(&ack).unwrap();
+        assert_eq!(link.phone.receive(&frame).unwrap(), ack);
+    }
+}
+
+#[test]
+fn wrong_pre_shared_secret_fails() {
+    let desktop = Desktop::new();
+    let phone = KeyPair::generate().unwrap();
+    let wrong = Secret::generate().unwrap();
+    let (initiator, first) =
+        Initiator::start(&phone, desktop.keys.public(), &wrong, &desktop.channel).unwrap();
+    let (pending, reply) =
+        Responder::accept(&desktop.keys, &desktop.psk, &desktop.channel, None, &first).unwrap();
+    assert_eq!(initiator.finish(&reply).err(), Some(Error::Handshake));
+    assert!(pending.confirm(&[0u8; 64]).is_err());
+}
+
+#[test]
+fn wrong_desktop_key_fails() {
+    let desktop = Desktop::new();
+    let impostor = KeyPair::generate().unwrap();
+    let (_, first) = Initiator::start(
+        &KeyPair::generate().unwrap(),
+        impostor.public(),
+        &desktop.psk,
+        &desktop.channel,
+    )
+    .unwrap();
+    let result = Responder::accept(&desktop.keys, &desktop.psk, &desktop.channel, None, &first);
+    assert_eq!(result.err(), Some(Error::Handshake));
+}
+
+#[test]
+fn another_channel_fails() {
+    let desktop = Desktop::new();
+    let (_, first) = Initiator::start(
+        &KeyPair::generate().unwrap(),
+        desktop.keys.public(),
+        &desktop.psk,
+        &ChannelId::generate().unwrap(),
+    )
+    .unwrap();
+    let result = Responder::accept(&desktop.keys, &desktop.psk, &desktop.channel, None, &first);
+    assert_eq!(result.err(), Some(Error::Handshake));
+}
+
+#[test]
+fn a_second_phone_with_a_copied_code_is_refused() {
+    let desktop = Desktop::new();
+    let first_phone = KeyPair::generate().unwrap();
+    let second_phone = KeyPair::generate().unwrap();
+    let (_, first) = Initiator::start(
+        &second_phone,
+        desktop.keys.public(),
+        &desktop.psk,
+        &desktop.channel,
+    )
+    .unwrap();
+    let result = Responder::accept(
+        &desktop.keys,
+        &desktop.psk,
+        &desktop.channel,
+        Some(first_phone.public()),
+        &first,
+    );
+    assert_eq!(result.err(), Some(Error::UnknownPeer));
+}
+
+#[test]
+fn a_replayed_handshake_cannot_be_confirmed() {
+    let desktop = Desktop::new();
+    let phone = KeyPair::generate().unwrap();
+    let link = connect(&phone, &desktop);
+    let (pending, _) = Responder::accept(
+        &desktop.keys,
+        &desktop.psk,
+        &desktop.channel,
+        Some(phone.public()),
+        &link.wire[0],
+    )
+    .unwrap();
+    assert_eq!(pending.confirm(&link.wire[2]).err(), Some(Error::Decrypt));
+}
+
+#[test]
+fn every_altered_or_truncated_frame_is_rejected() {
+    let phone = KeyPair::generate().unwrap();
+    let desktop = Desktop::new();
+    let message = note("tamper with me");
+    let length = connect(&phone, &desktop)
+        .phone
+        .send(&message)
+        .unwrap()
+        .len();
+
+    for i in 0..length {
+        let mut link = connect(&phone, &desktop);
+        let mut frame = link.phone.send(&message).unwrap();
+        frame[i] ^= 1;
+        assert_eq!(
+            link.desktop.receive(&frame),
+            Err(Error::Decrypt),
+            "byte {i}"
+        );
+
+        let mut link = connect(&phone, &desktop);
+        let frame = link.phone.send(&message).unwrap();
+        assert!(link.desktop.receive(&frame[..i]).is_err(), "length {i}");
+    }
+}
+
+#[test]
+fn a_bad_frame_closes_the_session() {
+    let mut link = connect(&KeyPair::generate().unwrap(), &Desktop::new());
+    let good = link.phone.send(&note("good")).unwrap();
+    assert!(link.desktop.receive(b"garbage garbage garbage").is_err());
+    assert!(!link.desktop.is_open());
+    assert_eq!(link.desktop.receive(&good), Err(Error::SessionClosed));
+}
+
+#[test]
+fn replayed_and_reordered_frames_are_rejected() {
+    let phone = KeyPair::generate().unwrap();
+    let desktop = Desktop::new();
+
+    let mut link = connect(&phone, &desktop);
+    let frame = link.phone.send(&note("once")).unwrap();
+    link.desktop.receive(&frame).unwrap();
+    assert_eq!(link.desktop.receive(&frame), Err(Error::Decrypt));
+
+    let mut link = connect(&phone, &desktop);
+    let _first = link.phone.send(&note("first")).unwrap();
+    let second = link.phone.send(&note("second")).unwrap();
+    assert_eq!(link.desktop.receive(&second), Err(Error::Decrypt));
+}
+
+#[test]
+fn reflected_frames_are_rejected() {
+    let mut link = connect(&KeyPair::generate().unwrap(), &Desktop::new());
+    let frame = link.phone.send(&note("boomerang")).unwrap();
+    assert_eq!(link.phone.receive(&frame), Err(Error::Decrypt));
+}
+
+#[test]
+fn each_side_may_only_send_its_own_message_types() {
+    let mut link = connect(&KeyPair::generate().unwrap(), &Desktop::new());
+    assert_eq!(link.desktop.send(&note("x")), Err(Error::InvalidMessage));
+    let ack = Message::ack(note("x").id().clone()).unwrap();
+    assert_eq!(link.phone.send(&ack), Err(Error::InvalidMessage));
+}
+
+#[test]
+fn a_new_connection_has_new_keys() {
+    let phone = KeyPair::generate().unwrap();
+    let desktop = Desktop::new();
+    let mut old = connect(&phone, &desktop);
+    let mut new = connect(&phone, &desktop);
+    let message = note("same message");
+
+    assert_ne!(old.wire[0], new.wire[0]);
+    let old_frame = old.phone.send(&message).unwrap();
+    let new_frame = new.phone.send(&message).unwrap();
+    assert_ne!(old_frame, new_frame);
+    assert_eq!(new.desktop.receive(&old_frame), Err(Error::Decrypt));
+}
+
+#[test]
+fn identical_messages_produce_different_ciphertext() {
+    let mut link = connect(&KeyPair::generate().unwrap(), &Desktop::new());
+    let message = note("again");
+    assert_ne!(
+        link.phone.send(&message).unwrap(),
+        link.phone.send(&message).unwrap()
+    );
+}
+
+#[test]
+fn four_parties_each_see_only_what_they_should() {
+    const FOR_A: &str = "test-phrase-for-desktop-a";
+    const FOR_B: &str = "test-phrase-for-desktop-b";
+    let (a, b) = (Desktop::new(), Desktop::new());
+    let (phone_a, phone_b) = (KeyPair::generate().unwrap(), KeyPair::generate().unwrap());
+    let mut link_a = connect(&phone_a, &a);
+    let mut link_b = connect(&phone_b, &b);
+
+    let frame_a = link_a.phone.send(&note(FOR_A)).unwrap();
+    let frame_b = link_b.phone.send(&note(FOR_B)).unwrap();
+
+    let expect = |message: Message, phrase: &str| {
+        assert!(matches!(message, Message::NotificationPosted { text, .. } if text == phrase));
+    };
+    expect(link_a.desktop.receive(&frame_a).unwrap(), FOR_A);
+    expect(link_b.desktop.receive(&frame_b).unwrap(), FOR_B);
+
+    let mut other_a = connect(&phone_a, &a);
+    let mut other_b = connect(&phone_b, &b);
+    assert_eq!(other_a.desktop.receive(&frame_b), Err(Error::Decrypt));
+    assert_eq!(other_b.desktop.receive(&frame_a), Err(Error::Decrypt));
+
+    let recorded: Vec<&Vec<u8>> = link_a
+        .wire
+        .iter()
+        .chain(&link_b.wire)
+        .chain([&frame_a, &frame_b])
+        .collect();
+    for frame in &recorded {
+        for phrase in [FOR_A, FOR_B, "Example", "notification.posted", "hello"] {
+            assert!(!contains(frame, phrase.as_bytes()), "{phrase} in the clear");
+        }
+    }
+    let listener = Desktop::new();
+    for first in [&link_a.wire[0], &link_b.wire[0]] {
+        let result = Responder::accept(
+            &listener.keys,
+            &listener.psk,
+            &listener.channel,
+            None,
+            first,
+        );
+        assert_eq!(result.err(), Some(Error::Handshake));
+    }
+    for frame in [&frame_a, &frame_b] {
+        let mut own = connect(&KeyPair::generate().unwrap(), &listener);
+        assert_eq!(own.desktop.receive(frame), Err(Error::Decrypt));
+    }
+}
+
+#[test]
+fn hundreds_of_messages_in_a_row() {
+    let mut link = connect(&KeyPair::generate().unwrap(), &Desktop::new());
+    for i in 0..500 {
+        let sent = note(&format!("message {i}"));
+        let frame = link.phone.send(&sent).unwrap();
+        assert_eq!(link.desktop.receive(&frame).unwrap(), sent);
+    }
+}
+
+#[test]
+fn oversized_input_is_rejected() {
+    let desktop = Desktop::new();
+    let huge = vec![0u8; MAX_FRAME + 1];
+    let result = Responder::accept(&desktop.keys, &desktop.psk, &desktop.channel, None, &huge);
+    assert_eq!(result.err(), Some(Error::Handshake));
+    let mut link = connect(&KeyPair::generate().unwrap(), &desktop);
+    assert_eq!(link.desktop.receive(&huge), Err(Error::TooLarge));
+}
+
+#[test]
+fn self_test_passes() {
+    assert!(core_self_test().unwrap().ends_with("OK"));
+}
+
+fn bytes() -> impl Strategy<Value = Vec<u8>> {
+    proptest::collection::vec(any::<u8>(), 0..2048)
+}
+
+proptest! {
+    #[test]
+    fn random_handshake_messages_are_rejected(input in bytes()) {
+        let desktop = Desktop::new();
+        prop_assert!(
+            Responder::accept(&desktop.keys, &desktop.psk, &desktop.channel, None, &input).is_err()
+        );
+        let (initiator, _) = Initiator::start(
+            &KeyPair::generate().unwrap(),
+            desktop.keys.public(),
+            &desktop.psk,
+            &desktop.channel,
+        )
+        .unwrap();
+        prop_assert!(initiator.finish(&input).is_err());
+    }
+
+    #[test]
+    fn random_frames_are_rejected(input in bytes()) {
+        let mut link = connect(&KeyPair::generate().unwrap(), &Desktop::new());
+        prop_assert!(link.desktop.receive(&input).is_err());
+    }
+}
