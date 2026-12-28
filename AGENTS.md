@@ -12,7 +12,7 @@ changes the code.
 | [docs/roadmap.md](docs/roadmap.md) | What gets built, in what order, and what "done" means |
 | [docs/milestone-1.md](docs/milestone-1.md) | What is in the current milestone and what is still open |
 | [docs/design.md](docs/design.md) | Pairing, encryption, protocol, relay and Android limits |
-| [docs/ui.md](docs/ui.md) | How the two apps should look and behave |
+| [docs/design-system](docs/design-system/README.md) | Colour, type, layout, components and every screen |
 
 Guides for running each part are in [server](server/README.md),
 [desktop](desktop/README.md) and [android](android/README.md).

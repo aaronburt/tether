@@ -41,11 +41,11 @@ check on real hardware.
 - [ ] The link recovers after a Wi-Fi to mobile data switch and after a relay restart
 - [ ] Notifications still arrive after the phone screen has been off for several hours
 
-## Release gate
+## Completion gate
 
 - [ ] Every item above passes
 - [ ] The owner has reviewed the handshake and pairing design
-- [ ] No code, permission or screen for a later milestone is in the release
+- [ ] No code, permission or screen for a later milestone is in the apps
 
 ## Open gaps
 

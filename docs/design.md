@@ -136,4 +136,4 @@ release.
 | Four parties | One Android app, two desktops with different keys and a listener with no key: each desktop reads only what was sent to it, and the listener records every frame and can read none |
 
 Tests show that the code behaves as designed, not that the design is secure. The
-design needs a review by the owner before the first release counts as ready.
+design needs a review by the owner before milestone 1 counts as complete.

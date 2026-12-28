@@ -24,16 +24,15 @@ make choices that rule it out.
 
 ## Release rules
 
-- A release is meant to happen only when the current milestone is complete and
-  earlier milestones still work.
+- Every merge into `main` that changes an app raises that app's version and
+  publishes a release.
+- A merge must leave earlier milestones working.
+- The milestone checklist, not a release, decides when a milestone is complete.
 - A release has no switches, permissions, screens or message types for unbuilt
   features.
 - Unfinished work stays on a branch.
 - Protocol and encryption have automated tests. Everything else is checked on a
   real phone and Windows PC.
-
-CI publishes a release for each part that a merge changes. It checks the
-automated tests, not the milestone checklist.
 
 ## Distribution
 
