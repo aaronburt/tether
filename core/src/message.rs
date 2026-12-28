@@ -205,7 +205,7 @@ impl Message {
         Ok(bytes)
     }
 
-    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, Error> {
+    pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
         if bytes.len() > MAX_PLAINTEXT {
             return Err(Error::TooLarge);
         }

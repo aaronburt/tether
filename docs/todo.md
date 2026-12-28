@@ -25,7 +25,7 @@ several items on an emulator and with test clients, which does not replace one.
 | The desktop sets itself up from the setup string | Done | Owner's Windows PC |
 | The phone pairs by scanning the desktop's QR code | Done | Owner's phone |
 | The shared Rust core works from Kotlin on a real phone | Done | Pairing and notifications work on the owner's phone |
-| Every [cryptographic test](design.md#tests) passes | Partly | The tests pass in CI. Fuzz targets are still missing |
+| Every [cryptographic test](design.md#tests) passes | Done | The tests pass in CI and cargo-fuzz targets build on PRs and run nightly |
 | A notification from a chosen app appears on two Windows desktops, and one from an unchosen app does not | Partly | A test notification and one from a chosen app arrived on one PC. No second PC or unchosen app tried yet |
 | The link recovers after a Wi-Fi to mobile data switch and after a relay restart | Not checked | |
 | Notifications still arrive after the phone screen has been off for several hours | Not checked | |
@@ -54,6 +54,6 @@ Milestone 1 is complete when all three are Done.
 
 | Item | State | Notes |
 | --- | --- | --- |
-| Add fuzz targets for oversized and random input | Open | Property tests exist |
+| Add fuzz targets for oversized and random input | Done | Four cargo-fuzz targets under `fuzz/` build on PRs and run nightly |
 | App icons show in the Windows list and pop-up | Done | Verified by owner |
 | Skip the container, APK and end-to-end jobs when a change cannot affect them | Done | PRs run only jobs affected by the changed paths; main and nightly run everything |

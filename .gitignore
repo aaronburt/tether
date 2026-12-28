@@ -6,3 +6,4 @@ local.properties
 *.keystore
 *.jks
 desktop/app/gen/
+fuzz/artifacts/
