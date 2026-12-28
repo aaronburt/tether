@@ -4,7 +4,22 @@
 
 Download `tether-<version>.apk` from the newest `Tether for Android` entry under
 the repository's Releases, and install it. A newer release installs over an
-older one.
+older one, and Android refuses an update signed with a different key.
+
+## Automatic updates
+
+Use [Obtainium](https://github.com/ImranR98/Obtainium). Add an app with these
+settings:
+
+| Setting | Value |
+| --- | --- |
+| App source URL | `https://github.com/aaronburt/tether` |
+| Filter release titles by regex | `^Tether for Android` |
+| Version regex | `android-v(.+)` |
+| Match group | `$1` |
+
+The title filter matters: the Windows app and the relay are released from the
+same repository.
 
 Pull requests also build a debug APK (`tether-apk` on the Actions run). Each of
 those is signed with a new key, so remove the installed app before using one.
