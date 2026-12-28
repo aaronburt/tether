@@ -78,3 +78,12 @@ fn a_revoked_channel_is_reported_as_refused() {
         vec![Step::Reconnect]
     );
 }
+
+#[test]
+fn being_replaced_leads_to_a_prompt_reconnect() {
+    let (_, _, channel) = setup();
+    assert_eq!(
+        channel.received_text(r#"{"type":"error","reason":"replaced"}"#.into()),
+        vec![Step::Reconnect]
+    );
+}

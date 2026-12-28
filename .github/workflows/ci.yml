@@ -206,7 +206,7 @@ jobs:
           if-no-files-found: error
 
   android-device:
-    name: Android app reaches the desktop client
+    name: "End to end: phone, two PCs and a listener"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -255,8 +255,17 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: false
           script: echo "Snapshot created"
-      - name: Build the relay and desktop test client
-        run: cargo build --locked -p tether-relay -p tether-link
+      - name: Build the desktop test client
+        run: cargo build --locked -p tether-link
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the relay container
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          load: true
+          tags: ghcr.io/aaronburt/tether-relay:latest
+          cache-from: type=gha
       - name: Build the test apps
         working-directory: android
         run: ./gradlew --console=plain -Ptether.abis=x86_64 assembleDebug assembleDebugAndroidTest

@@ -1,5 +1,8 @@
+mod record;
+
 use std::{env, fs, process::ExitCode, time::Duration};
 
+use sha2::{Digest, Sha256};
 use tether_core::{KeyPair, Message, Notification, PairingCode, PublicKey, Secret, SetupString};
 use tether_link::{Pairing, TestPhone, Timing, Update, run};
 use tokio::sync::mpsc;
@@ -8,9 +11,17 @@ const USAGE: &str = "usage:
   tether-test pair <setup string> <pairing file>
   tether-test listen <pairing file>
   tether-test phone <pairing code> <phone key file> <text>
-  tether-test unpair <pairing file>";
+  tether-test unpair <pairing file>
+  tether-test record <listen address> <relay url> <recording> <frame to alter>";
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
+
+fn hash(n: &Notification) -> String {
+    Sha256::digest(format!("{}\0{}\0{}", n.app, n.title, n.text))
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
 
 fn load(path: &str) -> Result<Pairing, Box<dyn std::error::Error>> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
@@ -48,7 +59,10 @@ async fn command(arguments: &[String]) -> Outcome {
                         println!("paired");
                     }
                     Update::Status(status) => println!("status: {status:?}"),
-                    Update::Posted(n) => println!("{}: {} | {}", n.app, n.title, n.text),
+                    Update::Posted(n) => {
+                        println!("{}: {} | {}", n.app, n.title, n.text);
+                        println!("hash {}", hash(&n));
+                    }
                     Update::Removed { key } => println!("removed {key}"),
                 }
             }
@@ -68,6 +82,9 @@ async fn command(arguments: &[String]) -> Outcome {
             phone.send(&message).await?;
             phone.acknowledged().await?;
             println!("delivered");
+        }
+        ["record", listen, relay, file, frame] => {
+            record::record(listen, relay, file, frame.parse()?).await?;
         }
         ["unpair", file] => {
             load(file)?.revoke().await?;
