@@ -59,6 +59,7 @@ class EndToEndTest {
     }
 
     private fun payloads() {
+        app.links.icon("Tether test", appIcon(app, app.packageName)!!)
         send("empty", "")
         send("largest", "x".repeat(8192))
         send("mixed", "emoji 🙂👩‍👩‍👧 ქართული 中文 العربية tether-secret-phrase")

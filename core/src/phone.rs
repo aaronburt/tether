@@ -1,11 +1,11 @@
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, HashSet, VecDeque},
     sync::{Arc, Mutex, MutexGuard},
 };
 
 use crate::{
-    ClientRequest, Error, Initiator, KeyPair, Message, Notification, PROTOCOL_VERSION, PairingCode,
-    PublicKey, Refusal, RelayEvent, Role, Secret, Session,
+    ClientRequest, Error, ICONS, Initiator, KeyPair, MAX_ICON, Message, Notification,
+    PROTOCOL_VERSION, PairingCode, PublicKey, Refusal, RelayEvent, Role, Secret, Session,
 };
 
 const UNACKNOWLEDGED: usize = 100;
@@ -66,6 +66,25 @@ enum Link {
 struct State {
     link: Link,
     unacknowledged: VecDeque<Message>,
+    icons: HashMap<String, Vec<u8>>,
+    desktop_shows_icons: bool,
+    icons_sent: HashSet<String>,
+}
+
+fn icon_frame(
+    session: &mut Session,
+    app: &str,
+    icons: &HashMap<String, Vec<u8>>,
+    sent: &mut HashSet<String>,
+) -> Option<Step> {
+    let png = icons.get(app)?;
+    if sent.contains(app) {
+        return None;
+    }
+    let message = Message::app_icon(app.to_string(), png).ok()?;
+    let frame = session.send(&message).ok()?;
+    sent.insert(app.to_string());
+    Some(Step::Send { frame })
 }
 
 fn secure(
@@ -74,7 +93,7 @@ fn secure(
     unacknowledged: &VecDeque<Message>,
 ) -> Result<(Session, Vec<Step>), Error> {
     let mut session = initiator.finish(reply)?;
-    let hello = Message::hello(vec!["notifications".into()])?;
+    let hello = Message::hello(vec!["notifications".into(), ICONS.into()])?;
     let mut steps = vec![Step::Send {
         frame: session.send(&hello)?,
     }];
@@ -123,6 +142,9 @@ impl PhoneChannel {
             state: Mutex::new(State {
                 link: Link::Idle,
                 unacknowledged: VecDeque::new(),
+                icons: HashMap::new(),
+                desktop_shows_icons: false,
+                icons_sent: HashSet::new(),
             }),
         }))
     }
@@ -171,6 +193,8 @@ impl PhoneChannel {
             Link::Idle => vec![Step::Reconnect],
             Link::Greeting(initiator) => match secure(*initiator, &frame, &state.unacknowledged) {
                 Ok((session, steps)) => {
+                    state.desktop_shows_icons = false;
+                    state.icons_sent.clear();
                     state.link = Link::Secured(Box::new(session));
                     steps
                 }
@@ -182,8 +206,40 @@ impl PhoneChannel {
                     state.link = Link::Secured(session);
                     Vec::new()
                 }
+                Ok(Message::Welcome { features, .. }) => {
+                    let State {
+                        unacknowledged,
+                        icons,
+                        desktop_shows_icons,
+                        icons_sent,
+                        ..
+                    } = &mut *state;
+                    *desktop_shows_icons = features.iter().any(|feature| feature == ICONS);
+                    let mut steps = Vec::new();
+                    if *desktop_shows_icons {
+                        for message in unacknowledged.iter() {
+                            if let Message::NotificationPosted { app, .. } = message {
+                                steps.extend(icon_frame(&mut session, app, icons, icons_sent));
+                            }
+                        }
+                    }
+                    state.link = Link::Secured(session);
+                    steps
+                }
                 _ => vec![Step::Reconnect],
             },
+        }
+    }
+
+    pub fn set_icon(&self, app: String, png: Vec<u8>) {
+        if png.len() > MAX_ICON {
+            return;
+        }
+        let app = Message::app_name(app);
+        let mut state = self.state();
+        if state.icons.get(&app) != Some(&png) {
+            state.icons_sent.remove(&app);
+            state.icons.insert(app, png);
         }
     }
 
@@ -228,16 +284,28 @@ impl PhoneChannel {
         let Ok(message) = message else {
             return Vec::new();
         };
-        let Link::Secured(session) = &mut state.link else {
+        let State {
+            link,
+            unacknowledged,
+            icons,
+            desktop_shows_icons,
+            icons_sent,
+        } = &mut *state;
+        let Link::Secured(session) = link else {
             return Vec::new();
         };
+        let mut steps = Vec::new();
+        if *desktop_shows_icons && let Message::NotificationPosted { app, .. } = &message {
+            steps.extend(icon_frame(session, app, icons, icons_sent));
+        }
         let Ok(frame) = session.send(&message) else {
             return Vec::new();
         };
-        state.unacknowledged.push_back(message);
-        if state.unacknowledged.len() > UNACKNOWLEDGED {
-            state.unacknowledged.pop_front();
+        unacknowledged.push_back(message);
+        if unacknowledged.len() > UNACKNOWLEDGED {
+            unacknowledged.pop_front();
         }
-        vec![Step::Send { frame }]
+        steps.push(Step::Send { frame });
+        steps
     }
 }

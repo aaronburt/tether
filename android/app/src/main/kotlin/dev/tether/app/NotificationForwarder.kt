@@ -8,6 +8,7 @@ import uniffi.tether_core.Notification as Forwarded
 class NotificationForwarder : NotificationListenerService() {
     private val app get() = application as TetherApp
     private val shown = mutableMapOf<String, Pair<String, String>>()
+    private val icons = mutableMapOf<String, ByteArray?>()
 
     override fun onListenerConnected() {
         if (app.links.store.load().isNotEmpty()) LinkService.refresh(this)
@@ -30,9 +31,10 @@ class NotificationForwarder : NotificationListenerService() {
         if (title.isEmpty() && text.isEmpty()) return
         if (shown.put(posted.key, title to text) == title to text) return
 
-        app.links.notify(
-            Forwarded(posted.key, label(posted.packageName), title, text, posted.postTime),
-        )
+        val name = label(posted.packageName)
+        icons.getOrPut(posted.packageName) { appIcon(this, posted.packageName) }
+            ?.let { app.links.icon(name, it) }
+        app.links.notify(Forwarded(posted.key, name, title, text, posted.postTime))
     }
 
     override fun onNotificationRemoved(removed: StatusBarNotification) {

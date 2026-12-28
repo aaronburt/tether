@@ -1,9 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod icons;
 mod store;
+mod toast;
 mod updates;
 
-use std::{collections::VecDeque, sync::Mutex};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Mutex,
+};
 
 use qrcode::{QrCode, render::svg};
 use serde::Serialize;
@@ -13,7 +18,6 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
-use tauri_plugin_notification::NotificationExt;
 use tether_core::SetupString;
 use tether_link::{Pairing, Status, Timing, Update, describe, run};
 use tokio::sync::mpsc;
@@ -37,6 +41,7 @@ struct Inner {
     status: Option<Status>,
     problem: Option<String>,
     notifications: VecDeque<Entry>,
+    icons: HashMap<String, icons::Icon>,
     update: Option<String>,
 }
 
@@ -54,6 +59,7 @@ struct View {
     problem: Option<String>,
     qr: Option<String>,
     notifications: Vec<Entry>,
+    icons: HashMap<String, String>,
     update: Option<String>,
 }
 
@@ -81,6 +87,11 @@ fn view_of(app: &AppHandle) -> View {
             .filter(|pairing| pairing.phone.is_none())
             .and_then(qr),
         notifications: inner.notifications.iter().cloned().collect(),
+        icons: inner
+            .icons
+            .iter()
+            .map(|(app, icon)| (app.clone(), icon.url.clone()))
+            .collect(),
         update: inner.update.clone(),
     }
 }
@@ -127,13 +138,24 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     time: n.time,
                 });
                 inner.notifications.truncate(KEPT);
-                toast = Some((format!("{}: {}", n.app, n.title), n.text));
+                let heading = if n.title.is_empty() {
+                    n.app.clone()
+                } else {
+                    format!("{}: {}", n.app, n.title)
+                };
+                let logo = inner.icons.get(&n.app).and_then(|icon| icon.file.clone());
+                toast = Some((heading, n.text, logo));
             }
             Update::Removed { key } => inner.notifications.retain(|entry| entry.key != key),
+            Update::Icon { app: name, png } => {
+                if inner.icons.len() < KEPT || inner.icons.contains_key(&name) {
+                    inner.icons.insert(name, icons::keep(app, &png));
+                }
+            }
         }
     }
-    if let Some((title, body)) = toast {
-        let _ = app.notification().builder().title(title).body(body).show();
+    if let Some((title, body, logo)) = toast {
+        toast::show(app, &title, &body, logo.as_deref());
     }
     publish(app);
 }

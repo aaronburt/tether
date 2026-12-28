@@ -49,13 +49,22 @@ function element(name, className, text) {
   return node;
 }
 
+function picture(app) {
+  const icon = Object.hasOwn(view.icons, app) ? view.icons[app] : "";
+  if (!icon) return element("span", `initial tint-${tint(app)}`, [...app][0]?.toUpperCase() ?? "?");
+  const image = element("img", "logo", "");
+  image.src = icon;
+  image.alt = "";
+  return image;
+}
+
 function item(notification) {
   const row = document.createElement("li");
-  const initial = element("span", `initial tint-${tint(notification.app)}`, [...notification.app][0]?.toUpperCase() ?? "?");
+  const initial = picture(notification.app);
   initial.setAttribute("aria-hidden", "true");
   const meta = element("div", "meta", "");
+  if (notification.title) meta.append(element("strong", "", notification.title));
   meta.append(
-    element("strong", "", notification.title),
     element("span", "app", notification.app),
     element("time", "", when(notification.time)),
   );

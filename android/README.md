@@ -52,6 +52,9 @@ In PowerShell, replace the second line with
 
 Ongoing notifications, such as media players, are skipped.
 
+The PC shows each app's icon. It needs a Windows app that is new enough to ask
+for icons; an older one still receives the notifications.
+
 ## Build
 
 Needs the Android SDK (`ANDROID_HOME`) with platform 37.2 and NDK 29.0.14206865,
