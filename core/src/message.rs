@@ -33,7 +33,7 @@ impl MessageId {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Notification {
     pub key: String,
     pub app: String,

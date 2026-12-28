@@ -1,0 +1,80 @@
+use tether_core::{
+    ChannelId, KeyPair, LinkState, Message, Notification, PairingCode, PhoneChannel, Responder,
+    Secret, Step, generate_phone_keys,
+};
+
+const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
+
+fn setup() -> (KeyPair, PairingCode, std::sync::Arc<PhoneChannel>) {
+    let desktop = KeyPair::generate().unwrap();
+    let code = PairingCode {
+        relay: "ws://relay.invalid/".into(),
+        channel: ChannelId::generate().unwrap(),
+        token: Secret::generate().unwrap(),
+        desktop_key: *desktop.public(),
+        psk: Secret::generate().unwrap(),
+    };
+    let keys = generate_phone_keys().unwrap();
+    let channel = PhoneChannel::new(code.encode(), keys.private_key, keys.public_key).unwrap();
+    (desktop, code, channel)
+}
+
+fn sent(steps: &[Step]) -> &[u8] {
+    match steps.first() {
+        Some(Step::Send { frame }) => frame,
+        other => panic!("nothing sent: {other:?}"),
+    }
+}
+
+fn note() -> Notification {
+    Notification {
+        key: "k".into(),
+        app: "a".into(),
+        title: "t".into(),
+        text: "secret words".into(),
+        time: 1,
+    }
+}
+
+#[test]
+fn unacknowledged_messages_are_capped_and_a_forged_reply_is_refused() {
+    let (desktop, code, channel) = setup();
+    let greeting = channel.received_text(PRESENT.into());
+    let (pending, reply) =
+        Responder::accept(&desktop, &code.psk, &code.channel, None, sent(&greeting)).unwrap();
+    let secured = channel.received_frame(reply);
+    assert_eq!(
+        secured.last(),
+        Some(&Step::Changed {
+            state: LinkState::Secured
+        })
+    );
+    let (mut session, _, _) = pending.confirm(sent(&secured)).unwrap();
+
+    for _ in 0..150 {
+        let steps = channel.notify(note());
+        let message = session.receive(sent(&steps)).unwrap();
+        assert!(matches!(message, Message::NotificationPosted { .. }));
+    }
+    assert_eq!(channel.unacknowledged(), 100);
+    assert_eq!(channel.received_frame(vec![0; 64]), vec![Step::Reconnect]);
+    assert!(channel.notify(note()).is_empty());
+
+    channel.received_text(PRESENT.into());
+    assert_eq!(channel.received_frame(vec![1; 96]), vec![Step::Reconnect]);
+}
+
+#[test]
+fn a_revoked_channel_is_reported_as_refused() {
+    let (_, _, channel) = setup();
+    assert_eq!(
+        channel.received_text(r#"{"type":"error","reason":"refused"}"#.into()),
+        vec![Step::Changed {
+            state: LinkState::Refused
+        }]
+    );
+    assert_eq!(
+        channel.received_text("nonsense".into()),
+        vec![Step::Reconnect]
+    );
+}

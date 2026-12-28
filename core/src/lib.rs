@@ -5,6 +5,7 @@ mod handshake;
 mod keys;
 mod message;
 mod pairing;
+mod phone;
 mod relay;
 
 pub use error::Error;
@@ -12,6 +13,10 @@ pub use handshake::{Initiator, MAX_FRAME, MAX_PLAINTEXT, PendingPeer, Responder,
 pub use keys::{ChannelId, KeyPair, PublicKey, Secret};
 pub use message::{Message, MessageId, Notification};
 pub use pairing::{PairingCode, SetupString};
+pub use phone::{
+    DesktopSummary, LinkState, PhoneChannel, PhoneKeys, Step, generate_phone_keys,
+    read_pairing_code,
+};
 pub use relay::{ClientRequest, Refusal, RelayEvent};
 
 pub const PROTOCOL_VERSION: u8 = 1;
