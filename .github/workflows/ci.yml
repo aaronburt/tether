@@ -61,4 +61,7 @@ jobs:
           api-level: 35
           arch: x86_64
           working-directory: android
-          script: ./gradlew --console=plain connectedDebugAndroidTest
+          # The second line fails the job if the test never ran, which Gradle allows.
+          script: |
+            ./gradlew --console=plain connectedDebugAndroidTest
+            grep -r 'testcase name="rustCoreEncryptsAndDecryptsOnDevice"' app/build/outputs/androidTest-results/connected
