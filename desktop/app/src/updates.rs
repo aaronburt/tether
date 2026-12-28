@@ -38,7 +38,7 @@ pub fn watch(app: &AppHandle) {
 }
 
 fn announce(app: &AppHandle, version: String) {
-    let version = version.strip_suffix(".0").unwrap_or(&version).to_string();
+    let version = crate::short(&version).to_string();
     let previous = app
         .state::<Shared>()
         .0
