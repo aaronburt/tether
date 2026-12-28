@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tether</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <p id="problem" role="alert" hidden></p>
+
+    <section id="setup" hidden>
+      <h1>Set up Tether</h1>
+      <p>Paste the setup string from your relay.</p>
+      <form id="setup-form">
+        <textarea id="setup-string" rows="5" required spellcheck="false"></textarea>
+        <button type="submit">Continue</button>
+      </form>
+    </section>
+
+    <section id="running" hidden>
+      <header>
+        <span id="status"></span>
+        <button id="unpair" type="button">Unpair</button>
+      </header>
+      <div id="pairing" hidden>
+        <p>Scan this code with Tether on your phone.</p>
+        <img id="qr" alt="Pairing code">
+      </div>
+      <p id="empty">No notifications yet.</p>
+      <ul id="notifications"></ul>
+    </section>
+  </body>
+</html>

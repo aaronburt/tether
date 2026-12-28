@@ -1,0 +1,91 @@
+use std::{env, fs, process::ExitCode, time::Duration};
+
+use tether_core::{KeyPair, Message, Notification, PairingCode, PublicKey, Secret, SetupString};
+use tether_link::{Pairing, TestPhone, Timing, Update, run};
+use tokio::sync::mpsc;
+
+const USAGE: &str = "usage:
+  tether-test pair <setup string> <pairing file>
+  tether-test listen <pairing file>
+  tether-test phone <pairing code> <phone key file> <text>
+  tether-test unpair <pairing file>";
+
+type Outcome = Result<(), Box<dyn std::error::Error>>;
+
+fn load(path: &str) -> Result<Pairing, Box<dyn std::error::Error>> {
+    Ok(serde_json::from_slice(&fs::read(path)?)?)
+}
+
+fn save(path: &str, pairing: &Pairing) -> Outcome {
+    Ok(fs::write(path, serde_json::to_vec(pairing)?)?)
+}
+
+fn phone_keys(path: &str) -> Result<KeyPair, Box<dyn std::error::Error>> {
+    if let Ok(bytes) = fs::read(path) {
+        let (private, public): (Secret, PublicKey) = serde_json::from_slice(&bytes)?;
+        return Ok(KeyPair::from_parts(private, public));
+    }
+    let keys = KeyPair::generate()?;
+    fs::write(path, serde_json::to_vec(&(keys.private(), keys.public()))?)?;
+    Ok(keys)
+}
+
+async fn command(arguments: &[String]) -> Outcome {
+    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["pair", setup, file] => {
+            let pairing = Pairing::create(&SetupString::parse(setup)?).await?;
+            save(file, &pairing)?;
+            println!("{}", pairing.code().encode());
+        }
+        ["listen", file] => {
+            let (updates, mut received) = mpsc::channel(64);
+            tokio::spawn(run(load(file)?, updates, Timing::default()));
+            while let Some(update) = received.recv().await {
+                match update {
+                    Update::Paired(pairing) => {
+                        save(file, &pairing)?;
+                        println!("paired");
+                    }
+                    Update::Status(status) => println!("status: {status:?}"),
+                    Update::Posted(n) => println!("{}: {} | {}", n.app, n.title, n.text),
+                    Update::Removed { key } => println!("removed {key}"),
+                }
+            }
+        }
+        ["phone", code, key_file, text] => {
+            let keys = phone_keys(key_file)?;
+            let mut phone =
+                TestPhone::connect(&PairingCode::parse(code)?, &keys, Duration::from_secs(15))
+                    .await?;
+            let message = Message::notification_posted(Notification {
+                key: "tether-test".into(),
+                app: "Tether test".into(),
+                title: "Test notification".into(),
+                text: (*text).into(),
+                time: 0,
+            })?;
+            phone.send(&message).await?;
+            phone.acknowledged().await?;
+            println!("delivered");
+        }
+        ["unpair", file] => {
+            load(file)?.revoke().await?;
+            fs::remove_file(file)?;
+        }
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    match command(&arguments).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -10,9 +10,10 @@ Milestone 1 is in progress. Nothing here is ready for use yet.
 | --- | --- |
 | `core/` | Rust: keys, handshake (`Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`), messages, pairing strings |
 | `server/` | The relay. [Install guide](server/README.md) |
+| `desktop/` | The Windows app and its connection library. [Guide](desktop/README.md) |
 | `android/` | For now, a throwaway app that checks the core runs on a phone |
 
-`desktop/` comes next.
+The Android app is still the check app.
 
 ## Test
 

@@ -3,6 +3,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY core core
 COPY server server
+COPY desktop desktop
 RUN cargo build --locked --release -p tether-relay
 
 FROM debian:trixie-slim
