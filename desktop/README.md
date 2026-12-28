@@ -2,9 +2,9 @@
 
 ## Install
 
-Every pull request and merge builds an installer. Open the latest run under the
-repository's Actions tab, download `tether-windows-installer` and run it. It is
-not code signed, so Windows asks you to confirm.
+Download the `.exe` or `.msi` from the newest `Tether for Windows` entry under
+the repository's Releases and run it. Use one of the two, not both. Neither is
+code signed, so Windows asks you to confirm.
 
 Set up your [relay](../server/README.md) first, then paste its setup string into
 the app. Closing the window leaves Tether in the tray.

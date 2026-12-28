@@ -12,14 +12,31 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_TERM_COLOR: always
+  VERSION_MAJOR: 0
 
 jobs:
+  plan:
+    name: Pick the versions to build
+    runs-on: ubuntu-latest
+    outputs:
+      desktop_version: ${{ steps.plan.outputs.desktop_version }}
+      desktop_release: ${{ steps.plan.outputs.desktop_release }}
+      android_version: ${{ steps.plan.outputs.android_version }}
+      android_code: ${{ steps.plan.outputs.android_code }}
+      android_release: ${{ steps.plan.outputs.android_release }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: plan
+        run: scripts/release-plan.sh | tee -a "$GITHUB_OUTPUT"
+
   core:
     name: Encryption and core tests
     runs-on: ubuntu-latest
@@ -42,7 +59,8 @@ jobs:
       - run: cargo test --locked -p tether-link
 
   desktop-installer:
-    name: Windows installer builds and the app starts
+    name: Windows installers build and the app starts
+    needs: plan
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
@@ -51,9 +69,14 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: Build the installer
+      - name: Build the installers
         working-directory: desktop/app
-        run: npx --yes @tauri-apps/cli@2.13.1 build -- --locked
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.desktop_version }}
+        run: |
+          echo "{\"version\":\"$VERSION.0\"}" > "$RUNNER_TEMP/version.json"
+          npx --yes @tauri-apps/cli@2.13.1 build --bundles nsis,msi --config "$RUNNER_TEMP/version.json" -- --locked
       - name: Check the app starts and stays running
         shell: pwsh
         run: |
@@ -64,7 +87,9 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: tether-windows-installer
-          path: target/release/bundle/nsis/*.exe
+          path: |
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/msi/*.msi
           if-no-files-found: error
 
   relay-image:
@@ -118,7 +143,10 @@ jobs:
 
   android-build:
     name: Android build and lint
+    needs: plan
     runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.keystore.outputs.signed }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v5
@@ -144,13 +172,38 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             "platforms;android-37.2" "build-tools;37.0.0" "ndk;29.0.14206865" > /dev/null
+      - name: Load the release signing key
+        id: keystore
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No Android release: the ANDROID_KEYSTORE_BASE64 secret is not set (see android/README.md)"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          echo "TETHER_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Build and lint
         working-directory: android
-        run: ./gradlew --console=plain assembleDebug lintDebug
+        env:
+          TETHER_KEYSTORE_PASSWORD: ${{ github.event_name == 'push' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+        run: >-
+          ./gradlew --console=plain
+          -Ptether.version=${{ needs.plan.outputs.android_version }}
+          -Ptether.versionCode=${{ needs.plan.outputs.android_code }}
+          assembleDebug assembleRelease lintDebug
       - uses: actions/upload-artifact@v6
         with:
           name: tether-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v6
+        if: steps.keystore.outputs.signed == 'true'
+        with:
+          name: tether-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
 
   android-device:
     name: "End to end: phone, two PCs and a listener"
@@ -225,3 +278,42 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash scripts/device-test.sh
+
+  release:
+    name: Release the apps this merge changed
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [plan, core, desktop-tests, desktop-installer, relay-image, android-build, android-device]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v7
+        if: needs.plan.outputs.desktop_release == 'true'
+        with:
+          name: tether-windows-installer
+          path: desktop
+      - name: Release the Windows app
+        if: needs.plan.outputs.desktop_release == 'true'
+        env:
+          VERSION: ${{ needs.plan.outputs.desktop_version }}
+        run: |
+          gh release view "desktop-v$VERSION" > /dev/null 2>&1 && exit 0
+          gh release create "desktop-v$VERSION" desktop/nsis/*.exe desktop/msi/*.msi \
+            --target "$GITHUB_SHA" --title "Tether for Windows $VERSION" --generate-notes
+      - uses: actions/download-artifact@v7
+        if: needs.plan.outputs.android_release == 'true' && needs.android-build.outputs.signed == 'true'
+        with:
+          name: tether-release-apk
+          path: android
+      - name: Release the Android app
+        if: needs.plan.outputs.android_release == 'true' && needs.android-build.outputs.signed == 'true'
+        env:
+          VERSION: ${{ needs.plan.outputs.android_version }}
+        run: |
+          gh release view "android-v$VERSION" > /dev/null 2>&1 && exit 0
+          mv android/app-release.apk "android/tether-$VERSION.apk"
+          gh release create "android-v$VERSION" "android/tether-$VERSION.apk" \
+            --target "$GITHUB_SHA" --title "Tether for Android $VERSION" --generate-notes

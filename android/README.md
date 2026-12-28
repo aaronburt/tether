@@ -2,10 +2,27 @@
 
 ## Install
 
-Every pull request and merge builds an APK. Open the latest run under the
-repository's Actions tab, download `tether-apk` and install it. These are debug
-builds: each run signs with a new key, so remove the old app before installing a
-newer one.
+Download `tether-<version>.apk` from the newest `Tether for Android` entry under
+the repository's Releases, and install it. A newer release installs over an
+older one.
+
+Pull requests also build a debug APK (`tether-apk` on the Actions run). Each of
+those is signed with a new key, so remove the installed app before using one.
+
+## Release signing
+
+Android releases are only published once these two repository secrets exist.
+Make the key once and keep a copy somewhere safe: an app signed with a different
+key cannot update an installed one.
+
+```
+keytool -genkeypair -keystore tether.keystore -storetype PKCS12 -alias tether -keyalg RSA -keysize 4096 -validity 10000 -dname CN=Tether
+base64 -w0 tether.keystore | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
+
+In PowerShell, replace the second line with
+`[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\tether.keystore")) | gh secret set ANDROID_KEYSTORE_BASE64`.
 
 ## Set up
 
