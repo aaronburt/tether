@@ -1,0 +1,69 @@
+# Working on Tether
+
+Tether is an end-to-end encrypted link between an Android phone and one or more
+Windows desktops, through a self-hosted relay. It is a from-scratch rewrite of
+PhoneSync. This file is the starting point for anyone, human or model, who
+changes the code.
+
+## Read first
+
+| File | Answers |
+| --- | --- |
+| [docs/roadmap.md](docs/roadmap.md) | What gets built, in what order, and what "done" means |
+| [docs/milestone-1.md](docs/milestone-1.md) | What is in the current milestone and what is still open |
+| [docs/design.md](docs/design.md) | Pairing, encryption, protocol, relay and Android limits |
+| [docs/design-system](docs/design-system/README.md) | Colour, type, layout, components and every screen |
+
+Guides for running each part are in [server](server/README.md),
+[desktop](desktop/README.md) and [android](android/README.md).
+
+Where a document and the code disagree about what exists, the code is right.
+Where they disagree about what should exist, ask the owner. Update the document
+in the same pull request as the change that made it wrong.
+
+## Rules
+
+1. No comments in code. Make names and structure carry the meaning.
+2. Build one milestone at a time. Nothing from a later milestone goes into the
+   code, the permissions or the screens until the current one passes.
+3. Unfinished work stays on a branch.
+4. Changes reach `main` through a pull request, and every check must pass.
+5. Never skip, disable or weaken a test to get a check to pass.
+6. A change to keys, the handshake, message types or relay rules needs tests for
+   the cases that must fail as well as the ones that must work, and an update to
+   [docs/design.md](docs/design.md). Point it out in the pull request so the
+   owner can review it.
+7. This repository is public. Never commit keys, setup strings, pairing codes,
+   keystores, server addresses or personal data.
+8. A merge into `main` can publish a release (see [README](README.md#releases)),
+   so treat every merge as something users may install.
+
+## Layout
+
+| Folder | Holds | Tools |
+| --- | --- | --- |
+| `core/` | Keys, handshake, messages, pairing strings, the phone's protocol logic | Rust, `snow`, `serde`, UniFFI |
+| `server/` | The relay | Rust, `tokio`, `axum`, Docker |
+| `desktop/link/` | Connection library and the `tether-test` client, no window | Rust, `tokio-tungstenite` |
+| `desktop/app/` | Windows app | Tauri 2, plain HTML, CSS and JavaScript |
+| `android/` | Phone app | Kotlin, Jetpack Compose, OkHttp |
+| `scripts/` | Release and end-to-end test scripts used by CI | Bash |
+
+## Check your work
+
+```
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+These cover `core/`, `server/` and `desktop/link/`. The Windows app builds only
+when named (`cargo build -p tether-desktop`), and CI checks it on Windows.
+
+For Android, see the [build steps](android/README.md#build), then run
+`cd android && ./gradlew assembleDebug lintDebug`.
+
+[CI](.github/workflows/ci.yml) also builds the installers, checks that Windows
+updates install only when signed, starts the relay container and runs
+[scripts/device-test.sh](scripts/device-test.sh) on an emulator: one phone, two
+desktop test clients and a recorder that must not be able to read anything.

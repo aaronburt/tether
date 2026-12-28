@@ -1,0 +1,139 @@
+# Design
+
+```
+phone  <-- WebSocket -->  relay  <-- WebSocket -->  desktop
+   \______________ end-to-end encrypted session ______________/
+```
+
+`core/` holds the encryption and message format. The relay and desktop use it
+directly. Android builds it with `cargo-ndk` and calls it from Kotlin through
+UniFFI. Each app does its own WebSocket networking.
+
+The relay is not trusted with content. It routes frames by channel and cannot
+read them.
+
+## Secrets and identifiers
+
+| Value | Made by | Held by | Purpose |
+| --- | --- | --- | --- |
+| Relay key | Relay, on first start | Relay (hash in memory, key in its data volume or environment), desktop | Lets a desktop register and revoke channels |
+| Channel ID and token | Relay | Desktop, phone, relay (token hashed) | Join one channel |
+| Desktop keypair | Desktop, per pairing | Desktop; the phone gets the public key | Identifies the desktop |
+| Pre-shared secret | Desktop, per pairing | Desktop, phone | Proves the phone had the QR code |
+| Phone keypair | Phone, per desktop | Phone; the desktop gets the public key | Identifies the phone |
+
+The setup string (`tether-setup:1:...`) carries the relay address and relay key.
+The pairing code in the QR (`tether-pair:1:...`) carries the relay address,
+channel ID, channel token, desktop public key and pre-shared secret. It never
+carries the relay key.
+
+The desktop keeps its pairing in Windows Credential Manager. The phone keeps its
+list of pairings in a file encrypted with an Android Keystore key.
+
+## Pairing
+
+1. The relay prints a setup string.
+2. It is pasted into the desktop, which registers and receives a new channel ID
+   and token.
+3. The desktop shows the pairing code as a QR code.
+4. The phone scans it and makes a new keypair for that desktop.
+5. After the first encrypted `hello` decrypts, the desktop saves the phone's
+   public key, stops showing the code and refuses any other key.
+
+Unpairing on the desktop revokes the channel on the relay and forgets the keys.
+Unpairing on the phone only forgets them on the phone.
+
+## Connection
+
+1. Each side opens a WebSocket and sends a `join` text message with the protocol
+   version, role, channel ID and token.
+2. The relay answers `joined`, tells each side when the other arrives or leaves
+   (`peer`), and forwards binary frames untouched.
+3. The phone starts `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`. The prologue is
+   `tether`, the protocol version and the channel ID.
+4. The desktop replies. The phone sends an encrypted `hello`.
+5. A frame that fails to decrypt or decode ends the session. Each new connection
+   does a new handshake and gets new session keys.
+
+Failed connections are retried with a delay that doubles up to 60 seconds.
+`wss://` is the normal transport. `ws://` is for a LAN or development.
+
+## Messages
+
+JSON inside the encrypted frame, one message per frame, within Noise's
+65,535-byte limit. Every message has a random `id`. Unknown types and unknown
+fields are rejected, and each side may send only its own types.
+
+| `type` | Direction | Other fields |
+| --- | --- | --- |
+| `hello` | Phone to desktop | `features` |
+| `welcome` | Desktop to phone | `features` |
+| `notification.posted` | Phone to desktop | `key`, `app`, `title`, `text`, `time` |
+| `notification.removed` | Phone to desktop | `key` |
+| `app.icon` | Phone to desktop | `app`, `png` (base64, at most 32 KiB decoded) |
+| `ack` | Desktop to phone | `of` |
+
+Long text is cut to fit. The phone keeps up to 100 unacknowledged messages in
+memory and resends them after reconnecting. The desktop remembers recent IDs and
+shows a resent message once. Icons are sent only to a desktop that asks for them
+through `hello` and `welcome`.
+
+Optional behaviour is negotiated through `features`, so an older app on one side
+keeps working with a newer one on the other. A breaking change raises
+`PROTOCOL_VERSION`.
+
+## Relay
+
+- Forwards live and stores no frames. A brief in-memory cache may be added only
+  if dropped connections prove to be a problem. It must never hold messages
+  beyond that.
+- Allows one phone and one desktop per channel. A new connection replaces the old
+  one in the same role.
+- Limits: 256 connections, 1000 channels, 65,535 bytes per frame, 100 frames a
+  second per connection after a burst of 500.
+- Logs no keys, tokens or frame contents.
+- Has no built-in TLS. It sits behind the operator's reverse proxy.
+
+Screen sharing and file transfer, when their milestones come, use WebSocket on
+the same port through the same layer. Chunking, backpressure and video handling
+wait until then. The old PhoneSync screen share ran at about 14 frames a second,
+so milestone 5 starts by porting it.
+
+## Android limits
+
+- Android 13 and later may need "Allow restricted settings" before notification
+  access or call log can be granted. Onboarding explains it.
+- Android 15 hides sensitive notification content from ordinary listeners.
+  Showing two-factor codes through Shizuku comes later, off by default, with a
+  clear warning.
+- The connection runs in a foreground service of type `connectedDevice`. The
+  `dataSync` type is limited to 6 hours a day.
+- Background location needs "Allow all the time" (milestone 3).
+- Do not disturb needs a special access grant, and an app targeting Android 15
+  cannot switch off a do not disturb that the user turned on (milestone 4).
+- Screen capture is approved by the user for each session (milestone 5).
+- Google's [developer verification](https://www.heise.de/en/news/Starting-January-2027-Google-expands-Android-developer-verification-worldwide-11534186.html)
+  starts rolling out worldwide in January 2027. A limited distribution account
+  covers small hobby sharing, and installs over ADB still work.
+
+## Tests
+
+These run on every pull request and nightly. A failure blocks the merge and the
+release.
+
+| Test | Passes when |
+| --- | --- |
+| Published Noise test vectors | The output matches byte for byte |
+| Correct keys | Both sides complete the handshake and exchange messages both ways |
+| Wrong pre-shared secret or desktop key, or a second phone with a copied QR code | The handshake fails |
+| Wrong channel token | The relay refuses the connection |
+| Altered or truncated message | It is rejected |
+| Replayed or reordered message | It is rejected |
+| New connection | New session keys, and old ciphertext cannot be decrypted |
+| Relay traffic capture | A known test phrase never appears in what the relay receives |
+| Oversized or random input | It is rejected without a crash |
+| Kotlin to desktop | A test on an Android device or emulator talks to the desktop build of the core |
+| Four parties | One Android app, two desktops with different keys and a listener with no key: each desktop reads only what was sent to it, and the listener records every frame and can read none |
+
+Tests show that the code behaves as designed, not that the design is secure. The
+design needs a review by the owner before milestone 1 counts as complete.

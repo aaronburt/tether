@@ -1,0 +1,51 @@
+# Layout
+
+## Windows window
+
+The window opens at 960 by 540, which is 16:9, and cannot shrink below 760 by 480.
+It can be resized to any shape above that.
+
+```
++-----------------+------------------------------------------+
+| Notifications   | page title                         48px  |
+| Settings        +------------------------------------------+
+|                 |                                          |
+|                 | content, scrolls                         |
+|                 |                                          |
+| (o) state       |                                          |
+|     detail      |                                          |
++-----------------+------------------------------------------+
+  232px sidebar     the rest
+```
+
+Banners for an update or a problem sit above both columns. The setup screen has
+no sidebar: a single card, 460px wide, centred on the chrome colour.
+
+| Thing | Value |
+| --- | --- |
+| Sidebar width | 232px |
+| Navigation item | 34px high, 10px side padding, 2px apart, in a 12px by 8px box |
+| Top bar | 48px high, 16px side padding, shadow `0 1px 2px` at 15% black |
+| Notification row | 8px by 16px padding, 16px between icon and text |
+| Settings | 20px side padding, 16px inside each row |
+| Card | 32px padding, shadow `0 8px 24px` at 25% black |
+| Dialog | 420px wide, shadow `0 16px 40px` at 40% black, backdrop 70% black |
+| Pairing code | 256px, or 48% of the window height if smaller, on a white tile with 12px padding |
+| Corners | 4px for buttons, fields and navigation; 8px for cards, rows, dialogs and the code tile |
+
+## Android screens
+
+One column, portrait phone first. The app draws edge to edge and keeps content
+clear of the status and navigation bars.
+
+| Thing | Value |
+| --- | --- |
+| Header band | 24dp padding, reaches behind the status bar |
+| Home content | 20dp sides, 16dp top and bottom, 12dp between blocks, scrolls |
+| "Apps to mirror" card | Pinned to the bottom of Home, at least 72dp high |
+| First screen | 28dp padding, 16dp between blocks, buttons pinned to the bottom |
+| App list row | At least 64dp high, 40dp icon, 14dp gap, divider under each |
+| Filled button | Full width, at least 52dp high |
+| Outlined button | Full width, at least 48dp high |
+| Corners | 8dp, except the Unpair button in a PC row, which is 4dp |
+| Scan frame | 260dp square |
