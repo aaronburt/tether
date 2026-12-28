@@ -1,0 +1,50 @@
+:root {
+  color-scheme: light dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  padding: 16px;
+}
+
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+#problem {
+  color: #c62828;
+}
+
+#qr {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  margin: 0 auto;
+  background: white;
+}
+
+ul {
+  list-style: none;
+  padding: 0;
+}
+
+li {
+  border-bottom: 1px solid #8884;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+li small {
+  display: block;
+  opacity: 0.7;
+}

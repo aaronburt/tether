@@ -1,0 +1,263 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod store;
+
+use std::{collections::VecDeque, sync::Mutex};
+
+use qrcode::{QrCode, render::svg};
+use serde::Serialize;
+use tauri::{
+    AppHandle, Emitter, Manager, State, WindowEvent,
+    async_runtime::{JoinHandle, spawn},
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+};
+use tauri_plugin_notification::NotificationExt;
+use tether_core::SetupString;
+use tether_link::{Pairing, Status, Timing, Update, describe, run};
+use tokio::sync::mpsc;
+
+const KEPT: usize = 200;
+
+#[derive(Clone, Serialize)]
+struct Entry {
+    key: String,
+    app: String,
+    title: String,
+    text: String,
+    time: i64,
+}
+
+#[derive(Default)]
+struct Inner {
+    pairing: Option<Pairing>,
+    link: Option<JoinHandle<()>>,
+    generation: u64,
+    status: String,
+    problem: Option<String>,
+    notifications: VecDeque<Entry>,
+}
+
+#[derive(Default)]
+struct Shared(Mutex<Inner>);
+
+#[derive(Clone, Serialize)]
+struct View {
+    set_up: bool,
+    status: String,
+    problem: Option<String>,
+    qr: Option<String>,
+    notifications: Vec<Entry>,
+}
+
+fn qr(pairing: &Pairing) -> Option<String> {
+    let code = QrCode::new(pairing.code().encode()).ok()?;
+    Some(code.render::<svg::Color>().min_dimensions(320, 320).build())
+}
+
+fn view_of(inner: &Inner) -> View {
+    View {
+        set_up: inner.pairing.is_some(),
+        status: inner.status.clone(),
+        problem: inner.problem.clone(),
+        qr: inner
+            .pairing
+            .as_ref()
+            .filter(|pairing| pairing.phone.is_none())
+            .and_then(qr),
+        notifications: inner.notifications.iter().cloned().collect(),
+    }
+}
+
+fn publish(app: &AppHandle) {
+    let shared = app.state::<Shared>();
+    let view = view_of(&shared.0.lock().expect("state lock"));
+    let _ = app.emit("state", view);
+}
+
+fn words(status: &Status) -> String {
+    match status {
+        Status::Connecting => "Connecting to the relay".into(),
+        Status::WaitingForPhone => "Waiting for the phone".into(),
+        Status::Secured => "Connected to the phone".into(),
+        Status::Offline { why } => format!("Offline: {why}"),
+        Status::Refused(reason) => format!("Refused: {}", describe(reason)),
+    }
+}
+
+fn apply(app: &AppHandle, generation: u64, update: Update) {
+    let shared = app.state::<Shared>();
+    let mut toast = None;
+    {
+        let mut inner = shared.0.lock().expect("state lock");
+        if inner.generation != generation {
+            return;
+        }
+        match update {
+            Update::Status(status) => inner.status = words(&status),
+            Update::Paired(pairing) => {
+                inner.problem = store::save(&pairing).err();
+                inner.pairing = Some(*pairing);
+            }
+            Update::Posted(n) => {
+                inner.notifications.retain(|entry| entry.key != n.key);
+                inner.notifications.push_front(Entry {
+                    key: n.key,
+                    app: n.app.clone(),
+                    title: n.title.clone(),
+                    text: n.text.clone(),
+                    time: n.time,
+                });
+                inner.notifications.truncate(KEPT);
+                toast = Some((format!("{}: {}", n.app, n.title), n.text));
+            }
+            Update::Removed { key } => inner.notifications.retain(|entry| entry.key != key),
+        }
+    }
+    if let Some((title, body)) = toast {
+        let _ = app.notification().builder().title(title).body(body).show();
+    }
+    publish(app);
+}
+
+fn connect(app: &AppHandle, inner: &mut Inner, pairing: Pairing) {
+    inner.generation += 1;
+    let generation = inner.generation;
+    inner.pairing = Some(pairing.clone());
+    let (updates, mut received) = mpsc::channel(64);
+    let app = app.clone();
+    inner.link = Some(spawn(async move {
+        let link = spawn(run(pairing, updates, Timing::default()));
+        let _stop = StopOnDrop(link);
+        while let Some(update) = received.recv().await {
+            apply(&app, generation, update);
+        }
+    }));
+}
+
+struct StopOnDrop<T>(JoinHandle<T>);
+
+impl<T> Drop for StopOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+#[tauri::command]
+fn view(shared: State<'_, Shared>) -> View {
+    view_of(&shared.0.lock().expect("state lock"))
+}
+
+#[tauri::command]
+async fn set_up(app: AppHandle, setup: String) -> Result<(), String> {
+    let setup = SetupString::parse(&setup).map_err(|error| error.to_string())?;
+    let pairing = Pairing::create(&setup)
+        .await
+        .map_err(|error| error.to_string())?;
+    store::save(&pairing)?;
+    {
+        let shared = app.state::<Shared>();
+        let mut inner = shared.0.lock().expect("state lock");
+        inner.problem = None;
+        connect(&app, &mut inner, pairing);
+    }
+    publish(&app);
+    Ok(())
+}
+
+#[tauri::command]
+async fn unpair(app: AppHandle, without_relay: bool) -> Result<(), String> {
+    let pairing = app
+        .state::<Shared>()
+        .0
+        .lock()
+        .expect("state lock")
+        .pairing
+        .clone();
+    let Some(pairing) = pairing else {
+        return Ok(());
+    };
+    if !without_relay {
+        pairing.revoke().await.map_err(|error| error.to_string())?;
+    }
+    store::forget()?;
+    {
+        let shared = app.state::<Shared>();
+        let mut inner = shared.0.lock().expect("state lock");
+        if let Some(link) = inner.link.take() {
+            link.abort();
+        }
+        let generation = inner.generation + 1;
+        *inner = Inner {
+            generation,
+            ..Inner::default()
+        };
+    }
+    publish(&app);
+    Ok(())
+}
+
+fn show(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open Tether", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let mut builder = TrayIconBuilder::new()
+        .tooltip("Tether")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => show(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_notification::init())
+        .manage(Shared::default())
+        .invoke_handler(tauri::generate_handler![view, set_up, unpair])
+        .setup(|app| {
+            tray(app.handle())?;
+            let shared = app.state::<Shared>();
+            let mut inner = shared.0.lock().expect("state lock");
+            match store::load() {
+                Ok(Some(pairing)) => connect(app.handle(), &mut inner, pairing),
+                Ok(None) => {}
+                Err(problem) => inner.problem = Some(problem),
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("Tether could not start");
+}

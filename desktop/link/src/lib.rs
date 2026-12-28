@@ -1,0 +1,38 @@
+mod desktop;
+mod pairing;
+mod phone;
+mod socket;
+#[cfg(windows)]
+mod vault;
+
+pub use desktop::{Status, Timing, Update, run};
+pub use pairing::Pairing;
+pub use phone::TestPhone;
+#[cfg(windows)]
+pub use vault::Vault;
+
+use tether_core::Refusal;
+
+#[derive(Debug, thiserror::Error)]
+pub enum LinkError {
+    #[error("could not reach the relay: {0}")]
+    Network(String),
+    #[error("the relay refused: {}", describe(.0))]
+    Refused(Refusal),
+    #[error("{0}")]
+    Core(#[from] tether_core::Error),
+    #[error("the relay or the other device broke the protocol")]
+    Protocol,
+}
+
+pub fn describe(reason: &Refusal) -> &'static str {
+    match reason {
+        Refusal::BadRequest => "the request was not understood",
+        Refusal::Version => "the relay runs a different version of Tether",
+        Refusal::Refused => "the key or token was not accepted",
+        Refusal::Replaced => "another copy connected in this one's place",
+        Refusal::RateLimited => "too many messages were sent at once",
+        Refusal::TooSlow => "this connection fell too far behind",
+        Refusal::Full => "the relay is full",
+    }
+}

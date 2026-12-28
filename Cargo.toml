@@ -1,5 +1,6 @@
 [workspace]
-members = ["core", "server"]
+members = ["core", "server", "desktop/link", "desktop/app"]
+default-members = ["core", "server", "desktop/link"]
 resolver = "3"
 
 [profile.dev.package."*"]
