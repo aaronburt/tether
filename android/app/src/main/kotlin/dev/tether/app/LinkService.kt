@@ -42,7 +42,7 @@ class LinkService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.icon)
+            .setSmallIcon(R.drawable.status)
             .setContentTitle("Tether is linked to your desktops")
             .setContentIntent(open)
             .setOngoing(true)
