@@ -14,6 +14,7 @@ finish() {
         tail -n 60 "$work"/desktop-*.log "$work/recorder.log" || true
         docker logs tether-e2e | tail -n 60 || true
         adb logcat -d -t 300 || true
+        grep -r -A 30 '<failure' "$results" || true
     fi
     kill "${pids[@]}" || true
     docker rm -f tether-e2e >/dev/null || true
