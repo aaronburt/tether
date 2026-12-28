@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -30,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,7 +42,11 @@ import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import uniffi.tether_core.Notification
 import uniffi.tether_core.generatePhoneKeys
 import uniffi.tether_core.readPairingCode
 
@@ -71,19 +78,33 @@ fun TetherScreen(app: TetherApp, resumed: Int, access: Access) {
             },
         ) { insets ->
             val modifier = Modifier.padding(insets).padding(horizontal = 16.dp).fillMaxWidth()
-            if (tab == 0) Desktops(app, resumed, access, modifier) else Apps(app, modifier)
+            if (tab == 0) {
+                Desktops(app, resumed, access, { tab = 1 }, modifier)
+            } else {
+                Apps(app, modifier)
+            }
         }
     }
 }
 
 @Composable
-private fun Desktops(app: TetherApp, resumed: Int, access: Access, modifier: Modifier) {
+private fun Desktops(
+    app: TetherApp,
+    resumed: Int,
+    access: Access,
+    chooseApps: () -> Unit,
+    modifier: Modifier,
+) {
     val context = LocalContext.current
     var changes by remember { mutableStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<Pairing?>(null) }
     val pairings = remember(changes, resumed) { app.links.store.load() }
     val statuses by app.links.statuses.collectAsState()
+    val nothingChosen = remember(resumed) { !app.choices.allApps && app.choices.chosen.isEmpty() }
+    val scope = rememberCoroutineScope()
+    var testing by remember { mutableStateOf(false) }
+    var tested by remember { mutableStateOf<String?>(null) }
 
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         val code = result.contents ?: return@rememberLauncherForActivityResult
@@ -101,7 +122,10 @@ private fun Desktops(app: TetherApp, resumed: Int, access: Access, modifier: Mod
         }
     }
 
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         if (!access.notificationAccess) {
             Text(
                 "Tether needs notification access. If Android blocks it, open the app's " +
@@ -118,6 +142,10 @@ private fun Desktops(app: TetherApp, resumed: Int, access: Access, modifier: Mod
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (pairings.isEmpty()) {
             Text("No desktops yet.", Modifier.padding(top = 16.dp))
+        }
+        if (pairings.isNotEmpty() && nothingChosen) {
+            Text("No apps are chosen, so none of your notifications are forwarded.")
+            OutlinedButton(onClick = chooseApps) { Text("Choose apps") }
         }
         for (pairing in pairings) {
             val summary = remember(pairing.id) { runCatching { readPairingCode(pairing.code) } }
@@ -142,6 +170,20 @@ private fun Desktops(app: TetherApp, resumed: Int, access: Access, modifier: Mod
                 )
             },
         ) { Text("Scan a desktop's code") }
+        if (pairings.isNotEmpty()) {
+            OutlinedButton(
+                enabled = !testing,
+                onClick = {
+                    testing = true
+                    tested = null
+                    scope.launch {
+                        tested = sendTest(app, pairings.size)
+                        testing = false
+                    }
+                },
+            ) { Text("Send test notification") }
+            tested?.let { Text(it) }
+        }
     }
 
     removing?.let { pairing ->
@@ -162,6 +204,24 @@ private fun Desktops(app: TetherApp, resumed: Int, access: Access, modifier: Mod
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
         )
     }
+}
+
+private suspend fun sendTest(app: TetherApp, paired: Int): String {
+    val targets = app.links.statuses.value.filterValues { it == Status.Connected }.keys
+    if (targets.isEmpty()) return "Not sent, because no desktop is connected."
+    val now = System.currentTimeMillis()
+    app.links.notify(
+        Notification("tether-test-$now", "Tether", "Test notification", "Sent from your phone", now),
+    )
+    var confirmed = 0
+    withTimeoutOrNull(5000) {
+        while (confirmed < targets.size) {
+            delay(200)
+            confirmed = withContext(Dispatchers.IO) { app.links.confirmed(targets) }
+        }
+    }
+    return "Test received by $confirmed of $paired paired " +
+        if (paired == 1) "desktop." else "desktops."
 }
 
 private fun words(status: Status?) = when (status) {

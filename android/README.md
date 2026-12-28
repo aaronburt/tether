@@ -45,7 +45,10 @@ In PowerShell, replace the second line with
    "Allow restricted settings" from the menu on the app's info page.
 2. Let Tether ignore battery optimisation, so the link survives with the screen off.
 3. Scan the code your desktop shows.
-4. On the Apps tab, pick apps or switch on "All apps except Tether".
+4. On the Apps tab, pick apps or switch on "All apps except Tether". Nothing is
+   forwarded until you do.
+5. Press "Send test notification" on the Desktops tab. It goes through the relay
+   to each connected desktop.
 
 Ongoing notifications, such as media players, are skipped.
 
