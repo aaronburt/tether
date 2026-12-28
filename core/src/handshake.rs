@@ -1,18 +1,10 @@
-//! `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`. The phone starts, the desktop replies.
-//!
-//! In IKpsk2 the desktop cannot tell that the phone holds the pre-shared secret
-//! until the phone's first encrypted frame decrypts. [`PendingPeer`] enforces
-//! that: the phone's key is only handed out after that frame checks out.
-
 use snow::{Builder, HandshakeState, TransportState, params::NoiseParams};
 
 use crate::{ChannelId, Error, KeyPair, Message, PROTOCOL_VERSION, PublicKey, Secret};
 
 const PATTERN: &str = "Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s";
 const TAG: usize = 16;
-/// Largest frame Noise allows.
 pub const MAX_FRAME: usize = 65_535;
-/// Largest message that fits in one frame.
 pub const MAX_PLAINTEXT: usize = MAX_FRAME - TAG;
 
 pub(crate) fn params_builder() -> Builder<'static> {
@@ -31,7 +23,6 @@ struct Inputs<'a> {
     local_private: &'a [u8; 32],
     psk: &'a [u8; 32],
     prologue: &'a [u8],
-    /// Set only by the published test vector.
     fixed_ephemeral: Option<&'a [u8]>,
 }
 
@@ -49,7 +40,6 @@ fn build(inputs: Inputs<'_>, remote: Option<&[u8; 32]>) -> Result<HandshakeState
     }
 }
 
-/// Reads a handshake message, which must carry no payload.
 fn read_empty(state: &mut HandshakeState, message: &[u8]) -> Result<(), Error> {
     if message.len() > MAX_FRAME {
         return Err(Error::Handshake);
@@ -70,13 +60,11 @@ fn write_empty(state: &mut HandshakeState) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
-/// The phone's half of a handshake that is waiting for the reply.
 pub struct Initiator {
     state: HandshakeState,
 }
 
 impl Initiator {
-    /// Returns the first handshake message to send to the desktop.
     pub fn start(
         phone: &KeyPair,
         desktop: &PublicKey,
@@ -103,13 +91,9 @@ impl Initiator {
     }
 }
 
-/// The desktop's half of a handshake.
 pub struct Responder;
 
 impl Responder {
-    /// Handles the phone's first message and returns the reply to send.
-    ///
-    /// `pinned` is the phone this desktop already locked to, if any.
     pub fn accept(
         desktop: &KeyPair,
         psk: &Secret,
@@ -144,16 +128,12 @@ impl Responder {
     }
 }
 
-/// A phone that has not yet proved it holds the pre-shared secret.
 pub struct PendingPeer {
     session: Session,
     peer: PublicKey,
 }
 
 impl PendingPeer {
-    /// Checks the phone's first frame, which must be `hello`.
-    ///
-    /// Only now may the caller save the returned public key.
     pub fn confirm(mut self, frame: &[u8]) -> Result<(Session, PublicKey, Message), Error> {
         let message = self.session.receive(frame)?;
         if !matches!(message, Message::Hello { .. }) {
@@ -169,9 +149,6 @@ pub enum Role {
     Desktop,
 }
 
-/// An established, encrypted link. Frames must arrive once and in order.
-///
-/// Any bad frame closes the session for good.
 pub struct Session {
     transport: Option<TransportState>,
     role: Role,
@@ -194,7 +171,6 @@ impl Session {
         self.transport.is_some()
     }
 
-    /// Encrypts one message into one frame.
     pub fn send(&mut self, message: &Message) -> Result<Vec<u8>, Error> {
         if message.sender() != self.role {
             return Err(Error::InvalidMessage);
@@ -209,7 +185,6 @@ impl Session {
         Ok(frame)
     }
 
-    /// Decrypts one frame from the other side.
     pub fn receive(&mut self, frame: &[u8]) -> Result<Message, Error> {
         let result = self.open(frame);
         if result.is_err() {
@@ -228,7 +203,6 @@ impl Session {
             .read_message(frame, &mut plaintext)
             .map_err(|_| Error::Decrypt)?;
         let message = Message::decode(&plaintext[..len])?;
-        // A phone must never accept phone messages reflected back at it.
         if message.sender() == self.role {
             return Err(Error::InvalidMessage);
         }
@@ -240,8 +214,6 @@ impl Session {
 mod tests {
     use super::*;
 
-    /// The `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s` vector published by the
-    /// Cacophony project, run through the same builder the apps use.
     #[test]
     fn published_noise_vector_matches_byte_for_byte() {
         let vector: serde_json::Value =

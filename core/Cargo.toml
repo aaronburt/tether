@@ -8,7 +8,6 @@ publish = false
 crate-type = ["lib", "cdylib"]
 
 [features]
-# Only for generating the Kotlin bindings on the build machine.
 bindgen = ["uniffi/cli"]
 
 [[bin]]

@@ -36,7 +36,6 @@ macro_rules! base64_serde {
     };
 }
 
-/// An X25519 public key.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PublicKey([u8; 32]);
 base64_serde!(PublicKey);
@@ -57,10 +56,6 @@ impl fmt::Debug for PublicKey {
     }
 }
 
-/// 32 secret bytes: a pre-shared secret, a channel token or a relay key.
-///
-/// Wiped from memory when dropped and never printed. Comparison takes the same
-/// time whether or not the values match.
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct Secret([u8; 32]);
 base64_serde!(Secret);
@@ -97,7 +92,6 @@ impl fmt::Debug for Secret {
     }
 }
 
-/// A long-term X25519 keypair. Each pairing gets its own.
 pub struct KeyPair {
     private: Secret,
     public: PublicKey,
@@ -115,7 +109,6 @@ impl KeyPair {
         })
     }
 
-    /// Rebuilds a keypair from the bytes a platform keystore gave back.
     pub fn from_parts(private: Secret, public: PublicKey) -> Self {
         Self { private, public }
     }
@@ -129,7 +122,6 @@ impl KeyPair {
     }
 }
 
-/// The relay's routing label for one pairing. Not secret from the relay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ChannelId([u8; 16]);
 base64_serde!(ChannelId);

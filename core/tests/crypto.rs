@@ -1,12 +1,9 @@
-//! The milestone 1 cryptographic tests that need no network.
-
 use proptest::prelude::*;
 use tether_core::{
     ChannelId, Error, Initiator, KeyPair, MAX_FRAME, Message, Notification, Responder, Secret,
     Session, core_self_test,
 };
 
-/// What the desktop's QR code gives the phone, plus the desktop's own keys.
 struct Desktop {
     keys: KeyPair,
     psk: Secret,
@@ -23,7 +20,6 @@ impl Desktop {
     }
 }
 
-/// A connected pair, and every byte that crossed the wire so far.
 struct Link {
     phone: Session,
     desktop: Session,
@@ -83,11 +79,9 @@ fn wrong_pre_shared_secret_fails() {
     let wrong = Secret::generate().unwrap();
     let (initiator, first) =
         Initiator::start(&phone, desktop.keys.public(), &wrong, &desktop.channel).unwrap();
-    // IKpsk2 mixes the secret into the reply, so the phone is the first to notice.
     let (pending, reply) =
         Responder::accept(&desktop.keys, &desktop.psk, &desktop.channel, None, &first).unwrap();
     assert_eq!(initiator.finish(&reply).err(), Some(Error::Handshake));
-    // And the desktop never gets a frame that would make it trust this phone.
     assert!(pending.confirm(&[0u8; 64]).is_err());
 }
 
@@ -233,7 +227,6 @@ fn a_new_connection_has_new_keys() {
     let mut new = connect(&phone, &desktop);
     let message = note("same message");
 
-    // The hello frames are the first under each session, so lengths match.
     assert_ne!(old.wire[0], new.wire[0]);
     let old_frame = old.phone.send(&message).unwrap();
     let new_frame = new.phone.send(&message).unwrap();
@@ -251,7 +244,6 @@ fn identical_messages_produce_different_ciphertext() {
     );
 }
 
-/// One phone, two desktops with different keys, and a listener with no key.
 #[test]
 fn four_parties_each_see_only_what_they_should() {
     const FOR_A: &str = "test-phrase-for-desktop-a";
@@ -264,20 +256,17 @@ fn four_parties_each_see_only_what_they_should() {
     let frame_a = link_a.phone.send(&note(FOR_A)).unwrap();
     let frame_b = link_b.phone.send(&note(FOR_B)).unwrap();
 
-    // Each desktop reads its own.
     let expect = |message: Message, phrase: &str| {
         assert!(matches!(message, Message::NotificationPosted { text, .. } if text == phrase));
     };
     expect(link_a.desktop.receive(&frame_a).unwrap(), FOR_A);
     expect(link_b.desktop.receive(&frame_b).unwrap(), FOR_B);
 
-    // Neither can read the other's.
     let mut other_a = connect(&phone_a, &a);
     let mut other_b = connect(&phone_b, &b);
     assert_eq!(other_a.desktop.receive(&frame_b), Err(Error::Decrypt));
     assert_eq!(other_b.desktop.receive(&frame_a), Err(Error::Decrypt));
 
-    // The listener has every byte and both public keys, but no secret.
     let recorded: Vec<&Vec<u8>> = link_a
         .wire
         .iter()

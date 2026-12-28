@@ -1,8 +1,3 @@
-//! The two strings a person moves between devices.
-//!
-//! The relay prints a setup string that is pasted into the desktop. The desktop
-//! shows a pairing code as a QR code that the phone scans.
-
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
@@ -17,7 +12,6 @@ const MAX_RELAY: usize = 2048;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetupString {
-    /// `wss://` address, or `ws://` on a local network or in development.
     pub relay: String,
     pub relay_key: Secret,
 }

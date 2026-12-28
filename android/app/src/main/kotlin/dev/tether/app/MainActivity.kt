@@ -7,11 +7,9 @@ import android.view.Gravity
 import android.widget.TextView
 import uniffi.tether_core.coreSelfTest
 
-/** Throwaway screen proving that Kotlin can call the Rust core on a real phone. */
 class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Catches Throwable because a missing native library is an Error.
         val result = try {
             "PASS\n\n${coreSelfTest()}"
         } catch (e: Throwable) {

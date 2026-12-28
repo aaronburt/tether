@@ -1,4 +1,3 @@
-/// Errors are deliberately coarse and never carry key material or message text.
 #[derive(Debug, thiserror::Error, uniffi::Error, PartialEq, Eq)]
 #[uniffi(flat_error)]
 pub enum Error {

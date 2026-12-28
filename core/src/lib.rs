@@ -1,7 +1,3 @@
-//! Keys, handshake, encryption and message formats shared by every Tether app.
-//!
-//! Nothing here does any networking: callers hand in bytes and send out bytes.
-
 #![forbid(unsafe_op_in_unsafe_fn)]
 
 mod error;
@@ -16,15 +12,10 @@ pub use keys::{ChannelId, KeyPair, PublicKey, Secret};
 pub use message::{Message, MessageId, Notification};
 pub use pairing::{PairingCode, SetupString};
 
-/// Version of the wire protocol. Bound into every handshake.
 pub const PROTOCOL_VERSION: u8 = 1;
 
 uniffi::setup_scaffolding!();
 
-/// Runs a whole pairing and one encrypted message in memory.
-///
-/// The Android check app calls this to prove that the Rust library loads and
-/// that its cryptography works on the phone.
 #[uniffi::export]
 pub fn core_self_test() -> Result<String, Error> {
     let desktop = KeyPair::generate()?;

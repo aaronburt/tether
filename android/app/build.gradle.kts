@@ -2,6 +2,8 @@ plugins {
     id("com.android.application")
 }
 
+val abis = providers.gradleProperty("tether.abis").getOrElse("arm64-v8a,x86_64").split(",")
+
 android {
     namespace = "dev.tether.app"
     compileSdk = 37
@@ -14,7 +16,7 @@ android {
         versionCode = 1
         versionName = "0.1.0-check"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        ndk { abiFilters += abis }
     }
 
     compileOptions {
@@ -23,11 +25,11 @@ android {
     }
 }
 
-/** Cross-compiles the Rust core into one `.so` per ABI. */
 abstract class BuildRustLibrary : DefaultTask() {
     @get:Inject abstract val exec: ExecOperations
     @get:Internal abstract val workspace: DirectoryProperty
     @get:Internal abstract val ndkDir: DirectoryProperty
+    @get:Input abstract val targets: ListProperty<String>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     @TaskAction
@@ -36,15 +38,15 @@ abstract class BuildRustLibrary : DefaultTask() {
             workingDir = workspace.get().asFile
             environment("ANDROID_NDK_HOME", ndkDir.get().asFile.absolutePath)
             commandLine(
-                "cargo", "ndk", "--platform", "29", "-t", "arm64-v8a", "-t", "x86_64",
-                "-o", outputDir.get().asFile.absolutePath,
-                "build", "--locked", "--release", "-p", "tether-core",
+                listOf("cargo", "ndk", "--platform", "29") +
+                    targets.get().flatMap { listOf("-t", it) } +
+                    listOf("-o", outputDir.get().asFile.absolutePath,
+                    "build", "--locked", "--release", "-p", "tether-core"),
             )
         }
     }
 }
 
-/** Writes the Kotlin side of the core, read from a build of it for this machine. */
 abstract class GenerateBindings : DefaultTask() {
     @get:Inject abstract val exec: ExecOperations
     @get:Internal abstract val workspace: DirectoryProperty
@@ -75,7 +77,7 @@ val repositoryRoot = rootProject.layout.projectDirectory.dir("..")
 val buildRustLibrary = tasks.register<BuildRustLibrary>("buildRustLibrary") {
     workspace.set(repositoryRoot)
     ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
-    // Cargo decides what needs rebuilding.
+    targets.set(abis)
     outputs.upToDateWhen { false }
 }
 
@@ -92,7 +94,6 @@ androidComponents {
 }
 
 dependencies {
-    // The generated bindings call the library through JNA.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
