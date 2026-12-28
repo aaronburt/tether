@@ -14,10 +14,29 @@ android {
         applicationId = "dev.tether.app"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = providers.gradleProperty("tether.versionCode").getOrElse("1").toInt()
+        versionName = providers.gradleProperty("tether.version").getOrElse("0.0")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += abis }
+    }
+
+    val keystore = System.getenv("TETHER_KEYSTORE")
+
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("TETHER_KEYSTORE_PASSWORD")
+                keyAlias = "tether"
+                keyPassword = System.getenv("TETHER_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     buildFeatures {
