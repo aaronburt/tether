@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -66,7 +67,7 @@ fun TetherScreen(app: TetherApp, resumed: Int, access: Access) {
         var tab by rememberSaveable { mutableStateOf(0) }
         Scaffold(
             topBar = {
-                PrimaryTabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 32.dp)) {
+                PrimaryTabRow(selectedTabIndex = tab, modifier = Modifier.statusBarsPadding()) {
                     listOf("Desktops", "Apps").forEachIndexed { index, title ->
                         Tab(
                             selected = tab == index,
