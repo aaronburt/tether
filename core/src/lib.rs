@@ -11,7 +11,7 @@ mod relay;
 pub use error::Error;
 pub use handshake::{Initiator, MAX_FRAME, MAX_PLAINTEXT, PendingPeer, Responder, Role, Session};
 pub use keys::{ChannelId, KeyPair, PublicKey, Secret};
-pub use message::{Message, MessageId, Notification};
+pub use message::{ICONS, MAX_ICON, Message, MessageId, Notification};
 pub use pairing::{PairingCode, SetupString};
 pub use phone::{
     DesktopSummary, LinkState, PhoneChannel, PhoneKeys, Step, generate_phone_keys,

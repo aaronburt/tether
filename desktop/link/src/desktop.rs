@@ -5,7 +5,7 @@ use std::{
 };
 
 use tether_core::{
-    ClientRequest, Message, MessageId, Notification, PROTOCOL_VERSION, PendingPeer, Refusal,
+    ClientRequest, ICONS, Message, MessageId, Notification, PROTOCOL_VERSION, PendingPeer, Refusal,
     RelayEvent, Responder, Role, Session,
 };
 use tokio::sync::mpsc;
@@ -32,6 +32,7 @@ pub enum Update {
     Paired(Box<Pairing>),
     Posted(Notification),
     Removed { key: String },
+    Icon { app: String, png: Vec<u8> },
 }
 
 #[derive(Debug, Clone)]
@@ -174,7 +175,13 @@ impl Desktop {
                 Ok(Phone::Pending(Box::new(pending)))
             }
             Phone::Pending(pending) => {
-                let (session, key, _) = pending.confirm(frame)?;
+                let (mut session, key, hello) = pending.confirm(frame)?;
+                if let Message::Hello { features, .. } = hello
+                    && features.iter().any(|feature| feature == ICONS)
+                {
+                    let welcome = Message::welcome(vec![ICONS.into()])?;
+                    socket.send(session.send(&welcome)?).await?;
+                }
                 if self.pairing.phone.is_none() {
                     self.pairing.phone = Some(key);
                     self.tell(Update::Paired(Box::new(self.pairing.clone())))
@@ -207,6 +214,11 @@ impl Desktop {
                     }
                     Message::NotificationRemoved { key, .. } if fresh => {
                         self.tell(Update::Removed { key }).await;
+                    }
+                    Message::AppIcon { app, png, .. } if fresh => {
+                        if let Some(png) = Message::icon_bytes(&png) {
+                            self.tell(Update::Icon { app, png }).await;
+                        }
                     }
                     _ => {}
                 }

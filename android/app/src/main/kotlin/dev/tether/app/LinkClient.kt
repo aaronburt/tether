@@ -42,6 +42,8 @@ class LinkClient(
         socket = null
     }
 
+    fun icon(app: String, png: ByteArray) = run { channel.setIcon(app, png) }
+
     fun notify(notification: Notification) = run { perform(channel.notify(notification)) }
 
     fun remove(key: String) = run { perform(channel.remove(key)) }

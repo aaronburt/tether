@@ -87,3 +87,63 @@ fn being_replaced_leads_to_a_prompt_reconnect() {
         vec![Step::Reconnect]
     );
 }
+
+const ICON: &[u8] = b"\x89PNG\r\n\x1a\nicon";
+
+fn secured(desktop: &KeyPair, code: &PairingCode, channel: &PhoneChannel) -> tether_core::Session {
+    let greeting = channel.received_text(PRESENT.into());
+    let (pending, reply) =
+        Responder::accept(desktop, &code.psk, &code.channel, None, sent(&greeting)).unwrap();
+    let steps = channel.received_frame(reply);
+    let (mut session, _, hello) = pending.confirm(sent(&steps)).unwrap();
+    received(&mut session, &steps[1..]);
+    assert!(
+        matches!(hello, Message::Hello { features, .. } if features.contains(&"icons".to_string()))
+    );
+    session
+}
+
+fn received(session: &mut tether_core::Session, steps: &[Step]) -> Vec<Message> {
+    steps
+        .iter()
+        .filter_map(|step| match step {
+            Step::Send { frame } => Some(session.receive(frame).unwrap()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_desktop_that_never_asks_for_icons_is_sent_none() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    channel.set_icon("a".into(), ICON.to_vec());
+    let messages = received(&mut session, &channel.notify(note()));
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::NotificationPosted { .. }]
+    ));
+}
+
+#[test]
+fn each_icon_is_sent_once_a_session_to_a_desktop_that_asks() {
+    let (desktop, code, channel) = setup();
+    channel.set_icon("a".into(), ICON.to_vec());
+    for _ in 0..2 {
+        let mut session = secured(&desktop, &code, &channel);
+        let welcome = Message::welcome(vec!["icons".into()]).unwrap();
+        let answer = channel.received_frame(session.send(&welcome).unwrap());
+        let mut messages = received(&mut session, &answer);
+        messages.extend(received(&mut session, &channel.notify(note())));
+        messages.extend(received(&mut session, &channel.notify(note())));
+        let icons = messages
+            .iter()
+            .filter(|m| matches!(m, Message::AppIcon { app, .. } if app == "a"))
+            .count();
+        assert_eq!(icons, 1);
+        assert!(matches!(
+            messages.last(),
+            Some(Message::NotificationPosted { .. })
+        ));
+    }
+}

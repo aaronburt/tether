@@ -57,6 +57,8 @@ class Links(context: Context) {
         statuses.value = emptyMap()
     }
 
+    fun icon(app: String, png: ByteArray) = each { it.icon(app, png) }
+
     fun notify(notification: Notification) = each { it.notify(notification) }
 
     fun remove(key: String) = each { it.remove(key) }

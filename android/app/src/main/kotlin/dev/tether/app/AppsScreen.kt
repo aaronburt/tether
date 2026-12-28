@@ -1,9 +1,6 @@
 package dev.tether.app
 
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -65,7 +62,7 @@ fun AppsScreen(app: TetherApp, back: () -> Unit) {
                     Installed(
                         it.activityInfo.packageName,
                         it.loadLabel(manager).toString(),
-                        picture(it.loadIcon(manager)),
+                        bitmap(it.loadIcon(manager), 120).asImageBitmap(),
                     )
                 }
                 .sortedBy { it.label.lowercase() }
@@ -152,11 +149,4 @@ fun AppsScreen(app: TetherApp, back: () -> Unit) {
             }
         }
     }
-}
-
-private fun picture(drawable: Drawable): ImageBitmap {
-    val bitmap = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888)
-    drawable.setBounds(0, 0, 120, 120)
-    drawable.draw(Canvas(bitmap))
-    return bitmap.asImageBitmap()
 }

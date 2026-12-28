@@ -1,3 +1,4 @@
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, MAX_PLAINTEXT, Role};
@@ -8,6 +9,14 @@ const MAX_TITLE: usize = 1024;
 const MAX_TEXT: usize = 8192;
 const MAX_FEATURES: usize = 16;
 const MAX_FEATURE: usize = 32;
+pub const MAX_ICON: usize = 32 * 1024;
+pub const ICONS: &str = "icons";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+fn png_of(encoded: &str) -> Option<Vec<u8>> {
+    let bytes = STANDARD.decode(encoded).ok()?;
+    (bytes.len() <= MAX_ICON && bytes.starts_with(PNG)).then_some(bytes)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -63,6 +72,17 @@ pub enum Message {
     NotificationRemoved { id: MessageId, key: String },
     #[serde(rename = "ack")]
     Ack { id: MessageId, of: MessageId },
+    #[serde(rename = "welcome")]
+    Welcome {
+        id: MessageId,
+        features: Vec<String>,
+    },
+    #[serde(rename = "app.icon")]
+    AppIcon {
+        id: MessageId,
+        app: String,
+        png: String,
+    },
 }
 
 fn cut(mut text: String, max: usize) -> String {
@@ -107,25 +127,50 @@ impl Message {
         })
     }
 
+    pub fn welcome(features: Vec<String>) -> Result<Self, Error> {
+        Ok(Self::Welcome {
+            id: MessageId::generate()?,
+            features,
+        })
+    }
+
+    pub fn app_icon(app: String, png: &[u8]) -> Result<Self, Error> {
+        Ok(Self::AppIcon {
+            id: MessageId::generate()?,
+            app: cut(app, MAX_APP),
+            png: STANDARD.encode(png),
+        })
+    }
+
+    pub fn icon_bytes(png: &str) -> Option<Vec<u8>> {
+        png_of(png)
+    }
+
+    pub(crate) fn app_name(app: String) -> String {
+        cut(app, MAX_APP)
+    }
+
     pub fn id(&self) -> &MessageId {
         match self {
             Self::Hello { id, .. }
             | Self::NotificationPosted { id, .. }
             | Self::NotificationRemoved { id, .. }
-            | Self::Ack { id, .. } => id,
+            | Self::Ack { id, .. }
+            | Self::Welcome { id, .. }
+            | Self::AppIcon { id, .. } => id,
         }
     }
 
     pub fn sender(&self) -> Role {
         match self {
-            Self::Ack { .. } => Role::Desktop,
+            Self::Ack { .. } | Self::Welcome { .. } => Role::Desktop,
             _ => Role::Phone,
         }
     }
 
     fn validate(&self) -> Result<(), Error> {
         let fits = match self {
-            Self::Hello { features, .. } => {
+            Self::Hello { features, .. } | Self::Welcome { features, .. } => {
                 features.len() <= MAX_FEATURES && features.iter().all(|f| f.len() <= MAX_FEATURE)
             }
             Self::NotificationPosted {
@@ -142,6 +187,7 @@ impl Message {
             }
             Self::NotificationRemoved { key, .. } => key.len() <= MAX_KEY,
             Self::Ack { of, .. } => of.is_valid(),
+            Self::AppIcon { app, png, .. } => app.len() <= MAX_APP && png_of(png).is_some(),
         };
         if fits && self.id().is_valid() {
             Ok(())

@@ -64,6 +64,7 @@ async fn command(arguments: &[String]) -> Outcome {
                         println!("hash {}", hash(&n));
                     }
                     Update::Removed { key } => println!("removed {key}"),
+                    Update::Icon { app, png } => println!("icon {app} {} bytes", png.len()),
                 }
             }
         }

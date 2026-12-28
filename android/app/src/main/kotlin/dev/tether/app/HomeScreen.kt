@@ -273,6 +273,7 @@ private suspend fun sendTest(app: TetherApp, paired: Int): String {
     val targets = app.links.statuses.value.filterValues { it == Status.Connected }.keys
     if (targets.isEmpty()) return "Not sent, because no PC is connected."
     val now = System.currentTimeMillis()
+    appIcon(app, app.packageName)?.let { app.links.icon("Tether", it) }
     app.links.notify(
         Notification("tether-test-$now", "Tether", "Test notification", "Sent from your phone", now),
     )

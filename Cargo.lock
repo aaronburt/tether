@@ -4723,6 +4723,7 @@ dependencies = [
 name = "tether-desktop"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "qrcode",
  "serde",
  "serde_json",
@@ -4731,6 +4732,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "tauri-winrt-notification",
  "tether-core",
  "tether-link",
  "tokio",
