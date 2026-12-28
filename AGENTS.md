@@ -9,8 +9,9 @@ changes the code.
 
 | File | Answers |
 | --- | --- |
+| [docs/todo.md](docs/todo.md) | The state of every open item. Keep it up to date |
 | [docs/roadmap.md](docs/roadmap.md) | What gets built, in what order, and what "done" means |
-| [docs/milestone-1.md](docs/milestone-1.md) | What is in the current milestone and what is still open |
+| [docs/milestone-1.md](docs/milestone-1.md) | What is in and out of the current milestone |
 | [docs/design.md](docs/design.md) | Pairing, encryption, protocol, relay and Android limits |
 | [docs/design-system](docs/design-system/README.md) | Colour, type, layout, components and every screen |
 
