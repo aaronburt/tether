@@ -13,9 +13,13 @@ npx --yes "$cli" signer generate --ci -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" -
 export TAURI_SIGNING_PRIVATE_KEY="$(cat "$work/key")"
 pubkey="$(cat "$work/key.pub")"
 
+debugging="--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9222"
+window="$(jq -c --arg args "$debugging" '.app.windows[0] + {additionalBrowserArgs: $args}' desktop/app/tauri.conf.json)"
+
 build() {
-  jq -n --arg version "$1" --arg pubkey "$pubkey" --arg endpoint "$base/latest.json" \
+  jq -n --arg version "$1" --arg pubkey "$pubkey" --arg endpoint "$base/latest.json" --argjson window "$window" \
     '{version: $version,
+      app: {windows: [$window]},
       plugins: {updater: {pubkey: $pubkey, endpoints: [$endpoint], dangerousInsecureTransportProtocol: true}},
       bundle: {createUpdaterArtifacts: true}}' > "$work/config.json"
   rm -rf target/release/bundle

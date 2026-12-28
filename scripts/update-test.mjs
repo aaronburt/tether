@@ -44,22 +44,21 @@ function expect(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-spawn(exe, [], {
-  detached: true,
-  stdio: "ignore",
-  env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" },
-}).unref();
+spawn(exe, [], { detached: true, stdio: "ignore" }).unref();
 
 async function open() {
+  let last = "no window was listed";
   for (let attempt = 0; attempt < 60; attempt++) {
     try {
       const browser = await chromium.connectOverCDP("http://127.0.0.1:9222");
       const page = browser.contexts()[0]?.pages()[0];
       if (page) return page;
-    } catch {}
+    } catch (error) {
+      last = error.message;
+    }
     await sleep(1000);
   }
-  throw new Error("could not reach the app window");
+  throw new Error(`could not reach the app window (app running: ${running()}): ${last}`);
 }
 
 async function refused(page, reason) {
