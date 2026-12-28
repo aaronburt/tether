@@ -2,47 +2,113 @@ package dev.tether.app
 
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.fail
 import org.junit.Assume.assumeNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.tether_core.Notification
+import uniffi.tether_core.PhoneChannel
 import uniffi.tether_core.generatePhoneKeys
+import java.security.MessageDigest
+import java.util.concurrent.Executors
 
 @RunWith(AndroidJUnit4::class)
 class EndToEndTest {
+    private val app = ApplicationProvider.getApplicationContext<TetherApp>()
+    private var sent = 0
+
     @Test
-    fun onlyChosenNotificationsReachTheDesktop() {
-        val code = InstrumentationRegistry.getArguments().getString("pairingCode")
-        assumeNotNull(code)
-        val app = ApplicationProvider.getApplicationContext<TetherApp>()
-        val keys = generatePhoneKeys()
-        app.links.store.add(code!!, keys.privateKey, keys.publicKey)
-        assertEquals(code, app.links.store.load().single().code)
+    fun twoDesktopsReceiveWhatThePhoneSendsAndNobodyElseDoes() {
+        val codes = listOf("pairingCodeA", "pairingCodeB")
+            .map { InstrumentationRegistry.getArguments().getString(it) }
+        assumeNotNull(codes[0], codes[1])
+        for (code in codes) {
+            val keys = generatePhoneKeys()
+            app.links.store.add(code!!, keys.privateKey, keys.publicKey)
+        }
+        assertEquals(codes, app.links.store.load().map { it.code })
         app.choices.allApps = false
         app.choices.chosen = setOf("com.android.shell")
         shell("cmd notification allow_listener ${app.packageName}/${app.packageName}.NotificationForwarder")
 
         ActivityScenario.launch(MainActivity::class.java).use {
-            await("the desktop link") { Status.Connected in app.links.statuses.value.values }
+            awaitBothDesktops()
             SystemClock.sleep(SETTLE)
-
-            post(app, "tether-e2e-chosen")
-            app.choices.chosen = emptySet()
-            post(app, "tether-e2e-unchosen")
-            app.choices.allApps = true
-            post(app, "tether-e2e-all")
+            throughTheListener()
+            payloads()
+            aReconnectMidway()
+            aCopiedCodeIsRefused(codes[0]!!)
         }
     }
 
-    private fun post(app: TetherApp, phrase: String) {
+    private fun throughTheListener() {
+        post("tether-e2e-chosen")
+        app.choices.chosen = emptySet()
+        post("tether-e2e-unchosen")
+        app.choices.allApps = true
+        post("tether-e2e-all")
+        app.choices.allApps = false
+    }
+
+    private fun payloads() {
+        send("empty", "")
+        send("largest", "x".repeat(8192))
+        send("mixed", "emoji 🙂👩‍👩‍👧 ქართული 中文 العربية tether-secret-phrase")
+        send("twice", "tether-secret-phrase said twice")
+        send("twice", "tether-secret-phrase said twice")
+        repeat(150) { send("first half $it", "tether-secret-phrase $it") }
+    }
+
+    private fun aReconnectMidway() {
+        app.links.stop()
+        app.links.sync()
+        awaitBothDesktops()
+        repeat(150) { send("second half $it", "tether-secret-phrase $it") }
+    }
+
+    private fun aCopiedCodeIsRefused(code: String) {
+        val keys = generatePhoneKeys()
+        val channel = PhoneChannel(code, keys.privateKey, keys.publicKey)
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        val seen = mutableSetOf<Status>()
+        val impostor = LinkClient(channel, OkHttpClient(), executor) {
+            synchronized(seen) { seen.add(it) }
+        }
+        impostor.start()
+        SystemClock.sleep(SETTLE)
+        impostor.stop()
+        synchronized(seen) { assertFalse(Status.Connected in seen) }
+        awaitBothDesktops()
+        send("after the copy", "tether-secret-phrase still mine")
+    }
+
+    private fun send(title: String, text: String) {
+        val number = sent++
+        app.links.notify(Notification("e2e-$number", "Tether test", title, text, 0))
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("Tether test\u0000$title\u0000$text".toByteArray())
+        Log.i("TetherE2E", "hash " + digest.joinToString("") { "%02x".format(it) })
+        SystemClock.sleep(5)
+        await("an acknowledgement of number $number") { app.links.unacknowledged() == 0 }
+    }
+
+    private fun post(phrase: String) {
         shell("cmd notification post -t Tether $phrase $phrase")
         SystemClock.sleep(SETTLE)
-        await("an acknowledgement") { app.links.unacknowledged() == 0 }
+        await("an acknowledgement of $phrase") { app.links.unacknowledged() == 0 }
+    }
+
+    private fun awaitBothDesktops() = await("both desktops") {
+        val statuses = app.links.statuses.value.values
+        statuses.size == 2 && statuses.all { it == Status.Connected }
     }
 
     private fun shell(command: String) {
@@ -55,7 +121,7 @@ class EndToEndTest {
         val deadline = SystemClock.elapsedRealtime() + PATIENCE
         while (!condition()) {
             if (SystemClock.elapsedRealtime() > deadline) fail("timed out waiting for $what")
-            SystemClock.sleep(200)
+            SystemClock.sleep(20)
         }
     }
 
