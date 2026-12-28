@@ -4,6 +4,9 @@ End-to-end encrypted link between an Android phone and your desktops.
 
 Milestone 1 is in progress. Nothing here is ready for use yet.
 
+To work on the code, start with [AGENTS.md](AGENTS.md). The plans are in
+[docs](docs/roadmap.md).
+
 ## Layout
 
 | Folder | Holds |
