@@ -37,23 +37,23 @@ Milestone 1 is complete when all three are Done.
 | Item | State | Notes |
 | --- | --- | --- |
 | Every checklist item above is Done | Partly | |
-| The owner has reviewed the handshake and pairing design | Not checked | Start from [design.md](design.md) |
-| No code, permission or screen for a later milestone is in the apps | Not checked | Check when the rest is Done |
+| The owner has reviewed the handshake and pairing design | Done | Reviewed 2026-12-28 against the implementation; see [design.md](design.md) |
+| No code, permission or screen for a later milestone is in the apps | Not checked | Interim audit on 2026-12-28 found none; re-check when the rest is Done |
 
 ## Updates
 
 | Item | State | Notes |
 | --- | --- | --- |
-| Set the Windows update signing key | Blocked | See [update signing](../desktop/README.md#update-signing). Released installers cannot update themselves until then |
-| A signed Windows release is published | Open | Follows the key |
+| Set the Windows update signing key | Done | Configured in GitHub Actions |
+| A signed Windows release is published | Done | `desktop-v0.5` and the `desktop-updates` feed are published |
 | An installed Windows app updates itself | Not checked | Needs one newer release installed by hand first, then a later one |
-| Obtainium updates the Android app | Not checked | |
-| `docker compose pull` updates the relay | Not checked | |
+| Obtainium updates the Android app | Done | Verified by owner |
+| `docker compose pull` updates the relay | Done | Verified by owner |
 
 ## Other
 
 | Item | State | Notes |
 | --- | --- | --- |
 | Add fuzz targets for oversized and random input | Open | Property tests exist |
-| App icons show in the Windows list and pop-up | Not checked | |
+| App icons show in the Windows list and pop-up | Done | Verified by owner |
 | Skip the container, APK and end-to-end jobs when a change cannot affect them | Undecided | |
