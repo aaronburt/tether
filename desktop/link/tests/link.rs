@@ -296,6 +296,7 @@ impl Handset {
             if handset.turn().await.contains(&Step::Changed {
                 state: LinkState::Secured,
             }) {
+                assert!(handset.turn().await.is_empty());
                 return handset;
             }
         }
