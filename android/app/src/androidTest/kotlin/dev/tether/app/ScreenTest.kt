@@ -15,20 +15,22 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ScreenTest {
     @Test
-    fun appsTabIsClearOfTheSystemBarsAndOpens() {
+    fun appsScreenIsClearOfTheSystemBarsAndOpens() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val service = "dev.tether.app/dev.tether.app.NotificationForwarder"
+        device.executeShellCommand("cmd notification allow_listener $service")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            val tab = device.wait(Until.findObject(By.text("Apps")), 10_000)
-            assertNotNull(tab)
+            val row = device.wait(Until.findObject(By.text("Apps to mirror")), 10_000)
+            assertNotNull(row)
             var statusBar = 0
             scenario.onActivity { activity ->
                 assertNull(activity.actionBar)
                 statusBar = activity.window.decorView.rootWindowInsets
                     .getInsets(android.view.WindowInsets.Type.statusBars()).top
             }
-            assertTrue(tab.visibleBounds.top >= statusBar)
-            tab.click()
-            assertNotNull(device.wait(Until.findObject(By.text("All apps except Tether")), 10_000))
+            assertTrue(row.visibleBounds.top >= statusBar)
+            row.click()
+            assertNotNull(device.wait(Until.findObject(By.text("All apps")), 10_000))
         }
     }
 }
