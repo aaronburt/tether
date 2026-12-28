@@ -177,12 +177,21 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "::warning::No Android release: the ANDROID_KEYSTORE_BASE64 secret is not set (see android/README.md)"
             exit 0
           fi
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::The ANDROID_KEYSTORE_PASSWORD secret is not set (see android/README.md)"
+            exit 1
+          fi
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          if ! keytool -list -keystore "$RUNNER_TEMP/release.keystore" -alias tether -storepass:env KEYSTORE_PASSWORD > /dev/null; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD does not open the key named tether in ANDROID_KEYSTORE_BASE64"
+            exit 1
+          fi
           echo "TETHER_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Build and lint
@@ -281,7 +290,11 @@ jobs:
 
   release:
     name: Release the apps this merge changed
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.plan.result == 'success' && needs.core.result == 'success' &&
+      needs.desktop-tests.result == 'success' && needs.desktop-installer.result == 'success' &&
+      needs.relay-image.result == 'success' && needs.android-device.result == 'success'
     needs: [plan, core, desktop-tests, desktop-installer, relay-image, android-build, android-device]
     runs-on: ubuntu-latest
     permissions:
@@ -304,12 +317,12 @@ jobs:
           gh release create "desktop-v$VERSION" desktop/nsis/*.exe desktop/msi/*.msi \
             --target "$GITHUB_SHA" --title "Tether for Windows $VERSION" --generate-notes
       - uses: actions/download-artifact@v7
-        if: needs.plan.outputs.android_release == 'true' && needs.android-build.outputs.signed == 'true'
+        if: needs.plan.outputs.android_release == 'true' && needs.android-build.result == 'success' && needs.android-build.outputs.signed == 'true'
         with:
           name: tether-release-apk
           path: android
       - name: Release the Android app
-        if: needs.plan.outputs.android_release == 'true' && needs.android-build.outputs.signed == 'true'
+        if: needs.plan.outputs.android_release == 'true' && needs.android-build.result == 'success' && needs.android-build.outputs.signed == 'true'
         env:
           VERSION: ${{ needs.plan.outputs.android_version }}
         run: |
