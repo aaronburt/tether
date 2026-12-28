@@ -8,7 +8,7 @@ until the current one passes.
 
 | Order | Milestone | Done when |
 | --- | --- | --- |
-| 1 | Connection, encryption, basic notifications | Every item in the [milestone 1 checklist](milestone-1.md#checklist) passes |
+| 1 | Connection, encryption, basic notifications | Every item in the [milestone 1 checklist](todo.md#milestone-1-checklist) passes |
 | 2 | Call log | Recent calls appear on the desktop |
 | 3 | Location | The desktop shows the phone's location when the user has switched it on |
 | 4 | Do not disturb | The desktop can turn it on and off again |

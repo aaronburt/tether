@@ -26,28 +26,7 @@ encrypted, through your own relay.
 | Unpairing a lost phone | Unpair on the desktop, which revokes the channel on the relay |
 | Who reviews the pairing and encryption design | The repository owner |
 
-## Checklist
+## Progress
 
-Tick an item only when it has been checked the way it is worded. CI covers parts
-of several items on an emulator and with test clients, which does not replace a
-check on real hardware.
-
-- [ ] A fresh server can run the relay by following the installation guide
-- [ ] The desktop sets itself up from the setup string
-- [ ] The phone pairs by scanning the desktop's QR code
-- [ ] The shared Rust core works from Kotlin on a real phone
-- [ ] Every [cryptographic test](design.md#tests) passes
-- [ ] A notification from a chosen app appears on two Windows desktops, and one from an unchosen app does not
-- [ ] The link recovers after a Wi-Fi to mobile data switch and after a relay restart
-- [ ] Notifications still arrive after the phone screen has been off for several hours
-
-## Completion gate
-
-- [ ] Every item above passes
-- [ ] The owner has reviewed the handshake and pairing design
-- [ ] No code, permission or screen for a later milestone is in the apps
-
-## Open gaps
-
-- Oversized and random input is covered by property tests. There are no fuzz
-  targets yet.
+[todo.md](todo.md) holds the checklist, the completion gate and the state of
+each item.
