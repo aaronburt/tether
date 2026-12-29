@@ -89,6 +89,11 @@ fields are rejected, and each side may send only its own types.
 | `phone.location` | Phone to desktop | `of`, `fix` (`latitude_e7`, `longitude_e7`, `accuracy`, `time`) or `null` |
 | `dnd.set` | Desktop to phone | `on` (boolean) |
 | `dnd.state` | Phone to desktop | `available`, `on`, `can_turn_off` (booleans) |
+| `screen.start` | Desktop to phone | |
+| `screen.stop` | Desktop to phone | |
+| `screen.state` | Phone to desktop | `allowed`, `status`, `can_control`, `width`, `height` |
+| `screen.frame` | Phone to desktop | `frame_id`, `chunk`, `total`, `width`, `height`, `data` (base64 JPEG, at most 45 KiB decoded) |
+| `screen.control` | Desktop to phone | `control` (`tap`, `swipe`, `back`, `home` or `recents`) |
 | `ack` | Desktop to phone | `of` |
 
 Long text is cut to fit. For `call.logged`, `key` is at most 512 bytes,
@@ -191,6 +196,36 @@ connection as `"dnd"`. The switch applies to every paired PC.
   Turning the switch off also deactivates Tether's `AutomaticZenRule` if it is
   active. Any `SecurityException` is caught without crashing.
 
+## Screen sharing and control
+
+Both are off until switched on in the Android app and are negotiated on every
+connection as `"screen"` and `"screen-control"`. Details and relay math are in
+[milestone-5.md](milestone-5.md).
+
+- `screen.start` and `screen.stop` are Desktop-to-Phone requests. Capture never
+  starts without per-session `MediaProjection` approval from the user on the
+  phone.
+- `screen.state` tells the desktop whether sharing is allowed (`allowed`), its
+  lifecycle status (`idle`, `waiting_approval`, `live`, `denied`,
+  `unavailable`), whether screen control is currently active (`can_control`), and
+  the live frame dimensions (`width`, `height`, both `0` when not live).
+- `screen.frame` carries a JPEG frame split into at most 8 base64 chunks of up
+  to 45 KiB decoded (360 KiB max frame), staying under Noise's 65,535-byte
+  limit without changing `PROTOCOL_VERSION` or the relay. Chunk `0` must start
+  with the JPEG SOI marker (`0xFF 0xD8`). All `screen.*` messages skip the
+  unacknowledged queue and are never acknowledged with `ack`.
+- `screen.control` is Desktop-to-Phone and accepts `tap`, `swipe`, `back`,
+  `home` and `recents` only (no text typing). Coordinates must be finite numbers
+  in `0.0..=1.0`, and `duration_ms` must be in `1..=2000`.
+- Screen control uses a strict dual gate: `can_control` is true only while
+  **Allow screen sharing** is on, `MediaProjection` is live, **Allow screen
+  control** is on, and Tether's minimal `AccessibilityService`
+  (`canPerformGestures="true"`, no `canRetrieveWindowContent`) is enabled.
+- A phone that receives `screen.start` or `screen.stop` without `"screen"`
+  negotiated, or `screen.control` without `"screen"` and `"screen-control"`
+  negotiated, ends the session. A command arriving while `!can_control` or
+  `status != "live"` is dropped without ending the session.
+
 Optional behaviour is negotiated through `features`, so an older app on one side
 keeps working with a newer one on the other. A breaking change raises
 `PROTOCOL_VERSION`.
@@ -207,15 +242,15 @@ keeps working with a newer one on the other. A breaking change raises
 - Logs no keys, tokens or frame contents.
 - Has no built-in TLS. It sits behind the operator's reverse proxy.
 
-Screen sharing and file transfer, when their milestones come, use WebSocket on
-the same port through the same layer. Chunking, backpressure and video handling
-wait until then. The old PhoneSync screen share ran at about 14 frames a second,
-so milestone 5 starts by porting it.
+Screen sharing (milestone 5) uses this same WebSocket layer with no relay
+changes, throttling chunks to 80 per second (120 burst) and dropping whole
+frames when behind. File transfer (milestone 6) waits until its milestone.
 
 ## Android limits
 
 - Android 13 and later may need "Allow restricted settings" before notification
-  access or call log can be granted. Onboarding explains it.
+  access, call log or Accessibility access can be granted. Onboarding and the
+  toggle hints explain it.
 - Android 15 hides sensitive notification content from ordinary listeners.
   Showing two-factor codes through Shizuku comes later, off by default, with a
   clear warning.
@@ -229,7 +264,10 @@ so milestone 5 starts by porting it.
   an app targeting Android 15 cannot switch off a do not disturb that the user
   turned on manually; Tether uses its own `AutomaticZenRule` for sessions it
   starts (milestone 4).
-- Screen capture is approved by the user for each session (milestone 5).
+- Screen capture is approved by the user for each session using
+  `FOREGROUND_SERVICE_MEDIA_PROJECTION` and single-use `MediaProjection` tokens
+  (milestone 5). Optional screen control uses `BIND_ACCESSIBILITY_SERVICE` with
+  `canPerformGestures="true"` and never reads window contents.
 - Google's [developer verification](https://www.heise.de/en/news/Starting-January-2027-Google-expands-Android-developer-verification-worldwide-11534186.html)
   starts rolling out worldwide in January 2027. A limited distribution account
   covers small hobby sharing, and installs over ADB still work.

@@ -1,7 +1,8 @@
 use proptest::prelude::*;
 use tether_core::{
-    CallEntry, CallKind, ChannelId, DndState, Error, Initiator, KeyPair, MAX_FRAME, Message,
-    Notification, Responder, Secret, Session, core_self_test,
+    CallEntry, CallKind, ChannelId, DndState, Error, Initiator, KeyPair, MAX_FRAME,
+    MAX_SCREEN_CHUNK, Message, Notification, Responder, ScreenControl, ScreenFrameChunk,
+    ScreenState, ScreenStatus, Secret, Session, core_self_test,
 };
 
 struct Desktop {
@@ -246,6 +247,99 @@ fn each_side_may_only_send_its_own_message_types() {
     assert_eq!(link.phone.send(&dnd_set), Err(Error::InvalidMessage));
     let dnd_state = Message::dnd_state(DndState::default()).unwrap();
     assert_eq!(link.desktop.send(&dnd_state), Err(Error::InvalidMessage));
+    let screen_start = Message::screen_start().unwrap();
+    assert_eq!(link.phone.send(&screen_start), Err(Error::InvalidMessage));
+    let screen_stop = Message::screen_stop().unwrap();
+    assert_eq!(link.phone.send(&screen_stop), Err(Error::InvalidMessage));
+    let screen_control = Message::screen_control(ScreenControl::Back).unwrap();
+    assert_eq!(link.phone.send(&screen_control), Err(Error::InvalidMessage));
+    let screen_state = Message::screen_state(ScreenState::default()).unwrap();
+    assert_eq!(link.desktop.send(&screen_state), Err(Error::InvalidMessage));
+    let screen_frame = Message::screen_frame(ScreenFrameChunk {
+        frame_id: 1,
+        chunk: 0,
+        total: 1,
+        width: 320,
+        height: 640,
+        data: b"\xff\xd8\xff\xe0".to_vec(),
+    })
+    .unwrap();
+    assert_eq!(link.desktop.send(&screen_frame), Err(Error::InvalidMessage));
+}
+
+#[test]
+fn screen_tampering_replay_and_plaintext_absence_are_enforced() {
+    let phone = KeyPair::generate().unwrap();
+    let desktop = Desktop::new();
+    let start = Message::screen_start().unwrap();
+    let state = Message::screen_state(ScreenState {
+        allowed: true,
+        status: ScreenStatus::Live,
+        can_control: true,
+        width: 360,
+        height: 720,
+    })
+    .unwrap();
+    let frame_msg = Message::screen_frame(ScreenFrameChunk {
+        frame_id: 7,
+        chunk: 0,
+        total: 1,
+        width: 360,
+        height: 720,
+        data: vec![0xff, 0xd8, 0xff, 0xe0, 0x42, 0x43],
+    })
+    .unwrap();
+    let control = Message::screen_control(ScreenControl::Tap { x: 0.25, y: 0.75 }).unwrap();
+
+    let mut link = connect(&phone, &desktop);
+    let mut altered = link.phone.send(&frame_msg).unwrap();
+    altered[0] ^= 1;
+    assert_eq!(link.desktop.receive(&altered), Err(Error::Decrypt));
+
+    let mut link = connect(&phone, &desktop);
+    let start_frame = link.desktop.send(&start).unwrap();
+    assert!(!contains(&start_frame, b"screen.start"));
+    assert_eq!(link.phone.receive(&start_frame).unwrap(), start);
+    assert_eq!(link.phone.receive(&start_frame), Err(Error::Decrypt));
+
+    let mut link = connect(&phone, &desktop);
+    let state_frame = link.phone.send(&state).unwrap();
+    for phrase in ["screen.state", "can_control", "live"] {
+        assert!(!contains(&state_frame, phrase.as_bytes()), "{phrase}");
+    }
+    assert_eq!(link.desktop.receive(&state_frame).unwrap(), state);
+    assert_eq!(link.desktop.receive(&state_frame), Err(Error::Decrypt));
+
+    let mut link = connect(&phone, &desktop);
+    let chunk_frame = link.phone.send(&frame_msg).unwrap();
+    for phrase in ["screen.frame", "frame_id"] {
+        assert!(!contains(&chunk_frame, phrase.as_bytes()), "{phrase}");
+    }
+    assert_eq!(link.desktop.receive(&chunk_frame).unwrap(), frame_msg);
+    assert_eq!(link.desktop.receive(&chunk_frame), Err(Error::Decrypt));
+
+    let mut link = connect(&phone, &desktop);
+    let control_frame = link.desktop.send(&control).unwrap();
+    for phrase in ["screen.control", "0.25", "tap"] {
+        assert!(!contains(&control_frame, phrase.as_bytes()), "{phrase}");
+    }
+    assert_eq!(link.phone.receive(&control_frame).unwrap(), control);
+    assert_eq!(link.phone.receive(&control_frame), Err(Error::Decrypt));
+
+    let mut bad_chunk = vec![0u8; MAX_SCREEN_CHUNK + 1];
+    bad_chunk[0] = 0xff;
+    bad_chunk[1] = 0xd8;
+    assert_eq!(
+        Message::screen_frame(ScreenFrameChunk {
+            frame_id: 1,
+            chunk: 0,
+            total: 1,
+            width: 320,
+            height: 640,
+            data: bad_chunk,
+        }),
+        Err(Error::InvalidMessage)
+    );
 }
 
 #[test]

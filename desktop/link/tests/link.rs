@@ -335,7 +335,10 @@ impl Handset {
                 | Step::PullNotifications { .. }
                 | Step::Ring { .. }
                 | Step::Locate { .. }
-                | Step::SetDnd { .. } => {}
+                | Step::SetDnd { .. }
+                | Step::StartScreen
+                | Step::StopScreen
+                | Step::ScreenControl { .. } => {}
                 Step::Reconnect => panic!("asked to reconnect"),
             }
         }
