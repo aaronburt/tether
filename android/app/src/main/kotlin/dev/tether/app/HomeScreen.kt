@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,10 +25,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,9 +64,14 @@ import uniffi.tether_core.readPairingCode
 fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> Unit) {
     val context = LocalContext.current
     var changes by remember { mutableStateOf(0) }
+    var nameChanges by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<Pairing?>(null) }
+    var renaming by remember { mutableStateOf<Pairing?>(null) }
     val pairings = remember(changes, resumed) { app.links.store.load().getOrNull() }
+    val names = remember(pairings, nameChanges, resumed) {
+        pairings.orEmpty().associate { it.id to app.choices.pcName(it.id) }
+    }
     val statuses by app.links.statuses.collectAsState()
     val scope = rememberCoroutineScope()
     var testing by remember { mutableStateOf(false) }
@@ -172,7 +180,13 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                 Text("Your PCs", color = soft, fontWeight = FontWeight.Medium)
                 Column {
                     for (pairing in pairings) {
-                        PcRow(pairing, statuses[pairing.id]) { removing = pairing }
+                        PcRow(
+                            pairing = pairing,
+                            customName = names[pairing.id],
+                            status = statuses[pairing.id],
+                            rename = { renaming = pairing },
+                            unpair = { removing = pairing },
+                        )
                         HorizontalDivider()
                     }
                 }
@@ -260,17 +274,32 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
         }
     }
 
+    renaming?.let { pairing ->
+        RenameDialog(
+            pairing = pairing,
+            initial = names[pairing.id].orEmpty(),
+            cancel = { renaming = null },
+            save = { updated ->
+                app.choices.setPcName(pairing.id, updated)
+                nameChanges++
+                renaming = null
+            },
+        )
+    }
+
     removing?.let { pairing ->
         UnpairSheet(
-            name = name(pairing),
+            name = displayName(pairing, names[pairing.id]),
             keep = { removing = null },
             unpair = {
                 runCatching { app.links.store.remove(pairing.id) }
                     .onSuccess {
+                        app.choices.removePcName(pairing.id)
                         removing = null
                         tested = null
                         problem = null
                         changes++
+                        nameChanges++
                         LinkService.refresh(context)
                     }
                     .onFailure {
@@ -289,40 +318,111 @@ private fun summary(pairings: List<Pairing>?) = when {
     else -> "Sending notifications to your PCs"
 }
 
-private fun name(pairing: Pairing) =
+private fun defaultName(pairing: Pairing) =
     "PC " + runCatching { readPairingCode(pairing.code).fingerprint }.getOrDefault("")
 
+private fun displayName(pairing: Pairing, custom: String?) =
+    custom?.trim()?.takeIf { it.isNotEmpty() } ?: defaultName(pairing)
+
 @Composable
-private fun PcRow(pairing: Pairing, status: Status?, unpair: () -> Unit) {
-    val title = remember(pairing.id) { name(pairing) }
+private fun PcRow(
+    pairing: Pairing,
+    customName: String?,
+    status: Status?,
+    rename: () -> Unit,
+    unpair: () -> Unit,
+) {
+    val title = remember(pairing.id, customName) { displayName(pairing, customName) }
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     val linked = status == Status.Connected
-    Row(
+    Column(
         Modifier.fillMaxWidth().padding(vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Cord(
-            if (linked) "M6 12C20 22 36 22 50 12" else "M6 12q8 8 16 7M50 12q-8 8-16 7",
-            if (linked) Brand else soft,
-            56,
-            24,
-            4f,
-            listOf(6 to 12, 50 to 12),
-        )
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Text(words(status), color = soft, fontSize = 13.sp)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Cord(
+                if (linked) "M6 12C20 22 36 22 50 12" else "M6 12q8 8 16 7M50 12q-8 8-16 7",
+                if (linked) Brand else soft,
+                56,
+                24,
+                4f,
+                listOf(6 to 12, 50 to 12),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(words(status), color = soft, fontSize = 13.sp)
+            }
         }
-        OutlinedButton(
-            onClick = unpair,
-            shape = RoundedCornerShape(4.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.onBackground,
-            ),
-        ) { Text("Unpair") }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 68.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = rename,
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+            ) { Text("Rename") }
+            OutlinedButton(
+                onClick = unpair,
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+            ) { Text("Unpair") }
+        }
     }
+}
+
+@Composable
+private fun RenameDialog(
+    pairing: Pairing,
+    initial: String,
+    cancel: () -> Unit,
+    save: (String) -> Unit,
+) {
+    val fallback = remember(pairing.id) { defaultName(pairing) }
+    var draft by remember(pairing.id) { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = cancel,
+        containerColor = MaterialTheme.colorScheme.background,
+        title = { Text("Rename PC", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it.filter { ch -> ch != '\n' && ch != '\r' }.take(64) },
+                    label = { Text("Name") },
+                    placeholder = { Text(fallback) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "Leave blank to use $fallback.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { save(draft) },
+                shape = Corner,
+            ) { Text("Save", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = cancel) {
+                Text("Cancel", color = MaterialTheme.colorScheme.onBackground)
+            }
+        },
+    )
 }
 
 @Composable
