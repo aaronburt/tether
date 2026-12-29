@@ -35,6 +35,19 @@ it and read its notifications.
 
 Screen sharing is not available in Home Assistant.
 
+## What the phone shares
+
+The page shows whether ringing, location and Do not disturb control are switched
+on, which apps have sent notifications since the app started, and how many calls
+it has received. It links to the Home Assistant device made for the phone and
+lists its entities.
+
+## Managing devices
+
+The web page lists every device on your relay, lets you rename or remove them,
+and shows the setup string for adding a new one. This needs an up-to-date relay.
+Anyone who can open the page can do all of this.
+
 ## Forgetting the pairing
 
 Choose **Forget this pairing** on the web page before removing the app. It

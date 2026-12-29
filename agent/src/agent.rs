@@ -1,11 +1,16 @@
 use std::{
+    collections::{BTreeSet, HashSet},
     io,
     sync::{Arc, Mutex, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use tether_core::{DndState, FindState, SetupString};
-use tether_link::{FindCommand, Pairing, Status, Timing, Update, describe, run_service};
+use serde::Serialize;
+use tether_core::{ChannelId, ChannelSummary, DndState, FindState, Refusal, SetupString};
+use tether_link::{
+    FindCommand, LinkError, Pairing, Status, Timing, Update, describe, label_channel,
+    list_channels, revoke_channel, run_service,
+};
 use tokio::{
     sync::mpsc,
     task::{AbortHandle, JoinSet},
@@ -25,10 +30,38 @@ pub enum Stage {
     Paired,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct Shared {
+    pub device: String,
+    pub connected: bool,
+    pub ring: bool,
+    pub location: bool,
+    pub dnd: bool,
+    pub apps: Vec<String>,
+    pub calls: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct Overview {
     pub stage: Stage,
     pub link: String,
+    pub shared: Option<Shared>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Devices {
+    pub setup: String,
+    pub this: ChannelId,
+    pub channels: Vec<ChannelSummary>,
+}
+
+fn explain(error: LinkError) -> String {
+    match error {
+        LinkError::Refused(Refusal::BadRequest) => {
+            "Your relay did not understand that. Update the relay, then try again.".into()
+        }
+        other => other.to_string(),
+    }
 }
 
 #[derive(Default)]
@@ -38,6 +71,8 @@ struct Inner {
     task: Option<AbortHandle>,
     find: FindState,
     dnd: DndState,
+    apps: BTreeSet<String>,
+    calls: HashSet<String>,
     finder: Option<mpsc::Sender<FindCommand>>,
     dnd_control: Option<mpsc::Sender<bool>>,
 }
@@ -107,10 +142,46 @@ impl Agent {
             .map_err(|error| error.to_string())?;
         let saved = Saved::new(pairing.clone(), now());
         self.store.save(&saved).map_err(|error| error.to_string())?;
+        if let Err(error) = label_channel(&setup, pairing.channel, SERVICE).await {
+            tracing::warn!(%error, "could not name this pairing on the relay");
+        }
         let mut inner = self.inner();
         inner.saved = Some(saved);
         self.start(&mut inner, pairing);
         Ok(())
+    }
+
+    pub async fn devices(&self) -> Result<Devices, String> {
+        let pairing = self.pairing()?;
+        let setup = pairing.setup();
+        Ok(Devices {
+            this: pairing.channel,
+            channels: list_channels(&setup).await.map_err(explain)?,
+            setup: setup.encode(),
+        })
+    }
+
+    pub async fn rename_device(&self, channel: ChannelId, label: &str) -> Result<(), String> {
+        let setup = self.pairing()?.setup();
+        label_channel(&setup, channel, label).await.map_err(explain)
+    }
+
+    pub async fn remove_device(&self, channel: ChannelId) -> Result<(), String> {
+        let pairing = self.pairing()?;
+        if channel == pairing.channel {
+            return Err("Use Forget this pairing to remove Home Assistant.".into());
+        }
+        revoke_channel(&pairing.setup(), channel)
+            .await
+            .map_err(explain)
+    }
+
+    fn pairing(&self) -> Result<Pairing, String> {
+        self.inner()
+            .saved
+            .as_ref()
+            .map(|saved| saved.pairing.clone())
+            .ok_or_else(|| "Set up Home Assistant first.".into())
     }
 
     pub async fn forget(&self, without_relay: bool) -> Result<(), String> {
@@ -146,7 +217,20 @@ impl Agent {
             },
             Some(_) => Stage::Paired,
         };
+        let shared = inner
+            .device()
+            .filter(|_| stage == Stage::Paired)
+            .map(|device| Shared {
+                device: device.identifier(),
+                connected: inner.status == Some(Status::Secured),
+                ring: inner.find.ring,
+                location: inner.find.location,
+                dnd: inner.dnd.available,
+                apps: inner.apps.iter().cloned().collect(),
+                calls: inner.calls.len(),
+            });
         Overview {
+            shared,
             stage,
             link: words(inner.status.as_ref()),
         }
@@ -268,9 +352,13 @@ impl Agent {
                 self.publish(device.dnd(dnd));
             }
             Update::Location(Some(fix)) => self.publish([device.location(fix)]),
-            Update::Posted(notification) => self.publish([device.posted(&notification)]),
+            Update::Posted(notification) => {
+                inner.apps.insert(notification.app.clone());
+                self.publish([device.posted(&notification)]);
+            }
             Update::Removed { key } => self.publish([device.removed(&key)]),
             Update::Call(call) => {
+                inner.calls.insert(call.key.clone());
                 if let Some(saved) = &mut inner.saved
                     && saved.is_new_call(&call.key, u64::try_from(call.time).unwrap_or(0))
                 {

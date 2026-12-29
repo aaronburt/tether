@@ -9,7 +9,7 @@ mod vault;
 pub use desktop::{
     FindCommand, Status, Timing, Update, run, run_service, run_with_notification_refresh,
 };
-pub use pairing::Pairing;
+pub use pairing::{Pairing, label_channel, list_channels, revoke_channel};
 pub use phone::TestPhone;
 pub use screen::{FRAME_EXPIRY, ScreenCommand, ScreenFrame};
 #[cfg(windows)]

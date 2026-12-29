@@ -16,7 +16,7 @@ read them.
 
 | Value | Made by | Held by | Purpose |
 | --- | --- | --- | --- |
-| Relay key | Relay, on first start | Relay (hash in memory, key in its data volume or environment), desktop | Lets a desktop register and revoke channels |
+| Relay key | Relay, on first start | Relay (hash in memory, key in its data volume or environment), desktop | Lets a desktop register, list, name and revoke channels |
 | Channel ID and token | Relay | Desktop, phone, relay (token hashed) | Join one channel |
 | Desktop keypair | Desktop, per pairing | Desktop; the phone gets the public key | Identifies the desktop |
 | Pre-shared secret | Desktop, per pairing | Desktop, phone | Proves the phone had the QR code |
@@ -55,6 +55,26 @@ phone shows for that pairing until the user renames it. It only asks for the
 features it uses (`calls`, `ring`, `location`, `dnd`). The relay does nothing
 new, and no service-specific behaviour is in the phone, the desktop or the
 relay.
+
+## Managing devices
+
+Holding the relay key, a client may also send `list`, which answers with every
+channel's ID, name, time added and whether a phone or desktop is connected, and
+`label`, which names a channel (at most 40 characters, no control characters).
+Each gets one answer and the connection closes. So anyone with the setup string,
+which every paired desktop and service holds, can list, rename and revoke any
+channel. Names are stored unencrypted on the relay, and channel tokens are never
+listed.
+
+The relay also serves a page at `/admin` when `TETHER_ADMIN_PASSWORD` is set to
+at least 16 characters, and answers 404 otherwise. The page shows the setup
+string and lists, renames and removes channels. Every request carries the
+password; there are no cookies or sessions. Wrong passwords are logged and not
+rate limited, so the password should be long and random. The password and setup
+string travel in plaintext unless a reverse proxy provides HTTPS.
+
+The Home Assistant app offers the same list, names and removal on its own page,
+using the relay key it already holds.
 
 ## Connection
 

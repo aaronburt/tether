@@ -1,7 +1,7 @@
 use std::{env, net::SocketAddr, path::PathBuf, process::ExitCode};
 
 use tether_core::{Secret, SetupString};
-use tether_relay::{Limits, app, load_or_create_relay_key};
+use tether_relay::{Admin, Limits, MIN_ADMIN_PASSWORD, app_with_admin, load_or_create_relay_key};
 
 fn variable(name: &str) -> Option<String> {
     env::var(name).ok().filter(|value| !value.is_empty())
@@ -49,6 +49,22 @@ async fn run() -> Result<(), String> {
     }
 }
 
+fn admin() -> Result<Option<Admin>, String> {
+    let Some(password) = variable("TETHER_ADMIN_PASSWORD") else {
+        return Ok(None);
+    };
+    if password.chars().count() < MIN_ADMIN_PASSWORD {
+        return Err(format!(
+            "TETHER_ADMIN_PASSWORD must be at least {MIN_ADMIN_PASSWORD} characters"
+        ));
+    }
+    tracing::info!("the admin page is on at /admin");
+    Ok(Some(Admin {
+        password,
+        public_url: variable("TETHER_PUBLIC_URL"),
+    }))
+}
+
 async fn serve(data_dir: PathBuf) -> Result<(), String> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::new("tether_relay=info"))
@@ -58,7 +74,9 @@ async fn serve(data_dir: PathBuf) -> Result<(), String> {
         .parse()
         .map_err(|_| "TETHER_LISTEN must look like 0.0.0.0:8080")?;
     let key = relay_key(&data_dir)?;
-    let router = app(&data_dir, &key, Limits::default()).map_err(|error| error.to_string())?;
+    let admin = admin()?;
+    let router = app_with_admin(&data_dir, &key, Limits::default(), admin)
+        .map_err(|error| error.to_string())?;
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .map_err(|error| error.to_string())?;

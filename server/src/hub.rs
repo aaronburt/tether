@@ -99,6 +99,12 @@ impl Hub {
         }
     }
 
+    pub fn presence(&self, channel: ChannelId) -> (bool, bool) {
+        self.channels.get(&channel).map_or((false, false), |state| {
+            (state.phone.is_some(), state.desktop.is_some())
+        })
+    }
+
     pub fn evict(&mut self, channel: ChannelId) {
         if let Some(state) = self.channels.remove(&channel) {
             for member in [state.phone, state.desktop].into_iter().flatten() {

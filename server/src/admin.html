@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tether relay</title>
+<style>
+:root{color-scheme:light dark;--chrome:#eef1f4;--bg:#ffffff;--ink:#17212b;--soft:#576573;--sel:#dde4eb;--field:#eef1f4;--act:#17324d;--onact:#ffffff;--danger:#b23a17;--on:#e5622e}
+@media (prefers-color-scheme:dark){:root{--chrome:#1c232b;--bg:#242c35;--ink:#edf1f5;--soft:#a6b3c0;--sel:#303b47;--field:#1c232b;--act:#ff8a57;--onact:#17212b;--danger:#ff8a7a;--on:#ff8a57}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--chrome);color:var(--ink);font:14px/1.4 "Segoe UI Variable Text","Segoe UI","Noto Sans",system-ui,sans-serif}
+h1,h2,p{margin:0}
+button{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer;min-height:36px;padding:0 16px;border-radius:4px;font-weight:600}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--on);outline-offset:2px}
+header{min-height:56px;display:flex;align-items:center;gap:12px;padding:8px 32px;background:var(--bg);box-shadow:0 1px 2px rgb(0 0 0/15%)}
+header h1{font-size:18px;flex:1}
+main{display:flex;flex-wrap:wrap;align-items:flex-start;gap:24px;max-width:1100px;margin:0 auto;padding:24px 32px}
+.wide{flex:999 1 440px;min-width:0}
+.side{flex:1 1 300px;min-width:0}
+.card{display:flex;flex-direction:column;gap:10px;padding:20px;border-radius:8px;background:var(--bg)}
+.card h2{font-size:15px}
+.quiet{color:var(--soft);font-size:13px}
+.middle{width:420px;max-width:calc(100% - 32px);margin:12vh auto 0;padding:28px;box-shadow:0 8px 24px rgb(0 0 0/20%)}
+.middle h2,dialog h2{font-size:20px}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--sel)}
+li>div{flex:1;min-width:160px;overflow-wrap:anywhere}
+li form{display:flex;flex:1;gap:12px}
+.dot{width:10px;height:10px;border-radius:50%;background:#8c9aa8}
+.dot.on{background:var(--on)}
+.primary{background:var(--act);color:var(--onact)}
+.secondary{background:var(--field)}
+.danger{background:#b23a17;color:#ffffff}
+.text{color:var(--soft);padding:0 8px}
+.text.bad{color:var(--danger)}
+.buttons{display:flex;gap:8px;flex-wrap:wrap}
+label{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:13px}
+input,textarea{width:100%;min-width:0;padding:10px;border:0;border-radius:4px;background:var(--field);color:var(--ink);font:inherit}
+textarea{resize:none;font:12px/1.4 ui-monospace,Consolas,monospace;word-break:break-all}
+textarea.hidden-value{-webkit-text-security:disc}
+#problem{max-width:1100px;margin:0 auto;padding:12px 32px 0;color:var(--danger)}
+#problem:empty{display:none}
+dialog{width:420px;max-width:calc(100% - 32px);padding:28px;border:0;border-radius:8px;background:var(--bg);color:var(--ink);box-shadow:0 8px 24px rgb(0 0 0/30%)}
+dialog::backdrop{background:rgb(0 0 0/45%)}
+dialog p{margin:8px 0 16px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Tether relay</h1>
+  <button id="out" class="text" type="button" hidden>Sign out</button>
+</header>
+<p id="problem" role="alert"></p>
+<form id="form" class="card middle">
+  <h2>Sign in</h2>
+  <label>Admin password <input id="password" type="password" autocomplete="current-password" required></label>
+  <button class="primary">Sign in</button>
+  <p class="quiet">Set TETHER_ADMIN_PASSWORD on the server once to turn this page on.</p>
+</form>
+<main id="main" hidden>
+  <section class="card wide">
+    <h2>Devices</h2>
+    <ul id="devices"></ul>
+    <p id="none" class="quiet" hidden>No devices yet.</p>
+  </section>
+  <section class="card side">
+    <h2>Add a device</h2>
+    <p class="quiet">Paste the setup string into a new PC or into Home Assistant. Treat it like a password.</p>
+    <textarea id="setup" class="hidden-value" rows="5" readonly aria-label="Setup string"></textarea>
+    <div class="buttons">
+      <button id="copy" class="primary" type="button">Copy</button>
+      <button id="reveal" class="secondary" type="button">Show</button>
+    </div>
+  </section>
+</main>
+<dialog id="confirm" aria-labelledby="question">
+  <form method="dialog">
+    <h2 id="question"></h2>
+    <p class="quiet">It disconnects now and has to be paired again to come back.</p>
+    <div class="buttons">
+      <button class="danger" value="remove">Remove</button>
+      <button class="secondary" value="cancel" autofocus>Cancel</button>
+    </div>
+  </form>
+</dialog>
+<script>
+const $ = (id) => document.getElementById(id)
+let password = ''
+let editing = null
+let devices = []
+
+const element = (tag, text, className) => {
+  const node = document.createElement(tag)
+  if (text) node.textContent = text
+  if (className) node.className = className
+  return node
+}
+
+const button = (text, className, action) => {
+  const node = element('button', text, className)
+  node.type = 'button'
+  node.addEventListener('click', action)
+  return node
+}
+
+const call = async (path, body) => {
+  const response = await fetch('admin/api/' + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password, ...body }),
+  })
+  if (response.status === 401) throw new Error('That password is not right.')
+  if (!response.ok) throw new Error('The relay could not do that.')
+  return response.status === 204 ? null : response.json()
+}
+
+const run = async (action) => {
+  $('problem').textContent = ''
+  try {
+    await action()
+  } catch (error) {
+    $('problem').textContent = error.message
+  }
+}
+
+const state = (device) => {
+  if (device.phone && device.desktop) return 'Connected'
+  if (device.desktop) return 'Waiting for the phone'
+  if (device.phone) return 'Only the phone is connected'
+  return 'Not connected'
+}
+
+const describe = (device) => {
+  if (!device.added) return state(device)
+  const added = new Date(device.added * 1000)
+  const today = added.toDateString() === new Date().toDateString()
+  return state(device) + '. Added ' + (today ? 'today' : added.toLocaleDateString(undefined, { dateStyle: 'long' }))
+}
+
+const nameOf = (device) => device.label || 'Unnamed ' + device.channel.slice(0, 6)
+
+const stopEditing = () => {
+  editing = null
+  draw()
+}
+
+const renaming = (device) => {
+  const form = element('form')
+  const input = element('input')
+  input.value = device.label
+  input.maxLength = 40
+  input.setAttribute('aria-label', 'Name for this device')
+  const save = element('button', 'Save', 'primary')
+  form.append(input, save, button('Cancel', 'text', stopEditing))
+  form.addEventListener('submit', (event) => {
+    event.preventDefault()
+    run(async () => {
+      await call('rename', { channel: device.channel, label: input.value })
+      editing = null
+      await load()
+    })
+  })
+  return form
+}
+
+const remove = (device) => {
+  const dialog = $('confirm')
+  $('question').textContent = 'Remove ' + nameOf(device) + '?'
+  dialog.returnValue = ''
+  dialog.onclose = () => {
+    if (dialog.returnValue !== 'remove') return
+    run(async () => {
+      await call('remove', { channel: device.channel })
+      await load()
+    })
+  }
+  dialog.showModal()
+}
+
+const row = (device) => {
+  const item = element('li')
+  const dot = element('span', '', device.phone || device.desktop ? 'dot on' : 'dot')
+  dot.setAttribute('aria-hidden', 'true')
+  item.append(dot)
+  if (editing === device.channel) {
+    item.append(renaming(device))
+    return item
+  }
+  const text = element('div')
+  text.append(element('strong', nameOf(device)), element('p', describe(device), 'quiet'))
+  item.append(
+    text,
+    button('Rename', 'text', () => {
+      editing = device.channel
+      draw()
+      $('devices').querySelector('input').focus()
+    }),
+    button('Remove', 'text bad', () => remove(device)),
+  )
+  return item
+}
+
+const draw = () => {
+  $('devices').replaceChildren(...devices.map(row))
+  $('none').hidden = devices.length > 0
+}
+
+const load = async () => {
+  const view = await call('list', {})
+  devices = view.channels
+  $('setup').value = view.setup || 'Set TETHER_PUBLIC_URL to a wss:// or ws:// address to see it here.'
+  $('setup').classList.toggle('hidden-value', Boolean(view.setup) && $('reveal').textContent === 'Show')
+  if (!editing) draw()
+  $('form').hidden = true
+  $('main').hidden = false
+  $('out').hidden = false
+}
+
+const show = (visible) => {
+  $('setup').classList.toggle('hidden-value', !visible)
+  $('reveal').textContent = visible ? 'Hide' : 'Show'
+}
+
+const copy = async () => {
+  try {
+    await navigator.clipboard.writeText($('setup').value)
+  } catch {
+    show(true)
+    $('setup').select()
+    if (!document.execCommand('copy')) throw new Error('Copy the selected text by hand.')
+  }
+  $('copy').textContent = 'Copied'
+  setTimeout(() => { $('copy').textContent = 'Copy' }, 2000)
+}
+
+$('form').addEventListener('submit', (event) => {
+  event.preventDefault()
+  password = $('password').value
+  run(async () => {
+    await load()
+    $('password').value = ''
+  })
+})
+$('reveal').addEventListener('click', () => show($('reveal').textContent === 'Show'))
+$('copy').addEventListener('click', () => run(copy))
+$('out').addEventListener('click', () => location.reload())
+setInterval(() => {
+  if ($('main').hidden || editing || $('confirm').open || document.hidden) return
+  load().catch(() => {})
+}, 15000)
+</script>
+</body>
+</html>

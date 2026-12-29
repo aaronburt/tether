@@ -58,6 +58,10 @@ impl Device {
         }
     }
 
+    pub fn identifier(&self) -> String {
+        format!("tether_{}", self.id)
+    }
+
     fn topic(&self, rest: &str) -> String {
         format!("tether/{}/{rest}", self.id)
     }
@@ -153,7 +157,7 @@ impl Device {
         });
         let config = json!({
             "dev": {
-                "identifiers": [format!("tether_{}", self.id)],
+                "identifiers": [self.identifier()],
                 "name": "Tether phone",
                 "manufacturer": "Tether",
             },

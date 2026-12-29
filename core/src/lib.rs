@@ -24,7 +24,7 @@ pub use phone::{
     DesktopSummary, LinkState, PhoneChannel, PhoneKeys, Step, generate_phone_keys,
     read_pairing_code,
 };
-pub use relay::{ClientRequest, Refusal, RelayEvent};
+pub use relay::{ChannelSummary, ClientRequest, MAX_LABEL, Refusal, RelayEvent, valid_label};
 
 pub const PROTOCOL_VERSION: u8 = 1;
 
