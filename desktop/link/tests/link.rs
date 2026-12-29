@@ -305,7 +305,12 @@ impl Handset {
             if handset.turn().await.contains(&Step::Changed {
                 state: LinkState::Secured,
             }) {
-                let welcomed = handset.turn().await;
+                let welcomed = loop {
+                    let steps = handset.turn().await;
+                    if !steps.is_empty() {
+                        break steps;
+                    }
+                };
                 assert!(matches!(welcomed.as_slice(), [Step::Send { .. }]));
                 return handset;
             }
