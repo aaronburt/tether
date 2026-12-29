@@ -39,6 +39,8 @@ class EndToEndTest {
         app.choices.allApps = false
         app.choices.chosen = setOf("com.android.shell")
         app.choices.shareCalls = false
+        app.choices.ringPhone = false
+        app.choices.shareLocation = false
         shell("cmd notification post -t Tether tether-e2e-before-link tether-e2e-before-link")
         shell("cmd notification allow_listener ${app.packageName}/${app.packageName}.NotificationForwarder")
         await("notification listener") {
@@ -63,6 +65,7 @@ class EndToEndTest {
             aReconnectMidway()
             aCopiedCodeIsRefused(codes[0]!!)
             aCallThroughTheObserver()
+            theDesktopsRingAndFindThePhone()
         }
     }
 
@@ -160,6 +163,32 @@ class EndToEndTest {
             SystemClock.sleep(SETTLE)
         } finally {
             app.choices.shareCalls = false
+            LinkService.refresh(app)
+        }
+    }
+
+    private fun theDesktopsRingAndFindThePhone() {
+        for (permission in listOf(
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+        )) {
+            shell("pm grant ${app.packageName} $permission")
+        }
+        app.choices.ringPhone = true
+        app.choices.shareLocation = true
+        var rang = false
+        try {
+            LinkService.refresh(app)
+            await("the phone to ring") {
+                rang = rang || app.links.ringing
+                rang
+            }
+            await("a desktop to stop the ringing") { !app.links.ringing }
+            SystemClock.sleep(SETTLE * 3)
+        } finally {
+            app.choices.ringPhone = false
+            app.choices.shareLocation = false
             LinkService.refresh(app)
         }
     }

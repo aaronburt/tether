@@ -22,6 +22,10 @@ pub const DISMISS: &str = "dismiss";
 pub const MAX_DISMISS: usize = 16;
 pub const CALLS: &str = "calls";
 pub const COLORS: &str = "colors";
+pub const RING: &str = "ring";
+pub const LOCATION: &str = "location";
+const MAX_LATITUDE_E7: u32 = 900_000_000;
+const MAX_LONGITUDE_E7: u32 = 1_800_000_000;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 fn png_of(encoded: &str) -> Option<Vec<u8>> {
@@ -98,6 +102,29 @@ impl NotificationRef {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct LocationFix {
+    pub latitude_e7: i32,
+    pub longitude_e7: i32,
+    pub accuracy: u32,
+    pub time: i64,
+}
+
+impl LocationFix {
+    pub fn is_valid(&self) -> bool {
+        self.latitude_e7.unsigned_abs() <= MAX_LATITUDE_E7
+            && self.longitude_e7.unsigned_abs() <= MAX_LONGITUDE_E7
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct FindState {
+    pub ring: bool,
+    pub ringing: bool,
+    pub location: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum Message {
@@ -161,6 +188,23 @@ pub enum Message {
     },
     #[serde(rename = "phone.colors")]
     PhoneColors { id: MessageId, colors: Vec<u32> },
+    #[serde(rename = "phone.ring")]
+    PhoneRing { id: MessageId, ring: bool },
+    #[serde(rename = "phone.locate")]
+    PhoneLocate { id: MessageId },
+    #[serde(rename = "phone.location")]
+    PhoneLocation {
+        id: MessageId,
+        of: MessageId,
+        fix: Option<LocationFix>,
+    },
+    #[serde(rename = "phone.find")]
+    PhoneFind {
+        id: MessageId,
+        ring: bool,
+        ringing: bool,
+        location: bool,
+    },
 }
 
 fn cut(mut text: String, max: usize) -> String {
@@ -293,6 +337,36 @@ impl Message {
         })
     }
 
+    pub fn phone_ring(ring: bool) -> Result<Self, Error> {
+        Ok(Self::PhoneRing {
+            id: MessageId::generate()?,
+            ring,
+        })
+    }
+
+    pub fn phone_locate() -> Result<Self, Error> {
+        Ok(Self::PhoneLocate {
+            id: MessageId::generate()?,
+        })
+    }
+
+    pub fn phone_location(of: MessageId, fix: Option<LocationFix>) -> Result<Self, Error> {
+        Ok(Self::PhoneLocation {
+            id: MessageId::generate()?,
+            of,
+            fix,
+        })
+    }
+
+    pub fn phone_find(state: FindState) -> Result<Self, Error> {
+        Ok(Self::PhoneFind {
+            id: MessageId::generate()?,
+            ring: state.ring,
+            ringing: state.ringing,
+            location: state.location,
+        })
+    }
+
     pub fn icon_bytes(png: &str) -> Option<Vec<u8>> {
         png_of(png)
     }
@@ -314,7 +388,11 @@ impl Message {
             | Self::Welcome { id, .. }
             | Self::AppIcon { id, .. }
             | Self::CallLogged { id, .. }
-            | Self::PhoneColors { id, .. } => id,
+            | Self::PhoneColors { id, .. }
+            | Self::PhoneRing { id, .. }
+            | Self::PhoneLocate { id, .. }
+            | Self::PhoneLocation { id, .. }
+            | Self::PhoneFind { id, .. } => id,
         }
     }
 
@@ -323,7 +401,9 @@ impl Message {
             Self::Ack { .. }
             | Self::Welcome { .. }
             | Self::NotificationDismiss { .. }
-            | Self::NotificationsPull { .. } => Role::Desktop,
+            | Self::NotificationsPull { .. }
+            | Self::PhoneRing { .. }
+            | Self::PhoneLocate { .. } => Role::Desktop,
             _ => Role::Phone,
         }
     }
@@ -368,6 +448,10 @@ impl Message {
             } => key.len() <= MAX_KEY && number.len() <= MAX_NUMBER && name.len() <= MAX_NAME,
             Self::PhoneColors { colors, .. } => {
                 colors.len() <= MAX_COLORS && colors.iter().all(|color| *color <= MAX_RGB)
+            }
+            Self::PhoneRing { .. } | Self::PhoneLocate { .. } | Self::PhoneFind { .. } => true,
+            Self::PhoneLocation { of, fix, .. } => {
+                of.is_valid() && fix.is_none_or(|fix| fix.is_valid())
             }
         };
         if fits && self.id().is_valid() {
@@ -567,6 +651,78 @@ mod tests {
             let json = format!(r#"{{"type":"phone.colors","id":"{id}",{bad}}}"#);
             assert_eq!(
                 Message::decode(json.as_bytes()),
+                Err(Error::InvalidMessage),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn find_messages_round_trip_with_the_right_sender() {
+        let fix = LocationFix {
+            latitude_e7: -900_000_000,
+            longitude_e7: 1_800_000_000,
+            accuracy: u32::MAX,
+            time: i64::MIN,
+        };
+        let locate = Message::phone_locate().unwrap();
+        let state = FindState {
+            ring: true,
+            ringing: false,
+            location: true,
+        };
+        for (message, wire, sender) in [
+            (
+                Message::phone_ring(true).unwrap(),
+                "phone.ring",
+                Role::Desktop,
+            ),
+            (locate.clone(), "phone.locate", Role::Desktop),
+            (
+                Message::phone_location(locate.id().clone(), Some(fix)).unwrap(),
+                "phone.location",
+                Role::Phone,
+            ),
+            (
+                Message::phone_location(locate.id().clone(), None).unwrap(),
+                "phone.location",
+                Role::Phone,
+            ),
+            (
+                Message::phone_find(state).unwrap(),
+                "phone.find",
+                Role::Phone,
+            ),
+        ] {
+            let bytes = message.encode().unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(json["type"], wire);
+            assert_eq!(message.sender(), sender);
+            assert_eq!(Message::decode(&bytes).unwrap(), message);
+        }
+    }
+
+    #[test]
+    fn find_messages_reject_bad_input() {
+        let id = "0".repeat(32);
+        let location = |fix: &str| {
+            format!(r#"{{"type":"phone.location","id":"{id}","of":"{id}","fix":{fix}}}"#)
+        };
+        for bad in [
+            location(r#"{"latitude_e7":900000001,"longitude_e7":0,"accuracy":1,"time":0}"#),
+            location(r#"{"latitude_e7":0,"longitude_e7":-1800000001,"accuracy":1,"time":0}"#),
+            location(r#"{"latitude_e7":-2147483648,"longitude_e7":0,"accuracy":1,"time":0}"#),
+            location(r#"{"latitude_e7":51.5,"longitude_e7":0,"accuracy":1,"time":0}"#),
+            location(r#"{"latitude_e7":0,"longitude_e7":0,"accuracy":-1,"time":0}"#),
+            location(r#"{"latitude_e7":0,"longitude_e7":0,"accuracy":1,"time":0,"extra":1}"#),
+            format!(r#"{{"type":"phone.location","id":"{id}","of":"short","fix":null}}"#),
+            format!(r#"{{"type":"phone.ring","id":"{id}"}}"#),
+            format!(r#"{{"type":"phone.ring","id":"{id}","ring":1}}"#),
+            format!(r#"{{"type":"phone.locate","id":"{id}","extra":1}}"#),
+            format!(r#"{{"type":"phone.find","id":"{id}","ring":true,"location":true}}"#),
+        ] {
+            assert_eq!(
+                Message::decode(bad.as_bytes()),
                 Err(Error::InvalidMessage),
                 "{bad}"
             );

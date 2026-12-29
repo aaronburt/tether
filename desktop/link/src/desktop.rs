@@ -5,9 +5,10 @@ use std::{
 };
 
 use tether_core::{
-    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, ICONS, MAX_DISMISS, MAX_NOTIFICATIONS,
-    Message, MessageId, NOTIFICATION_PULL, Notification, NotificationRef, PROTOCOL_VERSION,
-    PendingPeer, Refusal, RelayEvent, Responder, Role, Session,
+    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, FindState, ICONS, LOCATION, LocationFix,
+    MAX_DISMISS, MAX_NOTIFICATIONS, Message, MessageId, NOTIFICATION_PULL, Notification,
+    NotificationRef, PROTOCOL_VERSION, PendingPeer, RING, Refusal, RelayEvent, Responder, Role,
+    Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
@@ -18,6 +19,7 @@ use crate::{
 
 const REMEMBERED: usize = 1000;
 const PULL_TIMEOUT: Duration = Duration::from_secs(15);
+const LOCATE_TIMEOUT: Duration = Duration::from_secs(45);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
@@ -40,6 +42,15 @@ pub enum Update {
     Icon { app: String, png: Vec<u8> },
     Call(CallEntry),
     Colors(Vec<u32>),
+    Finder(mpsc::Sender<FindCommand>),
+    Find(FindState),
+    Location(Option<LocationFix>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindCommand {
+    Ring(bool),
+    Locate,
 }
 
 #[derive(Debug, Clone)]
@@ -98,6 +109,11 @@ struct SecuredPhone {
     dismissals: mpsc::Receiver<Vec<NotificationRef>>,
     supports_pull: bool,
     pull: Option<NotificationPull>,
+    commands: mpsc::Receiver<FindCommand>,
+    can_ring: bool,
+    can_locate: bool,
+    find: FindState,
+    locating: Option<(MessageId, Instant)>,
 }
 
 impl SecuredPhone {
@@ -120,6 +136,23 @@ impl SecuredPhone {
         Ok(())
     }
 
+    async fn command(
+        &mut self,
+        socket: &mut Socket,
+        command: FindCommand,
+    ) -> Result<(), LinkError> {
+        let message = match command {
+            FindCommand::Ring(ring) if self.can_ring => Message::phone_ring(ring)?,
+            FindCommand::Locate if self.can_locate => {
+                let request = Message::phone_locate()?;
+                self.locating = Some((request.id().clone(), Instant::now() + LOCATE_TIMEOUT));
+                request
+            }
+            _ => return Ok(()),
+        };
+        socket.send(self.session.send(&message)?).await
+    }
+
     fn accepts(&self, id: &MessageId) -> bool {
         self.pull
             .as_ref()
@@ -133,6 +166,13 @@ struct Desktop {
     timing: Timing,
     seen: Seen,
     refresh: mpsc::Receiver<()>,
+}
+
+async fn expiry(locating: &Option<(MessageId, Instant)>) {
+    match locating {
+        Some((_, deadline)) => tokio::time::sleep_until(*deadline).await,
+        None => std::future::pending().await,
+    }
 }
 
 pub async fn run(pairing: Pairing, updates: mpsc::Sender<Update>, timing: Timing) -> Infallible {
@@ -218,6 +258,15 @@ impl Desktop {
                         phone.pull_notifications(&mut socket).await?;
                         continue;
                     }
+                    Some(command) = phone.commands.recv() => {
+                        phone.command(&mut socket, command).await?;
+                        continue;
+                    }
+                    () = expiry(&phone.locating) => {
+                        phone.locating = None;
+                        self.tell(Update::Location(None)).await;
+                        continue;
+                    }
                 },
                 _ => socket.next(self.timing.silence).await?,
             };
@@ -259,20 +308,37 @@ impl Desktop {
             Phone::Pending(pending) => {
                 let (mut session, key, hello) = pending.confirm(frame)?;
                 let (sender, dismissals) = mpsc::channel(1);
+                let (commander, commands) = mpsc::channel(8);
                 let mut supports_pull = false;
+                let mut can_ring = false;
+                let mut can_locate = false;
                 if let Message::Hello { features, .. } = hello {
-                    let supported: Vec<String> = [ICONS, CALLS, COLORS, DISMISS, NOTIFICATION_PULL]
+                    let known = [
+                        ICONS,
+                        CALLS,
+                        COLORS,
+                        DISMISS,
+                        NOTIFICATION_PULL,
+                        RING,
+                        LOCATION,
+                    ];
+                    let supported: Vec<String> = known
                         .into_iter()
                         .filter(|feature| features.iter().any(|offered| offered == feature))
                         .map(String::from)
                         .collect();
                     supports_pull = supported.iter().any(|feature| feature == NOTIFICATION_PULL);
+                    can_ring = supported.iter().any(|feature| feature == RING);
+                    can_locate = supported.iter().any(|feature| feature == LOCATION);
                     if !supported.is_empty() {
                         let can_dismiss = supported.iter().any(|feature| feature == DISMISS);
                         let welcome = Message::welcome(supported)?;
                         socket.send(session.send(&welcome)?).await?;
                         if can_dismiss {
                             self.tell(Update::Dismissals(sender)).await;
+                        }
+                        if can_ring || can_locate {
+                            self.tell(Update::Finder(commander)).await;
                         }
                     }
                 }
@@ -286,6 +352,11 @@ impl Desktop {
                     dismissals,
                     supports_pull,
                     pull: None,
+                    commands,
+                    can_ring,
+                    can_locate,
+                    find: FindState::default(),
+                    locating: None,
                 });
                 phone.pull_notifications(socket).await?;
                 self.tell(Update::Status(Status::Secured)).await;
@@ -316,6 +387,30 @@ impl Desktop {
                                 !pull.cleared.iter().any(|cleared| cleared.matches(item))
                             });
                             self.tell(Update::ActiveNotifications(pull.items)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::PhoneLocation { of, fix, .. } => {
+                        if phone.locating.as_ref().is_some_and(|(id, _)| id == &of) {
+                            phone.locating = None;
+                            self.tell(Update::Location(fix)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::PhoneFind {
+                        ring,
+                        ringing,
+                        location,
+                        ..
+                    } => {
+                        let found = FindState {
+                            ring: ring && phone.can_ring,
+                            ringing: ringing && phone.can_ring,
+                            location: location && phone.can_locate,
+                        };
+                        if phone.find != found {
+                            phone.find = found;
+                            self.tell(Update::Find(found)).await;
                         }
                         return Ok(Phone::Secured(phone));
                     }

@@ -26,6 +26,8 @@ data class Access(
     val askBattery: () -> Unit,
     val askNotifications: () -> Unit,
     val askCallLog: () -> Unit,
+    val locationAccess: Boolean,
+    val askLocation: () -> Unit,
 )
 
 @Composable

@@ -34,6 +34,7 @@ class LinkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(1, notice(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        if (intent?.action == STOP_RINGING) links.stopRinging()
         val hasPairings = links.sync().getOrElse { links.hasActiveClients() }
         if (!hasPairings) {
             stopWatchingCalls()
@@ -42,6 +43,7 @@ class LinkService : Service() {
             return START_NOT_STICKY
         }
         syncCalls()
+        links.allowFinding(choices.ringPhone, choices.shareLocation && hasLocationAccess(this))
         watchColors()
         return START_STICKY
     }
@@ -164,6 +166,7 @@ class LinkService : Service() {
 
     companion object {
         private const val CHANNEL = "connection"
+        const val STOP_RINGING = "dev.tether.app.STOP_RINGING"
 
         fun refresh(context: Context) {
             runCatching {

@@ -38,6 +38,18 @@ class MainActivity : ComponentActivity() {
                 if (hasPairingsOrLinks()) LinkService.refresh(this)
                 resumed.intValue++
             }
+            val background = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission(),
+            ) { shareLocationIfAllowed() }
+            val location = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions(),
+            ) { results ->
+                if (results.values.any { it } && !hasLocationAccess(this)) {
+                    background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                } else {
+                    shareLocationIfAllowed()
+                }
+            }
             TetherScreen(
                 app = app,
                 resumed = resumed.intValue,
@@ -47,6 +59,15 @@ class MainActivity : ComponentActivity() {
                         .isIgnoringBatteryOptimizations(packageName),
                     callLogAccess = hasPermission(Manifest.permission.READ_CALL_LOG),
                     contactsAccess = hasPermission(Manifest.permission.READ_CONTACTS),
+                    locationAccess = hasLocationAccess(this),
+                    askLocation = {
+                        location.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            ),
+                        )
+                    },
                     openNotificationAccess = {
                         open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     },
@@ -75,6 +96,12 @@ class MainActivity : ComponentActivity() {
                 ),
             )
         }
+    }
+
+    private fun shareLocationIfAllowed() {
+        app.choices.shareLocation = hasLocationAccess(this)
+        if (hasPairingsOrLinks()) LinkService.refresh(this)
+        resumed.intValue++
     }
 
     override fun onResume() {

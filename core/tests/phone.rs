@@ -1,6 +1,7 @@
 use tether_core::{
-    CALLS, COLORS, CallEntry, CallKind, ChannelId, KeyPair, LinkState, MAX_CALLS, Message,
-    Notification, PairingCode, PhoneChannel, Responder, Secret, Step, generate_phone_keys,
+    CALLS, COLORS, CallEntry, CallKind, ChannelId, FindState, KeyPair, LOCATION, LinkState,
+    LocationFix, MAX_CALLS, Message, Notification, PairingCode, PhoneChannel, RING, Responder,
+    Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -393,4 +394,177 @@ fn colors_are_sent_on_change_and_again_after_reconnecting() {
         colors_of(&received(&mut next, &answer)),
         vec![Vec::<u32>::new()]
     );
+}
+
+const ALLOWED: FindState = FindState {
+    ring: true,
+    ringing: false,
+    location: true,
+};
+
+const FIX: LocationFix = LocationFix {
+    latitude_e7: 515_000_000,
+    longitude_e7: -1_200_000,
+    accuracy: 25,
+    time: 1_700_000_000_000,
+};
+
+fn welcomed(session: &mut tether_core::Session, channel: &PhoneChannel) -> Vec<Message> {
+    let welcome = Message::welcome(vec![RING.into(), LOCATION.into()]).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    received(session, &steps)
+}
+
+fn find_states(messages: &[Message]) -> Vec<(bool, bool, bool)> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::PhoneFind {
+                ring,
+                ringing,
+                location,
+                ..
+            } => Some((*ring, *ringing, *location)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn fixes(messages: &[Message]) -> Vec<Option<LocationFix>> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::PhoneLocation { fix, .. } => Some(*fix),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn ring_and_locate_are_refused_from_a_desktop_that_did_not_negotiate_them() {
+    let (desktop, code, channel) = setup();
+    for command in [
+        Message::phone_ring(true).unwrap(),
+        Message::phone_ring(false).unwrap(),
+        Message::phone_locate().unwrap(),
+    ] {
+        let mut session = secured(&desktop, &code, &channel);
+        channel.set_find(ALLOWED);
+        assert_eq!(
+            channel.received_frame(session.send(&command).unwrap()),
+            vec![Step::Reconnect]
+        );
+    }
+}
+
+#[test]
+fn negotiation_does_not_carry_over_to_the_next_connection() {
+    let (desktop, code, channel) = setup();
+    channel.set_find(ALLOWED);
+    let mut session = secured(&desktop, &code, &channel);
+    welcomed(&mut session, &channel);
+    let mut next = secured(&desktop, &code, &channel);
+    let ring = Message::phone_ring(true).unwrap();
+    assert_eq!(
+        channel.received_frame(next.send(&ring).unwrap()),
+        vec![Step::Reconnect]
+    );
+}
+
+#[test]
+fn a_switched_off_phone_neither_rings_nor_reveals_where_it_is() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    let messages = welcomed(&mut session, &channel);
+    assert_eq!(find_states(&messages), vec![(false, false, false)]);
+    let ring = Message::phone_ring(true).unwrap();
+    assert!(
+        channel
+            .received_frame(session.send(&ring).unwrap())
+            .is_empty()
+    );
+    let locate = Message::phone_locate().unwrap();
+    let steps = channel.received_frame(session.send(&locate).unwrap());
+    assert!(!steps.iter().any(|step| matches!(step, Step::Locate { .. })));
+    assert_eq!(fixes(&received(&mut session, &steps)), vec![None]);
+    assert!(
+        channel
+            .located(locate.id().as_str().into(), Some(FIX))
+            .is_empty()
+    );
+}
+
+#[test]
+fn an_allowed_phone_rings_and_answers_each_locate_once() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    welcomed(&mut session, &channel);
+    let steps = channel.set_find(ALLOWED);
+    assert_eq!(
+        find_states(&received(&mut session, &steps)),
+        vec![(true, false, true)]
+    );
+    assert!(channel.set_find(ALLOWED).is_empty());
+
+    for ring in [true, false] {
+        let command = Message::phone_ring(ring).unwrap();
+        assert_eq!(
+            channel.received_frame(session.send(&command).unwrap()),
+            vec![Step::Ring { ring }]
+        );
+    }
+
+    let locate = Message::phone_locate().unwrap();
+    let request = locate.id().as_str().to_owned();
+    assert_eq!(
+        channel.received_frame(session.send(&locate).unwrap()),
+        vec![Step::Locate {
+            request: request.clone()
+        }]
+    );
+    assert!(channel.located("0".repeat(32), Some(FIX)).is_empty());
+    let steps = channel.located(request.clone(), Some(FIX));
+    assert_eq!(fixes(&received(&mut session, &steps)), vec![Some(FIX)]);
+    assert!(channel.located(request, Some(FIX)).is_empty());
+}
+
+#[test]
+fn switching_location_off_discards_a_pending_answer_and_still_lets_ringing_stop() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    welcomed(&mut session, &channel);
+    let steps = channel.set_find(ALLOWED);
+    received(&mut session, &steps);
+
+    let locate = Message::phone_locate().unwrap();
+    channel.received_frame(session.send(&locate).unwrap());
+    let steps = channel.set_find(FindState::default());
+    received(&mut session, &steps);
+    let steps = channel.located(locate.id().as_str().into(), Some(FIX));
+    assert_eq!(fixes(&received(&mut session, &steps)), vec![None]);
+
+    let stop = Message::phone_ring(false).unwrap();
+    assert_eq!(
+        channel.received_frame(session.send(&stop).unwrap()),
+        vec![Step::Ring { ring: false }]
+    );
+}
+
+#[test]
+fn a_location_outside_the_globe_is_not_sent() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    welcomed(&mut session, &channel);
+    let steps = channel.set_find(ALLOWED);
+    received(&mut session, &steps);
+    let locate = Message::phone_locate().unwrap();
+    channel.received_frame(session.send(&locate).unwrap());
+    let steps = channel.located(
+        locate.id().as_str().into(),
+        Some(LocationFix {
+            latitude_e7: i32::MAX,
+            ..FIX
+        }),
+    );
+    assert_eq!(fixes(&received(&mut session, &steps)), vec![None]);
 }

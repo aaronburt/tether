@@ -74,6 +74,16 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
         shareCalls = app.choices.shareCalls
         if (access.callLogAccess) askedCallLogAt = -1
     }
+    var ringPhone by remember { mutableStateOf(app.choices.ringPhone) }
+    var shareLocation by remember { mutableStateOf(app.choices.shareLocation) }
+    var askedLocationAt by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(resumed, access.locationAccess) {
+        shareLocation = app.choices.shareLocation
+        if (access.locationAccess) askedLocationAt = -1
+    }
+    val locationEnabled = shareLocation && access.locationAccess
+    val locationDenied =
+        askedLocationAt >= 0 && resumed > askedLocationAt && !access.locationAccess
     val callsEnabled = shareCalls && access.callLogAccess
     val callLogDenied = askedCallLogAt >= 0 && resumed > askedCallLogAt && !access.callLogAccess
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
@@ -177,17 +187,56 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                 }
                 tested?.let { Text(it, color = soft) }
             }
-        }
-        Column(
-            Modifier
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            CallLogRow(
+            Text("Your PCs can", color = soft, fontWeight = FontWeight.Medium)
+            SwitchRow(
+                title = "Ring this phone",
+                summary = if (ringPhone) {
+                    "Plays your alarm sound, even on silent"
+                } else {
+                    "Off. A PC cannot make this phone ring"
+                },
+                enabled = ringPhone,
+                onToggle = { enabled ->
+                    app.choices.ringPhone = enabled
+                    ringPhone = enabled
+                    if (enabled) access.askNotifications()
+                    LinkService.refresh(context)
+                },
+            )
+            SwitchRow(
+                title = "Share location",
+                summary = if (locationEnabled) {
+                    "Sent only when a PC asks"
+                } else {
+                    "Needs location set to \"Allow all the time\""
+                },
+                enabled = locationEnabled,
+                denied = locationDenied,
+                openAppInfo = access.openAppInfo,
+                onToggle = { enabled ->
+                    if (enabled && !access.locationAccess) {
+                        askedLocationAt = resumed
+                        access.askLocation()
+                    } else {
+                        app.choices.shareLocation = enabled
+                        shareLocation = enabled
+                        askedLocationAt = -1
+                        LinkService.refresh(context)
+                    }
+                },
+            )
+            SwitchRow(
+                title = "Share call log",
+                summary = when {
+                    callsEnabled && !access.contactsAccess ->
+                        "Sharing phone numbers only — Contacts access is off"
+
+                    callsEnabled -> "Sharing your latest 50 calls"
+                    else -> "Send your latest 50 calls to your PCs"
+                },
                 enabled = callsEnabled,
-                contactsAccess = access.contactsAccess,
                 denied = callLogDenied,
+                openAppInfo = access.openAppInfo,
                 onToggle = { enabled ->
                     if (enabled && !access.callLogAccess) {
                         askedCallLogAt = resumed
@@ -199,8 +248,14 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                         LinkService.refresh(context)
                     }
                 },
-                openAppInfo = access.openAppInfo,
             )
+        }
+        Column(
+            Modifier
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             AppsRow(app, resumed, chooseApps)
         }
     }
@@ -271,20 +326,16 @@ private fun PcRow(pairing: Pairing, status: Status?, unpair: () -> Unit) {
 }
 
 @Composable
-private fun CallLogRow(
+private fun SwitchRow(
+    title: String,
+    summary: String,
     enabled: Boolean,
-    contactsAccess: Boolean,
-    denied: Boolean,
     onToggle: (Boolean) -> Unit,
-    openAppInfo: () -> Unit,
+    denied: Boolean = false,
+    openAppInfo: () -> Unit = {},
 ) {
     val extras = LocalExtras.current
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
-    val summary = when {
-        enabled && !contactsAccess -> "Sharing phone numbers only — Contacts access is off"
-        enabled -> "Sharing your latest 50 calls"
-        else -> "Send your latest 50 calls to your PCs"
-    }
     Surface(color = extras.side, shape = Corner) {
         Column {
             Row(
@@ -297,7 +348,7 @@ private fun CallLogRow(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Share call log", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(summary, color = soft, fontSize = 13.sp)
                 }
                 Switch(

@@ -12,9 +12,9 @@ pub use error::Error;
 pub use handshake::{Initiator, MAX_FRAME, MAX_PLAINTEXT, PendingPeer, Responder, Role, Session};
 pub use keys::{ChannelId, KeyPair, PublicKey, Secret};
 pub use message::{
-    CALLS, COLORS, CallEntry, CallKind, DISMISS, ICONS, MAX_CALLS, MAX_COLORS, MAX_DISMISS,
-    MAX_ICON, MAX_NOTIFICATIONS, Message, MessageId, NOTIFICATION_PULL, Notification,
-    NotificationRef,
+    CALLS, COLORS, CallEntry, CallKind, DISMISS, FindState, ICONS, LOCATION, LocationFix,
+    MAX_CALLS, MAX_COLORS, MAX_DISMISS, MAX_ICON, MAX_NOTIFICATIONS, Message, MessageId,
+    NOTIFICATION_PULL, Notification, NotificationRef, RING,
 };
 pub use pairing::{PairingCode, SetupString};
 pub use phone::{
