@@ -88,6 +88,32 @@ fn being_replaced_leads_to_a_prompt_reconnect() {
     );
 }
 
+#[test]
+fn dismissal_requires_negotiation_on_each_connection() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome = Message::welcome(vec![tether_core::DISMISS.into()]).unwrap();
+    assert!(
+        channel
+            .received_frame(session.send(&welcome).unwrap())
+            .is_empty()
+    );
+    let item = tether_core::NotificationRef {
+        key: "k".into(),
+        time: 42,
+    };
+    let dismiss = Message::dismiss(vec![item.clone()]).unwrap();
+    assert_eq!(
+        channel.received_frame(session.send(&dismiss).unwrap()),
+        vec![Step::Dismiss { items: vec![item] }]
+    );
+    let mut next = secured(&desktop, &code, &channel);
+    assert_eq!(
+        channel.received_frame(next.send(&dismiss).unwrap()),
+        vec![Step::Reconnect]
+    );
+}
+
 const ICON: &[u8] = b"\x89PNG\r\n\x1a\nicon";
 
 fn secured(desktop: &KeyPair, code: &PairingCode, channel: &PhoneChannel) -> tether_core::Session {

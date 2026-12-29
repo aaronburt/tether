@@ -17,6 +17,12 @@ Last updated 2026-12-28.
 Only a check on real hardware makes a hardware item Done. CI covers parts of
 several items on an emulator and with test clients, which does not replace one.
 
+## Notification controls
+
+| Item | State | Notes |
+| --- | --- | --- |
+| Clear mirrored notifications on the PC and phone together | Partly | Test **Clear all** on a Windows PC and a paired phone with notification access. Check that new alerts and excluded apps stay on the phone. |
+
 ## Milestone 1 checklist
 
 Milestone 1 is complete (signed off by the owner on 2026-12-28).

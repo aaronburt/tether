@@ -232,6 +232,12 @@ fn each_side_may_only_send_its_own_message_types() {
     assert_eq!(link.desktop.send(&colors), Err(Error::InvalidMessage));
     let ack = Message::ack(note("x").id().clone()).unwrap();
     assert_eq!(link.phone.send(&ack), Err(Error::InvalidMessage));
+    let dismiss = Message::dismiss(vec![tether_core::NotificationRef {
+        key: "k".into(),
+        time: 1,
+    }])
+    .unwrap();
+    assert_eq!(link.phone.send(&dismiss), Err(Error::InvalidMessage));
 }
 
 #[test]

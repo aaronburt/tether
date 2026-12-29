@@ -56,7 +56,11 @@
         </section>
 
         <section id="notifications-view" hidden>
-          <header><svg width="18" height="18" aria-hidden="true"><use href="#i-bell"/></svg><h1>Notifications</h1></header>
+          <header>
+            <button id="clear-notifications" class="quiet" type="button" disabled>Clear all</button>
+            <svg width="18" height="18" aria-hidden="true"><use href="#i-bell"/></svg>
+            <h1>Notifications</h1>
+          </header>
           <div class="scroll">
             <ul id="notifications" aria-label="Notifications"></ul>
             <div id="empty" class="centred">

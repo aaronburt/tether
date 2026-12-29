@@ -16,6 +16,8 @@ pub const MAX_CALLS: usize = 50;
 pub const MAX_COLORS: usize = 3;
 const MAX_RGB: u32 = 0x00ff_ffff;
 pub const ICONS: &str = "icons";
+pub const DISMISS: &str = "dismiss";
+pub const MAX_DISMISS: usize = 16;
 pub const CALLS: &str = "calls";
 pub const COLORS: &str = "colors";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -80,6 +82,13 @@ pub struct CallEntry {
     pub duration: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationRef {
+    pub key: String,
+    pub time: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum Message {
@@ -99,6 +108,11 @@ pub enum Message {
     },
     #[serde(rename = "notification.removed")]
     NotificationRemoved { id: MessageId, key: String },
+    #[serde(rename = "notification.dismiss")]
+    NotificationDismiss {
+        id: MessageId,
+        items: Vec<NotificationRef>,
+    },
     #[serde(rename = "ack")]
     Ack { id: MessageId, of: MessageId },
     #[serde(rename = "welcome")]
@@ -161,6 +175,15 @@ impl Message {
         })
     }
 
+    pub fn dismiss(items: Vec<NotificationRef>) -> Result<Self, Error> {
+        let message = Self::NotificationDismiss {
+            id: MessageId::generate()?,
+            items,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
     pub fn ack(of: MessageId) -> Result<Self, Error> {
         Ok(Self::Ack {
             id: MessageId::generate()?,
@@ -215,6 +238,7 @@ impl Message {
             Self::Hello { id, .. }
             | Self::NotificationPosted { id, .. }
             | Self::NotificationRemoved { id, .. }
+            | Self::NotificationDismiss { id, .. }
             | Self::Ack { id, .. }
             | Self::Welcome { id, .. }
             | Self::AppIcon { id, .. }
@@ -225,7 +249,9 @@ impl Message {
 
     pub fn sender(&self) -> Role {
         match self {
-            Self::Ack { .. } | Self::Welcome { .. } => Role::Desktop,
+            Self::NotificationDismiss { .. } | Self::Ack { .. } | Self::Welcome { .. } => {
+                Role::Desktop
+            }
             _ => Role::Phone,
         }
     }
@@ -248,6 +274,12 @@ impl Message {
                     && text.len() <= MAX_TEXT
             }
             Self::NotificationRemoved { key, .. } => key.len() <= MAX_KEY,
+            Self::NotificationDismiss { items, .. } => {
+                (1..=MAX_DISMISS).contains(&items.len())
+                    && items
+                        .iter()
+                        .all(|item| !item.key.is_empty() && item.key.len() <= MAX_KEY)
+            }
             Self::Ack { of, .. } => of.is_valid(),
             Self::AppIcon { app, png, .. } => app.len() <= MAX_APP && png_of(png).is_some(),
             Self::CallLogged {
@@ -287,6 +319,25 @@ impl Message {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn dismissal_batches_are_bounded_and_fit_one_frame() {
+        let item = NotificationRef {
+            key: "\0".repeat(MAX_KEY),
+            time: i64::MIN,
+        };
+        assert!(Message::dismiss(vec![]).is_err());
+        assert!(Message::dismiss(vec![item.clone(); MAX_DISMISS + 1]).is_err());
+        assert!(
+            Message::dismiss(vec![NotificationRef {
+                key: "x".repeat(MAX_KEY + 1),
+                time: 0
+            }])
+            .is_err()
+        );
+        let batch = Message::dismiss(vec![item; MAX_DISMISS]).unwrap();
+        assert_eq!(Message::decode(&batch.encode().unwrap()).unwrap(), batch);
+    }
 
     #[test]
     fn worst_case_escaping_still_fits_one_frame() {

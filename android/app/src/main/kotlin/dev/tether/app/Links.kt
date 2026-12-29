@@ -14,6 +14,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class Links(context: Context) {
+    private val main = context.mainExecutor
+    var forwarder: NotificationForwarder? = null
     val store = PairingStore(context)
     val statuses = MutableStateFlow<Map<String, Status>>(emptyMap())
 
@@ -45,7 +47,11 @@ class Links(context: Context) {
             val channel = runCatching {
                 PhoneChannel(pairing.code, pairing.privateKey, pairing.publicKey)
             }.getOrNull() ?: continue
-            val client = LinkClient(channel, http, executor) { status ->
+            val client = LinkClient(channel, http, executor, dismiss = { items ->
+                main.execute {
+                    if (clients[id]?.first === channel) forwarder?.dismiss(items)
+                }
+            }) { status ->
                 statuses.update { it + (id to status) }
             }
             clients[id] = channel to client

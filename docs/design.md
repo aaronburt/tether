@@ -76,6 +76,7 @@ fields are rejected, and each side may send only its own types.
 | `welcome` | Desktop to phone | `features` |
 | `notification.posted` | Phone to desktop | `key`, `app`, `title`, `text`, `time` |
 | `notification.removed` | Phone to desktop | `key` |
+| `notification.dismiss` | Desktop to phone | `items`, 1–16 notification keys and posting times |
 | `app.icon` | Phone to desktop | `app`, `png` (base64, at most 32 KiB decoded) |
 | `call.logged` | Phone to desktop | `key`, `number`, `name`, `kind`, `time`, `duration` |
 | `phone.colors` | Phone to desktop | `colors` (up to 3 numbers, each `0x000000` to `0xFFFFFF`) |
@@ -91,6 +92,14 @@ notifications; instead, reconnecting resends the phone's latest 50 calls. The
 desktop remembers recent IDs and shows a resent message once. Icons and calls
 are sent only to a desktop that asks for them (`"icons"`, `"calls"`) through
 `hello` and `welcome`.
+
+When both peers negotiate `"dismiss"`, **Clear all** sends the desktop's current
+list in encrypted batches. Each item contains `key` (1–512 bytes) and `time`
+(Unix milliseconds). Requests expire with the session. The desktop removes
+matching entries after sending. Android only cancels active, clearable
+notifications that it mirrored, still allows and whose key and posting time
+match. Android's removal events update the other paired desktops. Delivery is
+best effort if the link drops or Android revokes notification access.
 
 `phone.colors` carries the main colours of the phone's home screen wallpaper,
 read from Android's `WallpaperColors`, which needs no permission. The image
