@@ -65,6 +65,8 @@ if grep -qE 'INSTRUMENTATION_STATUS_CODE: -[234]' "$work/instrumentation.log"; t
 
 adb logcat -d -s TetherE2E:I | grep -o 'hash [0-9a-f]\{64\}' | sort >"$work/sent"
 test "$(wc -l <"$work/sent")" -eq 306
+adb logcat -d -s TetherE2ECall:I | grep -o 'call_hash [0-9a-f]\{64\}' | sort >"$work/calls-sent"
+test "$(wc -l <"$work/calls-sent")" -eq 1
 
 for desktop in a b; do
     log="$work/desktop-$desktop.log"
@@ -78,7 +80,10 @@ for desktop in a b; do
         actual=$(grep -c "$hash" "$work/received-$desktop" || true)
         test "$expected" = "$actual"
     done
-    echo "desktop $desktop received all $(wc -l <"$work/sent") payloads, each once"
+    grep -q '^call missed [0-9][0-9]* 0  | 555-0199$' "$log"
+    grep '^call_hash ' "$log" | sort >"$work/calls-received-$desktop"
+    diff -u "$work/calls-sent" "$work/calls-received-$desktop"
+    echo "desktop $desktop received all $(wc -l <"$work/sent") payloads and $(wc -l <"$work/calls-sent") call entry, each once"
 done
 
 grep -q 'altered one frame' "$work/recorder.log"
@@ -86,7 +91,7 @@ cat "$work"/desktop-*.log | grep -q 'could not be decrypted'
 
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 grep -q "$(hex '"type":"join"')" "$work/recording"
-for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted app.icon; do
+for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted app.icon call.logged 555-0199; do
     if grep -q "$(hex "$phrase")" "$work/recording"; then
         echo "found '$phrase' in the clear"
         exit 1

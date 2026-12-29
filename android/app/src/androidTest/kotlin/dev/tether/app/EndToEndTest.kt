@@ -1,7 +1,10 @@
 package dev.tether.app
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.CallLog
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -10,6 +13,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.fail
 import org.junit.Assume.assumeNotNull
 import org.junit.Test
@@ -37,6 +42,7 @@ class EndToEndTest {
         assertEquals(codes, app.links.store.load().map { it.code })
         app.choices.allApps = false
         app.choices.chosen = setOf("com.android.shell")
+        app.choices.shareCalls = false
         shell("cmd notification allow_listener ${app.packageName}/${app.packageName}.NotificationForwarder")
 
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -46,6 +52,7 @@ class EndToEndTest {
             payloads()
             aReconnectMidway()
             aCopiedCodeIsRefused(codes[0]!!)
+            aCallThroughTheObserver()
         }
     }
 
@@ -89,6 +96,56 @@ class EndToEndTest {
         synchronized(seen) { assertFalse(Status.Connected in seen) }
         awaitBothDesktops()
         send("after the copy", "tether-secret-phrase still mine")
+    }
+
+    private fun aCallThroughTheObserver() {
+        shell("pm grant ${app.packageName} ${Manifest.permission.READ_CALL_LOG}")
+        assertEquals(
+            PackageManager.PERMISSION_GRANTED,
+            app.checkSelfPermission(Manifest.permission.READ_CALL_LOG),
+        )
+        assertNotEquals(
+            PackageManager.PERMISSION_GRANTED,
+            app.checkSelfPermission(Manifest.permission.READ_CONTACTS),
+        )
+        app.choices.shareCalls = true
+        LinkService.refresh(app)
+        try {
+            SystemClock.sleep(SETTLE)
+            val number = "555-0199"
+            val time = System.currentTimeMillis()
+            val duration = 0L
+            shell(
+                "content insert --uri content://call_log/calls " +
+                    "--bind number:s:$number " +
+                    "--bind date:l:$time " +
+                    "--bind duration:l:$duration " +
+                    "--bind type:i:3",
+            )
+            val key = callKey(number, time)
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("$key\u0000missed\u0000$number\u0000\u0000$duration".toByteArray())
+            Log.i("TetherE2ECall", "call_hash " + digest.joinToString("") { "%02x".format(it) })
+            SystemClock.sleep(SETTLE)
+        } finally {
+            app.choices.shareCalls = false
+            LinkService.refresh(app)
+        }
+    }
+
+    private fun callKey(number: String, time: Long): String {
+        val found = app.contentResolver.query(
+            CallLog.Calls.CONTENT_URI,
+            arrayOf(CallLog.Calls._ID),
+            "${CallLog.Calls.NUMBER} = ? AND ${CallLog.Calls.DATE} = ?",
+            arrayOf(number, time.toString()),
+            "${CallLog.Calls.DATE} DESC",
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndex(CallLog.Calls._ID)
+            if (idColumn >= 0 && cursor.moveToFirst()) cursor.getString(idColumn) else null
+        }
+        assertNotNull("inserted call $number at $time was not found in call log", found)
+        return found!!
     }
 
     private fun send(title: String, text: String) {
