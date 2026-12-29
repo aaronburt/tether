@@ -4,10 +4,10 @@ use std::{
 };
 
 use crate::{
-    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, Error, FindState, ICONS, Initiator, KeyPair,
-    LOCATION, LocationFix, MAX_CALLS, MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS, Message, MessageId,
-    NOTIFICATION_PULL, Notification, NotificationRef, PROTOCOL_VERSION, PairingCode, PublicKey,
-    RING, Refusal, RelayEvent, Role, Secret, Session, message::MAX_KEY,
+    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, Error, FindState, ICONS,
+    Initiator, KeyPair, LOCATION, LocationFix, MAX_CALLS, MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS,
+    Message, MessageId, NOTIFICATION_PULL, Notification, NotificationRef, PROTOCOL_VERSION,
+    PairingCode, PublicKey, RING, Refusal, RelayEvent, Role, Secret, Session, message::MAX_KEY,
 };
 
 const UNACKNOWLEDGED: usize = 100;
@@ -39,6 +39,7 @@ pub enum Step {
     PullNotifications { request: String },
     Ring { ring: bool },
     Locate { request: String },
+    SetDnd { on: bool },
     Reconnect,
 }
 
@@ -92,6 +93,8 @@ struct State {
     desktop_can_ring: bool,
     desktop_can_locate: bool,
     location_request: Option<MessageId>,
+    dnd: DndState,
+    desktop_can_dnd: bool,
 }
 
 fn icon_frame(
@@ -142,6 +145,12 @@ fn location_frame(session: &mut Session, of: MessageId, fix: Option<LocationFix>
     Some(Step::Send { frame })
 }
 
+fn dnd_frame(session: &mut Session, state: DndState) -> Option<Step> {
+    let message = Message::dnd_state(state).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
 fn secure(
     initiator: Initiator,
     reply: &[u8],
@@ -157,6 +166,7 @@ fn secure(
         NOTIFICATION_PULL.into(),
         RING.into(),
         LOCATION.into(),
+        DND.into(),
     ])?;
     let mut steps = vec![Step::Send {
         frame: session.send(&hello)?,
@@ -221,6 +231,8 @@ impl PhoneChannel {
                 desktop_can_ring: false,
                 desktop_can_locate: false,
                 location_request: None,
+                dnd: DndState::default(),
+                desktop_can_dnd: false,
             }),
         }))
     }
@@ -280,6 +292,7 @@ impl PhoneChannel {
                     state.desktop_can_ring = false;
                     state.desktop_can_locate = false;
                     state.location_request = None;
+                    state.desktop_can_dnd = false;
                     state.link = Link::Secured(Box::new(session));
                     steps
                 }
@@ -320,6 +333,14 @@ impl PhoneChannel {
                     state.link = Link::Secured(session);
                     steps
                 }
+                Ok(Message::DndSet { on, .. }) if state.desktop_can_dnd => {
+                    state.link = Link::Secured(session);
+                    if !state.dnd.available || (!on && state.dnd.on && !state.dnd.can_turn_off) {
+                        Vec::new()
+                    } else {
+                        vec![Step::SetDnd { on }]
+                    }
+                }
                 Ok(Message::Welcome { features, .. }) => {
                     state.can_dismiss = features.iter().any(|feature| feature == DISMISS);
                     state.desktop_pulls_notifications =
@@ -337,10 +358,13 @@ impl PhoneChannel {
                         find,
                         desktop_can_ring,
                         desktop_can_locate,
+                        dnd,
+                        desktop_can_dnd,
                         ..
                     } = &mut *state;
                     *desktop_can_ring = features.iter().any(|feature| feature == RING);
                     *desktop_can_locate = features.iter().any(|feature| feature == LOCATION);
+                    *desktop_can_dnd = features.iter().any(|feature| feature == DND);
                     *desktop_shows_icons = features.iter().any(|feature| feature == ICONS);
                     *desktop_shows_calls = features.iter().any(|feature| feature == CALLS);
                     *desktop_shows_colors = features.iter().any(|feature| feature == COLORS);
@@ -362,6 +386,9 @@ impl PhoneChannel {
                     }
                     if *desktop_can_ring || *desktop_can_locate {
                         steps.extend(find_frame(&mut session, *find));
+                    }
+                    if *desktop_can_dnd {
+                        steps.extend(dnd_frame(&mut session, *dnd));
                     }
                     state.link = Link::Secured(session);
                     steps
@@ -432,6 +459,19 @@ impl PhoneChannel {
         let wanted = state.desktop_can_ring || state.desktop_can_locate;
         match &mut state.link {
             Link::Secured(session) if wanted => find_frame(session, find).into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn set_dnd(&self, dnd: DndState) -> Vec<Step> {
+        let mut state = self.state();
+        if state.dnd == dnd {
+            return Vec::new();
+        }
+        state.dnd = dnd;
+        let wanted = state.desktop_can_dnd;
+        match &mut state.link {
+            Link::Secured(session) if wanted => dnd_frame(session, dnd).into_iter().collect(),
             _ => Vec::new(),
         }
     }

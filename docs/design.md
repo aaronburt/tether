@@ -87,6 +87,8 @@ fields are rejected, and each side may send only its own types.
 | `phone.ring` | Desktop to phone | `ring` (start or stop) |
 | `phone.locate` | Desktop to phone | |
 | `phone.location` | Phone to desktop | `of`, `fix` (`latitude_e7`, `longitude_e7`, `accuracy`, `time`) or `null` |
+| `dnd.set` | Desktop to phone | `on` (boolean) |
+| `dnd.state` | Phone to desktop | `available`, `on`, `can_turn_off` (booleans) |
 | `ack` | Desktop to phone | `of` |
 
 Long text is cut to fit. For `call.logged`, `key` is at most 512 bytes,
@@ -162,6 +164,33 @@ desktop downloads them from `tile.openstreetmap.org` while **Find phone** is
 open, so that server learns the PC's address and roughly which area is being
 viewed.
 
+## Do not disturb
+
+Control is off until switched on in the Android app and is negotiated on every
+connection as `"dnd"`. The switch applies to every paired PC.
+
+- `dnd.state` tells a PC whether control is permitted (`available`), whether Do
+  not disturb is currently active (`on`), and whether Tether can turn it off
+  (`can_turn_off`). It is sent after `welcome` and again on every change, and
+  skips the phone's unacknowledged queue.
+- `dnd.set` asks the phone to switch Do not disturb on or off. It is not queued
+  or resent. A phone that receives `dnd.set` from a desktop that did not
+  negotiate `"dnd"` ends the session.
+- On Android 14 and earlier (API 29–34), Tether uses
+  `NotificationManager.setInterruptionFilter` with
+  `INTERRUPTION_FILTER_PRIORITY` and `INTERRUPTION_FILTER_ALL` once policy
+  access is granted.
+- On Android 15 and later (API 35+), an app cannot switch off Do not disturb
+  that the user turned on manually. Tether manages its own `AutomaticZenRule`
+  via `setAutomaticZenRuleState` when turning Do not disturb on and off, so it
+  can always turn off a session it started. When Do not disturb is active
+  without Tether's rule active, the phone reports `on: true, can_turn_off: false`
+  and ignores `dnd.set` with `on: false`.
+- While the Android switch is off or policy access is missing, the phone reports
+  `available: false, on: false, can_turn_off: false` and ignores `dnd.set`.
+  Turning the switch off also deactivates Tether's `AutomaticZenRule` if it is
+  active. Any `SecurityException` is caught without crashing.
+
 Optional behaviour is negotiated through `features`, so an older app on one side
 keeps working with a newer one on the other. A breaking change raises
 `PROTOCOL_VERSION`.
@@ -196,8 +225,10 @@ so milestone 5 starts by porting it.
   off until Android grants it.
 - Ringing uses the alarm volume, which silent mode leaves alone. A do not
   disturb setting that silences alarms still silences it.
-- Do not disturb needs a special access grant, and an app targeting Android 15
-  cannot switch off a do not disturb that the user turned on (milestone 4).
+- Do not disturb needs a special access grant (`ACCESS_NOTIFICATION_POLICY`), and
+  an app targeting Android 15 cannot switch off a do not disturb that the user
+  turned on manually; Tether uses its own `AutomaticZenRule` for sessions it
+  starts (milestone 4).
 - Screen capture is approved by the user for each session (milestone 5).
 - Google's [developer verification](https://www.heise.de/en/news/Starting-January-2027-Google-expands-Android-developer-verification-worldwide-11534186.html)
   starts rolling out worldwide in January 2027. A limited distribution account

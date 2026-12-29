@@ -329,7 +329,8 @@ impl Handset {
                 | Step::Dismiss { .. }
                 | Step::PullNotifications { .. }
                 | Step::Ring { .. }
-                | Step::Locate { .. } => {}
+                | Step::Locate { .. }
+                | Step::SetDnd { .. } => {}
                 Step::Reconnect => panic!("asked to reconnect"),
             }
         }

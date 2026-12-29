@@ -1,7 +1,7 @@
 use proptest::prelude::*;
 use tether_core::{
-    CallEntry, CallKind, ChannelId, Error, Initiator, KeyPair, MAX_FRAME, Message, Notification,
-    Responder, Secret, Session, core_self_test,
+    CallEntry, CallKind, ChannelId, DndState, Error, Initiator, KeyPair, MAX_FRAME, Message,
+    Notification, Responder, Secret, Session, core_self_test,
 };
 
 struct Desktop {
@@ -242,6 +242,44 @@ fn each_side_may_only_send_its_own_message_types() {
     assert_eq!(link.phone.send(&pull), Err(Error::InvalidMessage));
     let complete = Message::notifications_complete(pull.id().clone(), true).unwrap();
     assert_eq!(link.desktop.send(&complete), Err(Error::InvalidMessage));
+    let dnd_set = Message::dnd_set(true).unwrap();
+    assert_eq!(link.phone.send(&dnd_set), Err(Error::InvalidMessage));
+    let dnd_state = Message::dnd_state(DndState::default()).unwrap();
+    assert_eq!(link.desktop.send(&dnd_state), Err(Error::InvalidMessage));
+}
+
+#[test]
+fn dnd_tampering_replay_and_plaintext_absence_are_enforced() {
+    let phone = KeyPair::generate().unwrap();
+    let desktop = Desktop::new();
+    let set = Message::dnd_set(true).unwrap();
+    let state = Message::dnd_state(DndState {
+        available: true,
+        on: true,
+        can_turn_off: false,
+    })
+    .unwrap();
+
+    let mut link = connect(&phone, &desktop);
+    let mut altered = link.desktop.send(&set).unwrap();
+    altered[0] ^= 1;
+    assert_eq!(link.phone.receive(&altered), Err(Error::Decrypt));
+
+    let mut link = connect(&phone, &desktop);
+    let set_frame = link.desktop.send(&set).unwrap();
+    for phrase in ["dnd.set", "true"] {
+        assert!(!contains(&set_frame, phrase.as_bytes()), "{phrase}");
+    }
+    assert_eq!(link.phone.receive(&set_frame).unwrap(), set);
+    assert_eq!(link.phone.receive(&set_frame), Err(Error::Decrypt));
+
+    let mut link = connect(&phone, &desktop);
+    let state_frame = link.phone.send(&state).unwrap();
+    for phrase in ["dnd.state", "available", "can_turn_off"] {
+        assert!(!contains(&state_frame, phrase.as_bytes()), "{phrase}");
+    }
+    assert_eq!(link.desktop.receive(&state_frame).unwrap(), state);
+    assert_eq!(link.desktop.receive(&state_frame), Err(Error::Decrypt));
 }
 
 #[test]
