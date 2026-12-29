@@ -118,5 +118,11 @@ function createMap(container) {
   );
   new ResizeObserver(draw).observe(container);
 
-  return { show, zoomBy };
+  function recenter() {
+    if (!fix) return;
+    center = project(fix.latitude, fix.longitude);
+    draw();
+  }
+
+  return { show, zoomBy, recenter };
 }
