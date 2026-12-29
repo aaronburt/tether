@@ -18,9 +18,15 @@ until the current one passes.
 Later, not yet ordered: SMS, media controls, two-factor codes
 through Shizuku and a Linux desktop build.
 
-Kept in mind but not in scope: a phone may also pair with agents that receive its
-notifications, such as a bridge to Home Assistant. Do not build it, and do not
-make choices that rule it out.
+A phone may also pair with services. The first is the
+[Home Assistant agent](../agent/README.md), built on the owner's request.
+
+Platform-specific behaviour stays inside that platform, and nothing is added to
+the relay for it. Not now, possibly later:
+
+- Choosing what each paired device receives.
+- Letting only the phone remove devices from the relay.
+- Service-specific features in the phone app.
 
 ## Release rules
 

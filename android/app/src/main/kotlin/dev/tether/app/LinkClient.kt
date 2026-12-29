@@ -40,6 +40,7 @@ class LinkClient(
     private val screenStart: () -> Unit = {},
     private val screenStop: () -> Unit = {},
     private val screenControl: (ScreenControl) -> Unit = {},
+    private val named: (String) -> Unit = {},
     private val changed: (Status) -> Unit,
 ) {
     @Volatile
@@ -164,6 +165,8 @@ class LinkClient(
                 }
 
                 is Step.SetDnd -> dnd(step.on)
+
+                is Step.Named -> named(step.name)
 
                 Step.StartScreen -> screenStart()
 

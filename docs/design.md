@@ -45,6 +45,17 @@ is accepted for milestone 1.
 Unpairing on the desktop revokes the channel on the relay and forgets the keys.
 Unpairing on the phone only forgets them on the phone.
 
+## Services
+
+A service such as the [Home Assistant agent](../agent/README.md) pairs exactly
+like a desktop: from the setup string, with its own channel, keys and QR code.
+It therefore holds the relay key, as a desktop does. Its `welcome` also carries
+`name:<display name>` (at most 27 bytes, no control characters), which the
+phone shows for that pairing until the user renames it. It only asks for the
+features it uses (`calls`, `ring`, `location`, `dnd`). The relay does nothing
+new, and no service-specific behaviour is in the phone, the desktop or the
+relay.
+
 ## Connection
 
 1. Each side opens a WebSocket and sends a `join` text message with the protocol

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tether</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { max-width: 28rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
+button { padding: .5rem 1rem; margin-top: .5rem; }
+#qr svg { width: 100%; height: auto; }
+.quiet { opacity: .7; font-size: .9rem; overflow-wrap: anywhere; }
+[hidden] { display: none; }
+</style>
+</head>
+<body>
+<h1>Tether</h1>
+<section id="setup" hidden>
+  <p>Paste the setup string from your relay, the same one a PC uses.</p>
+  <form id="form">
+    <textarea id="input" rows="5" placeholder="tether-setup:1:..." required></textarea>
+    <button>Set up</button>
+  </form>
+</section>
+<section id="scan" hidden>
+  <p>In the Tether app on your phone, scan this code.</p>
+  <div id="qr"></div>
+</section>
+<section id="paired" hidden>
+  <p>Paired. Your phone is a device under Settings, Devices, MQTT.</p>
+</section>
+<p id="link"></p>
+<p id="problem" role="alert"></p>
+<section id="remove" hidden>
+  <button id="forget" type="button">Forget this pairing</button>
+  <button id="force" type="button" hidden>Forget without the relay</button>
+  <p class="quiet">Unpair Home Assistant on the phone too.</p>
+</section>
+<script>
+const $ = (id) => document.getElementById(id)
+const send = async (path, body) => {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-tether': '1' },
+    body: JSON.stringify(body),
+  })
+  $('problem').textContent = response.ok ? '' : await response.text()
+  if (response.ok) $('input').value = ''
+  await refresh()
+  return response.ok
+}
+const refresh = async () => {
+  const response = await fetch('state')
+  if (!response.ok) return
+  const view = await response.json()
+  for (const stage of ['setup', 'scan', 'paired']) $(stage).hidden = view.stage !== stage
+  const picture = view.qr || ''
+  if ($('qr').dataset.picture !== picture) {
+    $('qr').dataset.picture = picture
+    $('qr').innerHTML = picture
+  }
+  $('link').textContent = view.link
+  $('remove').hidden = view.stage === 'setup'
+}
+$('form').addEventListener('submit', (event) => {
+  event.preventDefault()
+  send('setup', { setup: $('input').value })
+})
+$('forget').addEventListener('click', async () => {
+  if (!confirm('Forget this pairing and remove the device?')) return
+  $('force').hidden = await send('forget', { without_relay: false })
+})
+$('force').addEventListener('click', async () => {
+  $('force').hidden = await send('forget', { without_relay: true })
+})
+const poll = async () => {
+  await refresh().catch(() => {})
+  setTimeout(poll, 2000)
+}
+poll()
+</script>
+</body>
+</html>
