@@ -10,8 +10,10 @@ use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet, VecDeque},
     sync::Mutex,
+    time::{Duration, Instant},
 };
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use qrcode::{QrCode, render::svg};
 use serde::Serialize;
 use tauri::{
@@ -23,10 +25,11 @@ use tauri::{
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tether_core::{
     CallKind, DndState, FindState, LocationFix, MAX_CALLS, MAX_NOTIFICATIONS, Notification,
-    NotificationRef, SetupString,
+    NotificationRef, ScreenControl, ScreenState, ScreenStatus, SetupString,
 };
 use tether_link::{
-    FindCommand, Pairing, Status, Timing, Update, describe, run_with_notification_refresh,
+    FindCommand, Pairing, ScreenCommand, Status, Timing, Update, describe,
+    run_with_notification_refresh,
 };
 use tokio::sync::mpsc;
 
@@ -155,6 +158,101 @@ impl DndControl {
     }
 }
 
+#[derive(Clone, Serialize)]
+struct ScreenView {
+    available: bool,
+    allowed: bool,
+    status: ScreenStatus,
+    can_control: bool,
+    width: u16,
+    height: u16,
+    fps: u32,
+}
+
+#[derive(Clone, Serialize)]
+struct ScreenFrameEvent {
+    frame_id: u32,
+    width: u16,
+    height: u16,
+    fps: u32,
+    data: String,
+}
+
+#[derive(Default)]
+struct ScreenSession {
+    commands: Option<mpsc::Sender<ScreenCommand>>,
+    state: ScreenState,
+    fps: u32,
+    window_start: Option<Instant>,
+    window_frames: u32,
+}
+
+impl ScreenSession {
+    fn reset_fps(&mut self) {
+        self.fps = 0;
+        self.window_start = None;
+        self.window_frames = 0;
+    }
+
+    fn disconnected(&mut self) {
+        self.commands = None;
+        self.state = ScreenState::default();
+        self.reset_fps();
+    }
+
+    fn record_frame(&mut self) -> u32 {
+        let now = Instant::now();
+        self.window_frames += 1;
+        let start = *self.window_start.get_or_insert(now);
+        let elapsed = now.duration_since(start);
+        if elapsed >= Duration::from_secs(1) {
+            self.fps = (f64::from(self.window_frames) / elapsed.as_secs_f64()).round() as u32;
+            self.window_start = Some(now);
+            self.window_frames = 0;
+        }
+        self.fps
+    }
+
+    fn send(&self, command: ScreenCommand) -> Result<(), String> {
+        let sender = self
+            .commands
+            .as_ref()
+            .ok_or("Connect your phone to share its screen.")?;
+        match &command {
+            ScreenCommand::Start if !self.state.allowed => {
+                return Err("Turn on Allow screen sharing on your phone.".to_string());
+            }
+            ScreenCommand::Control(control) => {
+                if !self.state.allowed || self.state.status != ScreenStatus::Live {
+                    return Err("Start screen sharing before controlling your phone.".to_string());
+                }
+                if !self.state.can_control {
+                    return Err("Turn on Allow screen control on your phone.".to_string());
+                }
+                if !control.is_valid() {
+                    return Err("That screen control action was invalid.".to_string());
+                }
+            }
+            _ => {}
+        }
+        sender
+            .try_send(command)
+            .map_err(|_| "Could not reach your phone. Try again.".to_string())
+    }
+
+    fn view(&self) -> ScreenView {
+        ScreenView {
+            available: self.commands.is_some(),
+            allowed: self.state.allowed,
+            status: self.state.status,
+            can_control: self.state.can_control,
+            width: self.state.width,
+            height: self.state.height,
+            fps: self.fps,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Inner {
     pairing: Option<Pairing>,
@@ -168,6 +266,7 @@ struct Inner {
     calls: Vec<CallView>,
     finding: Finding,
     dnd: DndControl,
+    screen: ScreenSession,
     colors: Vec<u32>,
     icons: HashMap<String, icons::Icon>,
     update: Option<String>,
@@ -195,6 +294,7 @@ struct View {
     calls: Vec<CallView>,
     find: FindView,
     dnd: DndView,
+    screen: ScreenView,
     colors: Vec<String>,
     icons: HashMap<String, String>,
     update: Option<String>,
@@ -231,6 +331,7 @@ fn view_of(app: &AppHandle) -> View {
         calls: inner.calls.clone(),
         find: inner.finding.view(),
         dnd: inner.dnd.view(),
+        screen: inner.screen.view(),
         colors: inner
             .colors
             .iter()
@@ -266,6 +367,8 @@ pub(crate) fn short(version: &str) -> &str {
 fn apply(app: &AppHandle, generation: u64, update: Update) {
     let shared = app.state::<Shared>();
     let mut toast = None;
+    let mut screen_frame = None;
+    let mut publish_view = true;
     {
         let mut inner = shared.0.lock().expect("state lock");
         if inner.generation != generation {
@@ -277,6 +380,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     inner.dismissals = None;
                     inner.finding.disconnected();
                     inner.dnd.disconnected();
+                    inner.screen.disconnected();
                 }
                 inner.status = Some(status);
             }
@@ -334,6 +438,26 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             }
             Update::DndControl(sender) => inner.dnd.commands = Some(sender),
             Update::Dnd(state) => inner.dnd.state = state,
+            Update::ScreenCommands(sender) => inner.screen.commands = Some(sender),
+            Update::ScreenState(state) => {
+                if state.status != ScreenStatus::Live {
+                    inner.screen.reset_fps();
+                }
+                inner.screen.state = state;
+            }
+            Update::ScreenFrame(frame) => {
+                if inner.screen.state.allowed && inner.screen.state.status == ScreenStatus::Live {
+                    let fps = inner.screen.record_frame();
+                    screen_frame = Some(ScreenFrameEvent {
+                        frame_id: frame.frame_id,
+                        width: frame.width,
+                        height: frame.height,
+                        fps,
+                        data: STANDARD.encode(&frame.jpeg),
+                    });
+                }
+                publish_view = false;
+            }
             Update::Call(call) => {
                 inner.calls.retain(|entry| entry.key != call.key);
                 inner.calls.push(CallView {
@@ -349,10 +473,15 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             }
         }
     }
+    if let Some(frame) = screen_frame {
+        let _ = app.emit("screen-frame", frame);
+    }
     if let Some((title, body, logo)) = toast {
         toast::show(app, &title, &body, logo.as_deref());
     }
-    publish(app);
+    if publish_view {
+        publish(app);
+    }
 }
 
 fn connect(app: &AppHandle, inner: &mut Inner, pairing: Pairing) {
@@ -431,6 +560,27 @@ fn set_dnd(app: AppHandle, on: bool) -> Result<(), String> {
     let shared = app.state::<Shared>();
     let inner = shared.0.lock().expect("state lock");
     inner.dnd.send(on)
+}
+
+#[tauri::command]
+fn screen_start(app: AppHandle) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let inner = shared.0.lock().expect("state lock");
+    inner.screen.send(ScreenCommand::Start)
+}
+
+#[tauri::command]
+fn screen_stop(app: AppHandle) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let inner = shared.0.lock().expect("state lock");
+    inner.screen.send(ScreenCommand::Stop)
+}
+
+#[tauri::command]
+fn screen_control(app: AppHandle, control: ScreenControl) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let inner = shared.0.lock().expect("state lock");
+    inner.screen.send(ScreenCommand::Control(control))
 }
 
 #[tauri::command]
@@ -603,6 +753,9 @@ fn main() {
             ring_phone,
             locate_phone,
             set_dnd,
+            screen_start,
+            screen_stop,
+            screen_control,
             set_muted,
             set_autostart,
             set_up,

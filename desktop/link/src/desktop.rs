@@ -8,12 +8,13 @@ use tether_core::{
     CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, FindState, ICONS, LOCATION,
     LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, Message, MessageId, NOTIFICATION_PULL,
     Notification, NotificationRef, PROTOCOL_VERSION, PendingPeer, RING, Refusal, RelayEvent,
-    Responder, Role, Session,
+    Responder, Role, SCREEN, SCREEN_CONTROL, ScreenState, ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
 use crate::{
     LinkError, Pairing,
+    screen::{IncomingChunk, Reassembler, ScreenCommand, ScreenFrame},
     socket::{Incoming, Socket},
 };
 
@@ -47,6 +48,9 @@ pub enum Update {
     Location(Option<LocationFix>),
     DndControl(mpsc::Sender<bool>),
     Dnd(DndState),
+    ScreenCommands(mpsc::Sender<ScreenCommand>),
+    ScreenState(ScreenState),
+    ScreenFrame(ScreenFrame),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,6 +123,11 @@ struct SecuredPhone {
     dnd_commands: mpsc::Receiver<bool>,
     can_dnd: bool,
     dnd: DndState,
+    screen_commands: mpsc::Receiver<ScreenCommand>,
+    can_screen: bool,
+    can_control_screen: bool,
+    screen: ScreenState,
+    reassembler: Reassembler,
 }
 
 impl SecuredPhone {
@@ -163,6 +172,30 @@ impl SecuredPhone {
             return Ok(());
         }
         let message = Message::dnd_set(on)?;
+        socket.send(self.session.send(&message)?).await
+    }
+
+    async fn screen_command(
+        &mut self,
+        socket: &mut Socket,
+        command: ScreenCommand,
+    ) -> Result<(), LinkError> {
+        let message = match command {
+            ScreenCommand::Start if self.can_screen && self.screen.allowed => {
+                Message::screen_start()?
+            }
+            ScreenCommand::Stop if self.can_screen => Message::screen_stop()?,
+            ScreenCommand::Control(control)
+                if self.can_control_screen
+                    && self.screen.allowed
+                    && self.screen.status == ScreenStatus::Live
+                    && self.screen.can_control
+                    && control.is_valid() =>
+            {
+                Message::screen_control(control)?
+            }
+            _ => return Ok(()),
+        };
         socket.send(self.session.send(&message)?).await
     }
 
@@ -279,6 +312,10 @@ impl Desktop {
                         phone.set_dnd(&mut socket, on).await?;
                         continue;
                     }
+                    Some(command) = phone.screen_commands.recv() => {
+                        phone.screen_command(&mut socket, command).await?;
+                        continue;
+                    }
                     () = expiry(&phone.locating) => {
                         phone.locating = None;
                         self.tell(Update::Location(None)).await;
@@ -327,10 +364,13 @@ impl Desktop {
                 let (sender, dismissals) = mpsc::channel(1);
                 let (commander, commands) = mpsc::channel(8);
                 let (dnd_sender, dnd_commands) = mpsc::channel(8);
+                let (screen_sender, screen_commands) = mpsc::channel(16);
                 let mut supports_pull = false;
                 let mut can_ring = false;
                 let mut can_locate = false;
                 let mut can_dnd = false;
+                let mut can_screen = false;
+                let mut can_control_screen = false;
                 if let Message::Hello { features, .. } = hello {
                     let known = [
                         ICONS,
@@ -341,6 +381,8 @@ impl Desktop {
                         RING,
                         LOCATION,
                         DND,
+                        SCREEN,
+                        SCREEN_CONTROL,
                     ];
                     let supported: Vec<String> = known
                         .into_iter()
@@ -351,6 +393,9 @@ impl Desktop {
                     can_ring = supported.iter().any(|feature| feature == RING);
                     can_locate = supported.iter().any(|feature| feature == LOCATION);
                     can_dnd = supported.iter().any(|feature| feature == DND);
+                    can_screen = supported.iter().any(|feature| feature == SCREEN);
+                    can_control_screen =
+                        can_screen && supported.iter().any(|feature| feature == SCREEN_CONTROL);
                     if !supported.is_empty() {
                         let can_dismiss = supported.iter().any(|feature| feature == DISMISS);
                         let welcome = Message::welcome(supported)?;
@@ -363,6 +408,9 @@ impl Desktop {
                         }
                         if can_dnd {
                             self.tell(Update::DndControl(dnd_sender)).await;
+                        }
+                        if can_screen {
+                            self.tell(Update::ScreenCommands(screen_sender)).await;
                         }
                     }
                 }
@@ -384,6 +432,11 @@ impl Desktop {
                     dnd_commands,
                     can_dnd,
                     dnd: DndState::default(),
+                    screen_commands,
+                    can_screen,
+                    can_control_screen,
+                    screen: ScreenState::default(),
+                    reassembler: Reassembler::default(),
                 });
                 phone.pull_notifications(socket).await?;
                 self.tell(Update::Status(Status::Secured)).await;
@@ -455,6 +508,63 @@ impl Desktop {
                         if phone.dnd != state {
                             phone.dnd = state;
                             self.tell(Update::Dnd(state)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::ScreenState {
+                        allowed,
+                        status,
+                        can_control,
+                        width,
+                        height,
+                        ..
+                    } => {
+                        if phone.can_screen {
+                            let state = ScreenState {
+                                allowed,
+                                status,
+                                can_control: can_control
+                                    && phone.can_control_screen
+                                    && allowed
+                                    && status == ScreenStatus::Live,
+                                width,
+                                height,
+                            };
+                            if state.status != ScreenStatus::Live {
+                                phone.reassembler.reset();
+                            }
+                            if phone.screen != state {
+                                phone.screen = state;
+                                self.tell(Update::ScreenState(state)).await;
+                            }
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::ScreenFrame {
+                        frame_id,
+                        chunk,
+                        total,
+                        width,
+                        height,
+                        data,
+                        ..
+                    } => {
+                        if phone.can_screen
+                            && phone.screen.allowed
+                            && phone.screen.status == ScreenStatus::Live
+                            && let Some(assembled) = phone.reassembler.push(
+                                IncomingChunk {
+                                    frame_id,
+                                    chunk,
+                                    total,
+                                    width,
+                                    height,
+                                    data: &data,
+                                },
+                                std::time::Instant::now(),
+                            )
+                        {
+                            self.tell(Update::ScreenFrame(assembled)).await;
                         }
                         return Ok(Phone::Secured(phone));
                     }

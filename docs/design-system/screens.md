@@ -9,6 +9,7 @@ flowchart LR
     Pair -->|phone scans| List[Notifications]
     List <--> Calls
     List <--> Find[Find phone]
+    List <--> Screen
     List <--> Settings[Settings via avatar]
     Calls <--> Settings
     Settings -->|Unpair, confirm| Setup
@@ -34,6 +35,7 @@ placeholder.
 | Notifications | What arrived, newest first |
 | Calls | Recent calls from the phone, newest first |
 | Find phone | Ring the phone, and ask for its position on an OpenStreetMap map (no picture yet) |
+| Screen | View the phone screen live over the relay after per-session approval on the phone; read-only unless screen control is also enabled, then supports tap, drag, scroll, Back, Home and Recents (no picture yet) |
 | Settings | Check for updates, mute pop-ups, control Do not disturb, toggle Start with Windows, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from the phone avatar in the sidebar foot) |
 
 ### Setup

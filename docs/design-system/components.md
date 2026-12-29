@@ -14,7 +14,7 @@ The logo is two dots joined by a hanging cord: white dots, a `#FF7A45` cord, on 
 
 The Windows interface uses outline icons drawn in `index.html`: bell, call (and
 direction icons for incoming, outgoing, missed, blocked and voicemail), phone,
-gear and close, at 14 to 18px, in the colour of their text.
+pin, screen, gear and close, at 14 to 18px, in the colour of their text.
 
 ## The cord
 
@@ -37,11 +37,12 @@ then it keeps the action colour.
 | Primary button | Action fill, 36px minimum, 4px corners, weight 600 | Disabled at 60% opacity, with the label saying what is happening, such as "Connecting" or "Checking" |
 | Danger button | `#B23A17` fill, white text | As above, "Unpairing" |
 | Quiet button | No fill | |
-| Navigation item | Icon and label in secondary text (`Notifications` and `Calls`) | Hover fill; current item gets the selected fill and full text colour; `Calls` is hidden while pairing |
+| Navigation item | Icon and label in secondary text (`Notifications`, `Calls`, `Find phone` and `Screen`) | Hover fill; current item gets the selected fill and full text colour; secondary items are hidden while pairing; `Screen` shows an orange `Live` pill while streaming |
 | Focus | 2px orange outline, 2px out | Buttons, text fields and switches |
 | Connection block | 34px round avatar, 13px dot, state and up to two lines of detail | Clicking the phone avatar opens or leaves Settings; gets selected fill while Settings is open |
 | Notification row | 40px app icon, or initial in a tinted circle; title, app chip, time, text | Hover fill; text can be selected; no gap when there is no title |
 | Call row | 40px circular direction badge (tinted `--danger` for missed); name or number (or "Unknown number"), direction chip (tinted `--danger` for missed), time, optional duration, secondary number when a name is shown | Hover fill; text can be selected; duration omitted when `0` |
+| Screen viewer | Aspect-fit `<img>` decoded from in-memory JPEG blobs (never written to disk), header status/FPS/resolution and Start/Stop | Shows read-only hint when `can_control` is off; shows compact **Back**, **Home** and **Recents** buttons and enables throttled tap/drag/scroll when live with `can_control` on |
 | Settings row | Side fill, 8px corners, text at left, action at right (Relay row warns on `ws://`; Pop-ups row toggles Mute pop-ups; Do not disturb row shows live phone state and disables when offline, unavailable, or turned on manually on the phone; Startup row toggles Start with Windows; About row includes Check for updates with inline status) | |
 | Toggle switch | 40px by 22px pill checkbox (`switch` attribute with `role="switch"` fallback); secondary border and knob when off, action fill when on | Disabled at 60% opacity while saving; no slide motion when reduced motion is requested |
 | Confirm dialog | Title, one sentence, actions at the right on a side-colour strip | Cancel has focus |

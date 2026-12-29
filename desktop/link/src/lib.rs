@@ -1,6 +1,7 @@
 mod desktop;
 mod pairing;
 mod phone;
+mod screen;
 mod socket;
 #[cfg(windows)]
 mod vault;
@@ -8,6 +9,7 @@ mod vault;
 pub use desktop::{FindCommand, Status, Timing, Update, run, run_with_notification_refresh};
 pub use pairing::Pairing;
 pub use phone::TestPhone;
+pub use screen::{FRAME_EXPIRY, ScreenCommand, ScreenFrame};
 #[cfg(windows)]
 pub use vault::Vault;
 
