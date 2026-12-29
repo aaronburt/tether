@@ -424,6 +424,66 @@ jobs:
           path: android/app/build/outputs/screens
           if-no-files-found: ignore
 
+  gate:
+    name: All required checks passed
+    if: always()
+    needs: [plan, changes, core, fuzz, desktop-tests, desktop-installer, desktop-update, relay-image, android-build, android-device]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify required and affected jobs succeeded
+        env:
+          PLAN: ${{ needs.plan.result }}
+          CHANGES: ${{ needs.changes.result }}
+          CORE: ${{ needs.core.result }}
+          FUZZ: ${{ needs.fuzz.result }}
+          FUZZ_WANTED: ${{ needs.changes.outputs.fuzz }}
+          DESKTOP_TESTS: ${{ needs.desktop-tests.result }}
+          DESKTOP_INSTALLER: ${{ needs.desktop-installer.result }}
+          DESKTOP_UPDATE: ${{ needs.desktop-update.result }}
+          DESKTOP_WANTED: ${{ needs.changes.outputs.desktop }}
+          RELAY_IMAGE: ${{ needs.relay-image.result }}
+          RELAY_WANTED: ${{ needs.changes.outputs.relay }}
+          ANDROID_BUILD: ${{ needs.android-build.result }}
+          ANDROID_WANTED: ${{ needs.changes.outputs.android }}
+          ANDROID_DEVICE: ${{ needs.android-device.result }}
+          E2E_WANTED: ${{ needs.changes.outputs.e2e }}
+        run: |
+          failed=0
+
+          require() {
+            local name="$1"
+            local result="$2"
+            if [ "$result" != "success" ]; then
+              echo "$name: $result (expected success)"
+              failed=1
+            fi
+          }
+
+          require_if() {
+            local name="$1"
+            local wanted="$2"
+            local result="$3"
+            if [ "$wanted" = "true" ]; then
+              require "$name" "$result"
+            elif [ "$result" != "skipped" ] && [ "$result" != "success" ]; then
+              echo "$name: $result (expected skipped or success)"
+              failed=1
+            fi
+          }
+
+          require plan "$PLAN"
+          require changes "$CHANGES"
+          require core "$CORE"
+          require_if fuzz "$FUZZ_WANTED" "$FUZZ"
+          require_if desktop-tests "$DESKTOP_WANTED" "$DESKTOP_TESTS"
+          require_if desktop-installer "$DESKTOP_WANTED" "$DESKTOP_INSTALLER"
+          require_if desktop-update "$DESKTOP_WANTED" "$DESKTOP_UPDATE"
+          require_if relay-image "$RELAY_WANTED" "$RELAY_IMAGE"
+          require_if android-build "$ANDROID_WANTED" "$ANDROID_BUILD"
+          require_if android-device "$E2E_WANTED" "$ANDROID_DEVICE"
+
+          exit "$failed"
+
   release:
     name: Release the apps this merge changed
     if: >-
