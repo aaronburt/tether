@@ -4,10 +4,10 @@ use std::{
 };
 
 use crate::{
-    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, Error, ICONS, Initiator, KeyPair, MAX_CALLS,
-    MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS, Message, MessageId, NOTIFICATION_PULL, Notification,
-    NotificationRef, PROTOCOL_VERSION, PairingCode, PublicKey, Refusal, RelayEvent, Role, Secret,
-    Session, message::MAX_KEY,
+    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, Error, FindState, ICONS, Initiator, KeyPair,
+    LOCATION, LocationFix, MAX_CALLS, MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS, Message, MessageId,
+    NOTIFICATION_PULL, Notification, NotificationRef, PROTOCOL_VERSION, PairingCode, PublicKey,
+    RING, Refusal, RelayEvent, Role, Secret, Session, message::MAX_KEY,
 };
 
 const UNACKNOWLEDGED: usize = 100;
@@ -37,6 +37,8 @@ pub enum Step {
     Changed { state: LinkState },
     Dismiss { items: Vec<NotificationRef> },
     PullNotifications { request: String },
+    Ring { ring: bool },
+    Locate { request: String },
     Reconnect,
 }
 
@@ -86,6 +88,10 @@ struct State {
     calls_sent: HashSet<String>,
     colors: Option<Vec<u32>>,
     desktop_shows_colors: bool,
+    find: FindState,
+    desktop_can_ring: bool,
+    desktop_can_locate: bool,
+    location_request: Option<MessageId>,
 }
 
 fn icon_frame(
@@ -124,6 +130,18 @@ fn color_frame(session: &mut Session, colors: &[u32]) -> Option<Step> {
     Some(Step::Send { frame })
 }
 
+fn find_frame(session: &mut Session, state: FindState) -> Option<Step> {
+    let message = Message::phone_find(state).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
+fn location_frame(session: &mut Session, of: MessageId, fix: Option<LocationFix>) -> Option<Step> {
+    let message = Message::phone_location(of, fix).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
 fn secure(
     initiator: Initiator,
     reply: &[u8],
@@ -137,6 +155,8 @@ fn secure(
         COLORS.into(),
         DISMISS.into(),
         NOTIFICATION_PULL.into(),
+        RING.into(),
+        LOCATION.into(),
     ])?;
     let mut steps = vec![Step::Send {
         frame: session.send(&hello)?,
@@ -197,6 +217,10 @@ impl PhoneChannel {
                 calls_sent: HashSet::new(),
                 colors: None,
                 desktop_shows_colors: false,
+                find: FindState::default(),
+                desktop_can_ring: false,
+                desktop_can_locate: false,
+                location_request: None,
             }),
         }))
     }
@@ -253,6 +277,9 @@ impl PhoneChannel {
                     state.desktop_shows_calls = false;
                     state.calls_sent.clear();
                     state.desktop_shows_colors = false;
+                    state.desktop_can_ring = false;
+                    state.desktop_can_locate = false;
+                    state.location_request = None;
                     state.link = Link::Secured(Box::new(session));
                     steps
                 }
@@ -274,6 +301,25 @@ impl PhoneChannel {
                     state.link = Link::Secured(session);
                     vec![Step::PullNotifications { request }]
                 }
+                Ok(Message::PhoneRing { ring, .. }) if state.desktop_can_ring => {
+                    state.link = Link::Secured(session);
+                    if ring && !state.find.ring {
+                        Vec::new()
+                    } else {
+                        vec![Step::Ring { ring }]
+                    }
+                }
+                Ok(Message::PhoneLocate { id }) if state.desktop_can_locate => {
+                    let steps = if state.find.location {
+                        let request = id.as_str().to_owned();
+                        state.location_request = Some(id);
+                        vec![Step::Locate { request }]
+                    } else {
+                        location_frame(&mut session, id, None).into_iter().collect()
+                    };
+                    state.link = Link::Secured(session);
+                    steps
+                }
                 Ok(Message::Welcome { features, .. }) => {
                     state.can_dismiss = features.iter().any(|feature| feature == DISMISS);
                     state.desktop_pulls_notifications =
@@ -288,8 +334,13 @@ impl PhoneChannel {
                         calls_sent,
                         colors,
                         desktop_shows_colors,
+                        find,
+                        desktop_can_ring,
+                        desktop_can_locate,
                         ..
                     } = &mut *state;
+                    *desktop_can_ring = features.iter().any(|feature| feature == RING);
+                    *desktop_can_locate = features.iter().any(|feature| feature == LOCATION);
                     *desktop_shows_icons = features.iter().any(|feature| feature == ICONS);
                     *desktop_shows_calls = features.iter().any(|feature| feature == CALLS);
                     *desktop_shows_colors = features.iter().any(|feature| feature == COLORS);
@@ -308,6 +359,9 @@ impl PhoneChannel {
                     }
                     if *desktop_shows_colors && let Some(colors) = colors {
                         steps.extend(color_frame(&mut session, colors));
+                    }
+                    if *desktop_can_ring || *desktop_can_locate {
+                        steps.extend(find_frame(&mut session, *find));
                     }
                     state.link = Link::Secured(session);
                     steps
@@ -367,6 +421,37 @@ impl PhoneChannel {
             Link::Secured(session) if shows => color_frame(session, &colors).into_iter().collect(),
             _ => Vec::new(),
         }
+    }
+
+    pub fn set_find(&self, find: FindState) -> Vec<Step> {
+        let mut state = self.state();
+        if state.find == find {
+            return Vec::new();
+        }
+        state.find = find;
+        let wanted = state.desktop_can_ring || state.desktop_can_locate;
+        match &mut state.link {
+            Link::Secured(session) if wanted => find_frame(session, find).into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn located(&self, request: String, fix: Option<LocationFix>) -> Vec<Step> {
+        let mut state = self.state();
+        let State {
+            link,
+            location_request,
+            find,
+            ..
+        } = &mut *state;
+        let Link::Secured(session) = link else {
+            return Vec::new();
+        };
+        let Some(id) = location_request.take_if(|id| id.as_str() == request) else {
+            return Vec::new();
+        };
+        let fix = fix.filter(|fix| find.location && fix.is_valid());
+        location_frame(session, id, fix).into_iter().collect()
     }
 
     pub fn active_notifications(

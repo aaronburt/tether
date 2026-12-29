@@ -43,6 +43,13 @@ the app. Closing the window leaves Tether in the tray.
 
 Keys are kept in Windows Credential Manager.
 
+## Find phone
+
+**Find phone** in the sidebar rings the phone and shows where it is, once the
+matching switch is on in the Android app. The map comes from
+[OpenStreetMap](https://www.openstreetmap.org/copyright) and is downloaded while
+the page is open.
+
 ## Test without a phone
 
 Until the Android app exists, `tether-test` can stand in for the phone. Copy the

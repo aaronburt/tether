@@ -3,7 +3,7 @@
 The one place that records the state of each item. Change it in the same pull
 request as the work that changes a state.
 
-Last updated 2026-12-28.
+Last updated 2026-12-29.
 
 | State | Means |
 | --- | --- |
@@ -23,6 +23,19 @@ several items on an emulator and with test clients, which does not replace one.
 | --- | --- | --- |
 | Clear mirrored notifications on the PC and phone together | Partly | Test **Clear all** on a Windows PC and a paired phone with notification access. Check that new alerts and excluded apps stay on the phone. |
 | Reloading the desktop restores active mirrored notifications | Partly | Relay tests cover the pull and replacement. Verify on a paired Windows PC and phone. |
+
+## Milestone 3 checklist
+
+Started on the owner's request before milestone 2 was checked on real hardware.
+Design is in [design.md](design.md#ringing-and-location).
+
+| Item | State | Notes |
+| --- | --- | --- |
+| Messages, negotiation and refusal cases in the core and desktop link | Done | Unit, phone and link tests; fuzz seeds added |
+| End to end: a test desktop rings and locates an emulator, and the listener reads none of it | Done | Verified in CI by `scripts/device-test.sh` |
+| **Ring this phone** rings a real phone, also on silent, and stops from the PC and the notification | Open | |
+| **Share location** shows a real phone on the map in the Windows app, also with the screen off | Open | |
+| Switching either off stops the PC from using it | Open | |
 
 ## Milestone 1 checklist
 

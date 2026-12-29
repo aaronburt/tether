@@ -8,6 +8,7 @@ flowchart LR
     Setup -->|setup string| Pair[Pair your phone]
     Pair -->|phone scans| List[Notifications]
     List <--> Calls
+    List <--> Find[Find phone]
     List <--> Settings[Settings via avatar]
     Calls <--> Settings
     Settings -->|Unpair, confirm| Setup
@@ -32,6 +33,7 @@ placeholder.
 | Pair your phone | Show the code for the phone to scan |
 | Notifications | What arrived, newest first |
 | Calls | Recent calls from the phone, newest first |
+| Find phone | Ring the phone, and ask for its position on an OpenStreetMap map (no picture yet) |
 | Settings | Check for updates, mute pop-ups, toggle Start with Windows, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from the phone avatar in the sidebar foot) |
 
 ### Setup
@@ -67,7 +69,7 @@ Pictures from the device tests on a small emulator screen.
 | --- | --- |
 | Allow access | Explain why and open Android's notification access setting |
 | Scan | Read the code on the PC |
-| Home | See each PC's link, pair, send a test, reach the app choice |
+| Home | See each PC's link, pair, send a test, switch ringing, location and call log on or off, reach the app choice |
 | Apps to mirror | Choose apps, or all of them |
 | Unpair sheet | Confirm removing a PC |
 

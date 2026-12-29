@@ -7,7 +7,7 @@ use tether_core::{
     CallEntry, CallKind, KeyPair, Message, Notification, PairingCode, PublicKey, Secret,
     SetupString,
 };
-use tether_link::{Pairing, TestPhone, Timing, Update, run};
+use tether_link::{FindCommand, Pairing, TestPhone, Timing, Update, run};
 use tokio::sync::mpsc;
 
 const USAGE: &str = "usage:
@@ -82,6 +82,8 @@ async fn command(arguments: &[String]) -> Outcome {
         ["listen", file] => {
             let (updates, mut received) = mpsc::channel(64);
             tokio::spawn(run(load(file)?, updates, Timing::default()));
+            let mut finder: Option<mpsc::Sender<FindCommand>> = None;
+            let (mut located, mut rung, mut stopped) = (false, false, false);
             while let Some(update) = received.recv().await {
                 match update {
                     Update::Paired(pairing) => {
@@ -106,6 +108,35 @@ async fn command(arguments: &[String]) -> Outcome {
                             colors.iter().map(|color| format!("#{color:06x}")).collect();
                         println!("colors {}", colors.join(" "));
                     }
+                    Update::Finder(sender) => finder = Some(sender),
+                    Update::Find(state) => {
+                        println!(
+                            "find ring={} ringing={} location={}",
+                            state.ring, state.ringing, state.location
+                        );
+                        let Some(finder) = &finder else {
+                            continue;
+                        };
+                        if state.location && !located {
+                            located = true;
+                            finder.send(FindCommand::Locate).await?;
+                        }
+                        if state.ring && !rung {
+                            rung = true;
+                            finder.send(FindCommand::Ring(true)).await?;
+                        }
+                        if state.ringing && rung && !stopped {
+                            stopped = true;
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                            finder.send(FindCommand::Ring(false)).await?;
+                        }
+                    }
+                    Update::Location(Some(fix)) => println!(
+                        "location {:.4} {:.4}",
+                        f64::from(fix.latitude_e7) / 1e7,
+                        f64::from(fix.longitude_e7) / 1e7
+                    ),
+                    Update::Location(None) => println!("location unavailable"),
                     Update::Call(call) => {
                         println!(
                             "call {} {} {} {} | {}",

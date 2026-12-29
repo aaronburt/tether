@@ -6,11 +6,11 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
-    CALLS, COLORS, CallEntry, CallKind, ClientRequest, ICONS, Initiator, KeyPair, LinkState,
-    Message, Notification, PROTOCOL_VERSION, PhoneChannel, Refusal, RelayEvent, Role, Secret,
-    SetupString, Step, generate_phone_keys,
+    CALLS, COLORS, CallEntry, CallKind, ClientRequest, FindState, ICONS, Initiator, KeyPair,
+    LOCATION, LinkState, LocationFix, Message, Notification, PROTOCOL_VERSION, PhoneChannel,
+    Refusal, RelayEvent, Role, Secret, SetupString, Step, generate_phone_keys,
 };
-use tether_link::{LinkError, Pairing, Status, TestPhone, Timing, Update, run};
+use tether_link::{FindCommand, LinkError, Pairing, Status, TestPhone, Timing, Update, run};
 use tether_relay::{Limits, app};
 use tokio::{
     io::copy_bidirectional,
@@ -305,7 +305,13 @@ impl Handset {
             if handset.turn().await.contains(&Step::Changed {
                 state: LinkState::Secured,
             }) {
-                assert!(handset.turn().await.is_empty());
+                let welcomed = loop {
+                    let steps = handset.turn().await;
+                    if !steps.is_empty() {
+                        break steps;
+                    }
+                };
+                assert!(matches!(welcomed.as_slice(), [Step::Send { .. }]));
                 return handset;
             }
         }
@@ -319,7 +325,11 @@ impl Handset {
                     .send(Frame::binary(frame.clone()))
                     .await
                     .unwrap(),
-                Step::Changed { .. } | Step::Dismiss { .. } | Step::PullNotifications { .. } => {}
+                Step::Changed { .. }
+                | Step::Dismiss { .. }
+                | Step::PullNotifications { .. }
+                | Step::Ring { .. }
+                | Step::Locate { .. } => {}
                 Step::Reconnect => panic!("asked to reconnect"),
             }
         }
@@ -674,6 +684,109 @@ async fn desktop_negotiates_colors_and_reports_them() {
         if let Update::Colors(received) = desktop.next().await {
             assert_eq!(received, colors);
             break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_desktop_rings_and_locates_the_phone() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    channel.set_find(FindState {
+        ring: true,
+        ringing: false,
+        location: true,
+    });
+    let mut handset = Handset::connect(channel.clone()).await;
+    let finder = loop {
+        if let Update::Finder(finder) = desktop.next().await {
+            break finder;
+        }
+    };
+    loop {
+        if let Update::Find(state) = desktop.next().await {
+            assert!(state.ring && state.location && !state.ringing);
+            break;
+        }
+    }
+    handset.answer_pull(None).await;
+
+    finder.send(FindCommand::Ring(true)).await.unwrap();
+    while handset.turn().await != vec![Step::Ring { ring: true }] {}
+    let steps = channel.set_find(FindState {
+        ring: true,
+        ringing: true,
+        location: true,
+    });
+    handset.perform(&steps).await;
+    loop {
+        if let Update::Find(state) = desktop.next().await {
+            assert!(state.ringing);
+            break;
+        }
+    }
+
+    finder.send(FindCommand::Locate).await.unwrap();
+    let request = loop {
+        if let [Step::Locate { request }] = handset.turn().await.as_slice() {
+            break request.clone();
+        }
+    };
+    let fix = LocationFix {
+        latitude_e7: 515_000_000,
+        longitude_e7: -1_200_000,
+        accuracy: 25,
+        time: 1_700_000_000_000,
+    };
+    let steps = channel.located(request, Some(fix));
+    handset.perform(&steps).await;
+    loop {
+        if let Update::Location(received) = desktop.next().await {
+            assert_eq!(received, Some(fix));
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_unasked_location_is_ignored_and_an_older_phone_gets_no_commands() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![LOCATION.into()]).await;
+    assert!(
+        matches!(welcome, Message::Welcome { features, .. } if features == vec![LOCATION.to_string()])
+    );
+
+    let request = Message::phone_locate().unwrap();
+    let fix = LocationFix {
+        latitude_e7: 1,
+        longitude_e7: 2,
+        accuracy: 3,
+        time: 4,
+    };
+    let unasked = Message::phone_location(request.id().clone(), Some(fix)).unwrap();
+    let sealed = phone.session.send(&unasked).unwrap();
+    phone.socket.send(Frame::binary(sealed)).await.unwrap();
+    let state = FindState {
+        ring: true,
+        ringing: true,
+        location: true,
+    };
+    let found = Message::phone_find(state).unwrap();
+    let sealed = phone.session.send(&found).unwrap();
+    phone.socket.send(Frame::binary(sealed)).await.unwrap();
+    loop {
+        match desktop.next().await {
+            Update::Location(_) => panic!("accepted a location nobody asked for"),
+            Update::Find(state) => {
+                assert!(!state.ring && !state.ringing && state.location);
+                break;
+            }
+            _ => {}
         }
     }
 }

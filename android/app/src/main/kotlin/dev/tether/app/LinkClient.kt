@@ -8,7 +8,9 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import uniffi.tether_core.CallEntry
+import uniffi.tether_core.FindState
 import uniffi.tether_core.LinkState
+import uniffi.tether_core.LocationFix
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
 import uniffi.tether_core.Step
@@ -29,6 +31,8 @@ class LinkClient(
     private val executor: ScheduledExecutorService,
     private val dismiss: (List<uniffi.tether_core.NotificationRef>) -> Unit = {},
     private val readActiveNotifications: ((List<Notification>?) -> Unit) -> Unit = { reply -> reply(null) },
+    private val ring: (Boolean) -> Unit = {},
+    private val locate: ((LocationFix?) -> Unit) -> Unit = { reply -> reply(null) },
     private val changed: (Status) -> Unit,
 ) {
     private var socket: WebSocket? = null
@@ -54,6 +58,8 @@ class LinkClient(
     fun setCalls(calls: List<CallEntry>) = run { perform(channel.setCalls(calls)) }
 
     fun setColors(colors: List<UInt>) = run { perform(channel.setColors(colors)) }
+
+    fun setFind(find: FindState) = run { perform(channel.setFind(find)) }
 
     fun networkChanged() = run {
         wait = FIRST_RETRY
@@ -115,6 +121,19 @@ class LinkClient(
                         run {
                             if (socket === requestedOn) {
                                 perform(channel.activeNotifications(step.request, notifications))
+                            }
+                        }
+                    }
+                }
+
+                is Step.Ring -> ring(step.ring)
+
+                is Step.Locate -> {
+                    val requestedOn = socket ?: return
+                    locate { fix ->
+                        run {
+                            if (socket === requestedOn) {
+                                perform(channel.located(step.request, fix))
                             }
                         }
                     }

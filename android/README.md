@@ -55,6 +55,16 @@ Ongoing notifications, such as media players, are skipped.
 The PC shows each app's icon. It needs a Windows app that is new enough to ask
 for icons; an older one still receives the notifications.
 
+## Ring the phone and find it
+
+Both switches are on the main screen, off by default, and apply to every paired
+PC.
+
+- **Ring this phone** lets a PC play the alarm sound at full alarm volume. Stop
+  it from the PC or the notification; it also stops after a minute.
+- **Share location** sends the phone's position only when a PC asks. Android
+  asks for location access and then for **Allow all the time**.
+
 ## Build
 
 Needs the Android SDK (`ANDROID_HOME`) with platform 37.2 and NDK 29.0.14206865,

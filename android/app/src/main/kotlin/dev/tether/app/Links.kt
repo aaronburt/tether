@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.OkHttpClient
 import uniffi.tether_core.CallEntry
+import uniffi.tether_core.FindState
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
 import java.util.concurrent.Callable
@@ -24,6 +25,12 @@ class Links(context: Context) {
     private val clients = mutableMapOf<String, Pair<PhoneChannel, LinkClient>>()
     private var calls: List<CallEntry> = emptyList()
     private var colors: List<UInt>? = null
+    private var ringAllowed = false
+    private var locationAllowed = false
+    private val ringer = Ringer(context) { shareFind() }
+    private val locator = Locator(context)
+
+    val ringing: Boolean get() = ringer.ringing
 
     init {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -59,12 +66,17 @@ class Links(context: Context) {
                 readActiveNotifications = { reply ->
                     main.execute { reply(notificationForwarder?.activeForMirroring()) }
                 },
+                ring = { on ->
+                    main.execute { if (on) ringer.start() else ringer.stop() }
+                },
+                locate = { reply -> main.execute { locator.locate(reply) } },
             ) { status ->
                 statuses.update { it + (id to status) }
             }
             clients[id] = channel to client
             if (calls.isNotEmpty()) client.setCalls(calls)
             colors?.let(client::setColors)
+            client.setFind(find())
             client.start()
         }
         return Result.success(pairings.isNotEmpty())
@@ -78,7 +90,25 @@ class Links(context: Context) {
         clients.values.forEach { it.second.stop() }
         clients.clear()
         statuses.value = emptyMap()
+        stopRinging()
     }
+
+    fun stopRinging() = main.execute { ringer.stop() }
+
+    @Synchronized
+    fun allowFinding(ring: Boolean, location: Boolean) {
+        ringAllowed = ring
+        locationAllowed = location
+        if (!ring) stopRinging()
+        shareFind()
+    }
+
+    @Synchronized
+    private fun shareFind() {
+        clients.values.forEach { it.second.setFind(find()) }
+    }
+
+    private fun find() = FindState(ringAllowed, ringer.ringing, locationAllowed)
 
     fun icon(app: String, png: ByteArray) = each { it.icon(app, png) }
 
