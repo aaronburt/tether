@@ -5,96 +5,156 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tether</title>
 <style>
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-body { max-width: 28rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
-textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
-button { padding: .5rem 1rem; margin-top: .5rem; }
-#qr svg { width: 100%; height: auto; }
-.quiet { opacity: .7; font-size: .9rem; overflow-wrap: anywhere; }
-ul { list-style: none; padding: 0; }
-li { border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); padding: .75rem 0; }
-li button { margin-right: .5rem; }
-[hidden] { display: none; }
+:root{color-scheme:light;--primary-background-color:#fafafa;--card-background-color:#ffffff;--primary-text-color:#141414;--secondary-text-color:#5e5e5e;--divider-color:rgba(0,0,0,.12);--primary-color:#009ac7;--text-primary-color:#ffffff;--input-fill-color:#f5f5f5;--error-color:#db4437}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--primary-background-color:#111111;--card-background-color:#1c1c1c;--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--divider-color:rgba(225,225,225,.12);--input-fill-color:rgba(255,255,255,.05)}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--primary-background-color);color:var(--primary-text-color);font:14px/20px Roboto,"Noto Sans",system-ui,sans-serif}
+h1,h2,p{margin:0}
+button{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
+.bar{min-height:56px;display:flex;align-items:center;gap:20px;padding:8px 20px;background:var(--card-background-color);border-bottom:1px solid var(--divider-color)}
+.bar h1{font-size:20px;font-weight:400;flex:1}
+.bar span{color:var(--secondary-text-color);text-align:right}
+.content{max-width:632px;margin:0 auto;display:flex;flex-direction:column;gap:16px;padding:16px}
+.card{background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:12px;overflow:hidden}
+.card h2{font-size:24px;font-weight:400;line-height:32px;padding:16px 16px 8px}
+.card>p{padding:0 16px 12px;color:var(--secondary-text-color)}
+ul{list-style:none;margin:0;padding:0 0 4px}
+li{display:flex;align-items:center;gap:16px;min-height:64px;padding:8px 8px 8px 16px}
+li>div{flex:1;min-width:0;overflow-wrap:anywhere}
+li p{color:var(--secondary-text-color)}
+li form{display:flex;flex:1;flex-wrap:wrap;gap:8px}
+svg{flex:none;fill:currentColor}
+.lead{color:var(--secondary-text-color)}
+.live .lead{color:var(--primary-color)}
+.icon{width:48px;height:48px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--secondary-text-color)}
+.icon:hover{background:var(--input-fill-color)}
+.tag{margin-left:8px;padding:1px 8px;border-radius:999px;border:1px solid var(--primary-color);color:var(--primary-color);font-size:12px;font-weight:500;white-space:nowrap}
+.actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:8px 16px;border-top:1px solid var(--divider-color)}
+.fill,.plain{min-height:40px;padding:0 20px;border-radius:999px;font-weight:500}
+.fill{background:var(--primary-color);color:var(--text-primary-color)}
+.plain{color:var(--primary-color)}
+.plain.bad{color:var(--error-color)}
+.fill.bad{background:var(--error-color);color:#ffffff}
+textarea,input{width:100%;min-width:0;padding:12px 16px;border:0;border-bottom:1px solid var(--secondary-text-color);border-radius:4px 4px 0 0;background:var(--input-fill-color);color:var(--primary-text-color);font:inherit}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;resize:none;font:12px/18px ui-monospace,Consolas,monospace;word-break:break-all}
+textarea.hidden-value{-webkit-text-security:disc}
+li input{flex:1 1 160px;width:auto}
+#qr{width:264px;max-width:calc(100% - 32px);margin:0 auto 16px;padding:12px;border-radius:8px;background:#ffffff;line-height:0}
+#qr svg{width:100%;height:auto;fill:revert}
+#problem{color:var(--error-color)}
+#problem:empty{display:none}
+dialog{width:440px;max-width:calc(100% - 32px);padding:24px;border:0;border-radius:24px;background:var(--card-background-color);color:var(--primary-text-color)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog h2{font-size:24px;font-weight:400;line-height:32px;margin-bottom:16px}
+dialog p{color:var(--secondary-text-color)}
+dialog .actions{border:0;padding:24px 0 0}
 </style>
 </head>
 <body>
-<h1>Tether</h1>
-<section id="setup" hidden>
-  <p>Paste the setup string from your relay, the same one a PC uses.</p>
-  <form id="form">
-    <textarea id="input" rows="5" placeholder="tether-setup:1:..." required></textarea>
-    <button>Set up</button>
+<header class="bar">
+  <h1>Tether</h1>
+  <span id="link"></span>
+</header>
+<main class="content">
+  <p id="problem" role="alert"></p>
+  <form id="form" class="card" hidden>
+    <h2>Set up</h2>
+    <p>Paste the setup string from your relay, the same one a PC uses.</p>
+    <textarea id="input" rows="4" placeholder="tether-setup:1:..." aria-label="Setup string" required></textarea>
+    <div class="actions"><button class="fill">Set up</button></div>
   </form>
-</section>
-<section id="scan" hidden>
-  <p>In the Tether app on your phone, scan this code.</p>
-  <div id="qr"></div>
-</section>
-<section id="paired" hidden>
-  <p>Paired. Your phone is a device under Settings, Devices, MQTT.</p>
-</section>
-<p id="link"></p>
-<p id="problem" role="alert"></p>
-<section id="relay" hidden>
-  <h2>Devices on your relay</h2>
-  <button id="manage" type="button">Show devices</button>
-  <div id="manager" hidden>
+  <section id="scan" class="card" hidden>
+    <h2>Pair your phone</h2>
+    <p>In the Tether app, scan this code.</p>
+    <div id="qr"></div>
+    <div class="actions"><button id="cancel" class="plain bad" type="button">Cancel and forget</button></div>
+  </section>
+  <section id="list" class="card" hidden>
+    <h2>Devices</h2>
     <ul id="devices"></ul>
-    <h3>Add a device</h3>
-    <p>Paste this setup string into the new PC. Treat it like a password.</p>
-    <textarea id="code" rows="5" readonly></textarea>
-  </div>
-</section>
-<section id="remove" hidden>
-  <button id="forget" type="button">Forget this pairing</button>
-  <button id="force" type="button" hidden>Forget without the relay</button>
-  <p class="quiet">Unpair Home Assistant on the phone too.</p>
-</section>
+  </section>
+  <section id="add" class="card" hidden>
+    <h2>Add a device</h2>
+    <p>Paste the setup string into a new PC. Treat it like a password.</p>
+    <textarea id="code" class="hidden-value" rows="3" readonly aria-label="Setup string"></textarea>
+    <div class="actions">
+      <button id="reveal" class="plain" type="button">Show</button>
+      <button id="copy" class="fill" type="button">Copy</button>
+    </div>
+  </section>
+  <section id="paired" class="card" hidden>
+    <h2>This Home Assistant</h2>
+    <p>Your phone is a device under Settings, Devices &amp; services, MQTT.</p>
+    <div class="actions"><button id="forget" class="plain bad" type="button">Forget this pairing</button></div>
+  </section>
+</main>
+<dialog id="confirm" aria-labelledby="question">
+  <form method="dialog">
+    <h2 id="question"></h2>
+    <p id="consequence"></p>
+    <div class="actions">
+      <button class="plain" value="cancel" autofocus>Cancel</button>
+      <button id="agree" class="fill bad" value="agree"></button>
+    </div>
+  </form>
+</dialog>
 <script>
 const $ = (id) => document.getElementById(id)
-const send = async (path, body) => {
-  const response = await fetch(path, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-tether': '1' },
-    body: JSON.stringify(body),
-  })
-  $('problem').textContent = response.ok ? '' : await response.text()
-  if (response.ok) $('input').value = ''
-  await refresh()
-  return response.ok
+const THEMED = ['primary-background-color', 'card-background-color', 'primary-text-color', 'secondary-text-color', 'divider-color', 'primary-color', 'text-primary-color', 'input-fill-color', 'error-color']
+const ICONS = {
+  pc: 'M21 16H3V4h18m0-2H3c-1.11 0-2 .89-2 2v12a2 2 0 0 0 2 2h7v2H8v2h8v-2h-2v-2h7a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z',
+  home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8h5Z',
+  pencil: 'M20.71 7.04c.39-.39.39-1.04 0-1.41l-2.34-2.34c-.37-.39-1.02-.39-1.41 0l-1.84 1.83 3.75 3.75M3 17.25V21h3.75L17.81 9.93l-3.75-3.75L3 17.25Z',
+  bin: 'M9 3v1H4v2h1v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6h1V4h-5V3H9M7 6h10v13H7V6m2 2v9h2V8H9m4 0v9h2V8h-2Z',
 }
-const refresh = async () => {
-  const response = await fetch('state')
-  if (!response.ok) return
-  const view = await response.json()
-  for (const stage of ['setup', 'scan', 'paired']) $(stage).hidden = view.stage !== stage
-  const picture = view.qr || ''
-  if ($('qr').dataset.picture !== picture) {
-    $('qr').dataset.picture = picture
-    $('qr').innerHTML = picture
-  }
-  $('link').textContent = view.link
-  $('remove').hidden = view.stage === 'setup'
-  $('relay').hidden = view.stage === 'setup'
-  if (view.stage === 'setup') {
-    $('manager').hidden = true
-    $('code').value = ''
-    $('devices').replaceChildren()
-  }
+
+const followHomeAssistant = () => {
+  try {
+    if (window.parent === window) return
+    const theme = window.parent.getComputedStyle(window.parent.document.documentElement)
+    for (const name of THEMED) {
+      const value = theme.getPropertyValue('--' + name).trim()
+      if (value) document.documentElement.style.setProperty('--' + name, value)
+    }
+  } catch {}
 }
+
+let stage = ''
+let editing = null
+let view = null
+let listed = 0
+
 const element = (tag, text, className) => {
   const node = document.createElement(tag)
   if (text) node.textContent = text
   if (className) node.className = className
   return node
 }
-const button = (text, action) => {
-  const node = element('button', text)
+
+const icon = (path) => {
+  const space = 'http://www.w3.org/2000/svg'
+  const picture = document.createElementNS(space, 'svg')
+  picture.setAttribute('viewBox', '0 0 24 24')
+  picture.setAttribute('width', '24')
+  picture.setAttribute('height', '24')
+  picture.setAttribute('aria-hidden', 'true')
+  const shape = document.createElementNS(space, 'path')
+  shape.setAttribute('d', path)
+  picture.append(shape)
+  return picture
+}
+
+const button = (className, action, label) => {
+  const node = element('button', '', className)
   node.type = 'button'
   node.addEventListener('click', action)
+  if (label) node.setAttribute('aria-label', label)
   return node
 }
-const ask = async (path, body) => {
+
+const post = async (path, body) => {
   const response = await fetch(path, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-tether': '1' },
@@ -103,47 +163,175 @@ const ask = async (path, body) => {
   $('problem').textContent = response.ok ? '' : await response.text()
   return response
 }
-const row = (device, own) => {
-  const name = device.label || 'Unnamed ' + device.channel.slice(0, 6)
-  const online = [device.phone && 'phone', device.desktop && 'PC or service'].filter(Boolean)
-  const item = element('li')
-  item.append(
-    element('strong', own ? name + ' (this one)' : name),
-    element('div', online.length ? 'Connected now: ' + online.join(' and ') : 'Not connected', 'quiet'),
-    button('Rename', async () => {
-      const label = prompt('Name for this device', device.label)
-      if (label === null) return
-      if ((await ask('devices/rename', { channel: device.channel, label })).ok) await load()
-    }),
-  )
-  if (!own) {
-    item.append(button('Remove', async () => {
-      if (!confirm('Remove ' + name + '? It will have to be paired again.')) return
-      if ((await ask('devices/remove', { channel: device.channel })).ok) await load()
-    }))
+
+const ask = (question, consequence, agree, action) => {
+  const dialog = $('confirm')
+  $('question').textContent = question
+  $('consequence').textContent = consequence
+  $('agree').textContent = agree
+  dialog.returnValue = ''
+  dialog.onclose = () => {
+    if (dialog.returnValue === 'agree') action()
   }
+  dialog.showModal()
+}
+
+const nameOf = (device) => device.label || 'Unnamed ' + device.channel.slice(0, 6)
+
+const state = (device) => {
+  if (device.phone && device.desktop) return 'Connected'
+  if (device.desktop) return 'Waiting for the phone'
+  if (device.phone) return 'Only the phone is connected'
+  return 'Not connected'
+}
+
+const describe = (device) => {
+  if (!device.added) return state(device)
+  const added = new Date(device.added * 1000)
+  const today = added.toDateString() === new Date().toDateString()
+  return state(device) + '. Added ' + (today ? 'today' : added.toLocaleDateString(undefined, { dateStyle: 'long' }))
+}
+
+const renaming = (device) => {
+  const form = element('form')
+  const input = element('input')
+  input.value = device.label
+  input.maxLength = 40
+  input.setAttribute('aria-label', 'Name for this device')
+  const cancel = button('plain', () => {
+    editing = null
+    draw()
+  })
+  cancel.textContent = 'Cancel'
+  form.append(input, element('button', 'Save', 'fill'), cancel)
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (!(await post('devices/rename', { channel: device.channel, label: input.value })).ok) return
+    editing = null
+    await load()
+  })
+  return form
+}
+
+const row = (device) => {
+  const own = device.channel === view.this
+  const item = element('li', '', device.phone || device.desktop ? 'live' : '')
+  const lead = element('span', '', 'lead')
+  lead.append(icon(own ? ICONS.home : ICONS.pc))
+  item.append(lead)
+  if (editing === device.channel) {
+    item.append(renaming(device))
+    return item
+  }
+  const text = element('div', nameOf(device))
+  if (own) text.append(element('span', 'This one', 'tag'))
+  text.append(element('p', describe(device)))
+  const rename = button('icon', () => {
+    editing = device.channel
+    draw()
+    $('devices').querySelector('input').focus()
+  }, 'Rename ' + nameOf(device))
+  rename.append(icon(ICONS.pencil))
+  item.append(text, rename)
+  if (own) {
+    item.append(element('span', '', 'icon'))
+    return item
+  }
+  const remove = button('icon', () => {
+    ask('Remove ' + nameOf(device) + '?', 'It disconnects now and has to be paired again to come back.', 'Remove', async () => {
+      if ((await post('devices/remove', { channel: device.channel })).ok) await load()
+    })
+  }, 'Remove ' + nameOf(device))
+  remove.append(icon(ICONS.bin))
+  item.append(remove)
   return item
 }
-const load = async () => {
-  const response = await ask('devices', {})
-  if (!response.ok) return
-  const view = await response.json()
-  $('code').value = view.setup
-  $('devices').replaceChildren(...view.channels.map((device) => row(device, device.channel === view.this)))
-  $('manager').hidden = false
+
+const draw = () => $('devices').replaceChildren(...view.channels.map(row))
+
+const show = (visible) => {
+  $('code').classList.toggle('hidden-value', !visible)
+  $('reveal').textContent = visible ? 'Hide' : 'Show'
 }
-$('manage').addEventListener('click', load)
-$('form').addEventListener('submit', (event) => {
+
+const load = async () => {
+  listed = Date.now()
+  const response = await post('devices', {})
+  if (!response.ok) return
+  const next = await response.json()
+  if (stage !== 'paired') return
+  view = next
+  $('code').value = view.setup
+  $('list').hidden = false
+  $('add').hidden = false
+  if (!editing) draw()
+}
+
+const clear = () => {
+  view = null
+  editing = null
+  listed = 0
+  $('list').hidden = true
+  $('add').hidden = true
+  $('code').value = ''
+  show(false)
+  $('devices').replaceChildren()
+}
+
+const refresh = async () => {
+  followHomeAssistant()
+  const response = await fetch('state')
+  if (!response.ok) return
+  const next = await response.json()
+  stage = next.stage
+  $('form').hidden = stage !== 'setup'
+  $('scan').hidden = stage !== 'scan'
+  $('paired').hidden = stage !== 'paired'
+  const picture = next.qr || ''
+  if ($('qr').dataset.picture !== picture) {
+    $('qr').dataset.picture = picture
+    $('qr').innerHTML = picture
+  }
+  $('link').textContent = stage === 'setup' ? 'Not set up' : next.link
+  if (stage !== 'paired') clear()
+  else if (!editing && !$('confirm').open && !document.hidden && Date.now() - listed > 15000) await load()
+}
+
+const forget = async (withoutRelay) => {
+  const response = await post('forget', { without_relay: withoutRelay })
+  await refresh()
+  if (!response.ok && !withoutRelay) {
+    ask('Forget without the relay?', $('problem').textContent + ' The pairing stays on the relay until you remove it there.', 'Forget anyway', () => forget(true))
+  }
+}
+
+const confirmForget = () => ask('Forget this pairing?', 'Home Assistant removes the phone. Unpair Home Assistant on the phone too.', 'Forget', () => forget(false))
+
+const copy = async () => {
+  try {
+    await navigator.clipboard.writeText($('code').value)
+  } catch {
+    show(true)
+    $('code').select()
+    if (!document.execCommand('copy')) {
+      $('problem').textContent = 'Copy the selected text by hand.'
+      return
+    }
+  }
+  $('copy').textContent = 'Copied'
+  setTimeout(() => { $('copy').textContent = 'Copy' }, 2000)
+}
+
+$('form').addEventListener('submit', async (event) => {
   event.preventDefault()
-  send('setup', { setup: $('input').value })
+  if ((await post('setup', { setup: $('input').value })).ok) $('input').value = ''
+  await refresh()
 })
-$('forget').addEventListener('click', async () => {
-  if (!confirm('Forget this pairing and remove the device?')) return
-  $('force').hidden = await send('forget', { without_relay: false })
-})
-$('force').addEventListener('click', async () => {
-  $('force').hidden = await send('forget', { without_relay: true })
-})
+$('forget').addEventListener('click', confirmForget)
+$('cancel').addEventListener('click', confirmForget)
+$('reveal').addEventListener('click', () => show($('reveal').textContent === 'Show'))
+$('copy').addEventListener('click', copy)
+
 const poll = async () => {
   await refresh().catch(() => {})
   setTimeout(poll, 2000)
