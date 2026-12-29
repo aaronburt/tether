@@ -1,6 +1,6 @@
 use tether_core::{
-    CALLS, CallEntry, CallKind, ChannelId, KeyPair, LinkState, MAX_CALLS, Message, Notification,
-    PairingCode, PhoneChannel, Responder, Secret, Step, generate_phone_keys,
+    CALLS, COLORS, CallEntry, CallKind, ChannelId, KeyPair, LinkState, MAX_CALLS, Message,
+    Notification, PairingCode, PhoneChannel, Responder, Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -261,4 +261,55 @@ fn calls_do_not_enter_or_evict_the_unacknowledged_queue() {
     let welcome = Message::welcome(vec![CALLS.into()]).unwrap();
     let answer = channel.received_frame(next.send(&welcome).unwrap());
     assert_eq!(call_keys(&received(&mut next, &answer)).len(), MAX_CALLS);
+}
+
+fn colors_of(messages: &[Message]) -> Vec<Vec<u32>> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::PhoneColors { colors, .. } => Some(colors.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_desktop_that_omits_colors_is_sent_none() {
+    let (desktop, code, channel) = setup();
+    assert!(channel.set_colors(vec![1]).is_empty());
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome = session
+        .send(&Message::welcome(vec![CALLS.into()]).unwrap())
+        .unwrap();
+    assert!(colors_of(&received(&mut session, &channel.received_frame(welcome))).is_empty());
+    assert!(channel.set_colors(vec![2]).is_empty());
+}
+
+#[test]
+fn colors_are_sent_on_change_and_again_after_reconnecting() {
+    let (desktop, code, channel) = setup();
+    assert!(channel.set_colors(vec![1, 2, 3, 4]).is_empty());
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome = session
+        .send(&Message::welcome(vec![COLORS.into()]).unwrap())
+        .unwrap();
+    let answer = channel.received_frame(welcome);
+    assert_eq!(
+        colors_of(&received(&mut session, &answer)),
+        vec![vec![1, 2, 3]]
+    );
+    assert!(channel.set_colors(vec![1, 2, 3]).is_empty());
+    let changed = received(&mut session, &channel.set_colors(Vec::new()));
+    assert_eq!(colors_of(&changed), vec![Vec::<u32>::new()]);
+    assert_eq!(channel.unacknowledged(), 0);
+
+    let mut next = secured(&desktop, &code, &channel);
+    let welcome = next
+        .send(&Message::welcome(vec![COLORS.into()]).unwrap())
+        .unwrap();
+    let answer = channel.received_frame(welcome);
+    assert_eq!(
+        colors_of(&received(&mut next, &answer)),
+        vec![Vec::<u32>::new()]
+    );
 }

@@ -70,4 +70,5 @@ See [milestone-2.md](milestone-2.md) for scope and decisions.
 | --- | --- | --- |
 | Add fuzz targets for oversized and random input | Done | Four cargo-fuzz targets under `fuzz/` build on PRs and run nightly |
 | App icons show in the Windows list and pop-up | Done | Verified by owner |
+| The phone avatar on Windows takes the phone wallpaper's colours | Not checked | Built, waiting to be tried on a real phone and PC |
 | Skip the container, APK and end-to-end jobs when a change cannot affect them | Done | PRs run only jobs affected by the changed paths; main and nightly run everything |

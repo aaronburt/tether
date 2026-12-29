@@ -5,8 +5,8 @@ use std::{
 };
 
 use tether_core::{
-    CALLS, CallEntry, ClientRequest, ICONS, Message, MessageId, Notification, PROTOCOL_VERSION,
-    PendingPeer, Refusal, RelayEvent, Responder, Role, Session,
+    CALLS, COLORS, CallEntry, ClientRequest, ICONS, Message, MessageId, Notification,
+    PROTOCOL_VERSION, PendingPeer, Refusal, RelayEvent, Responder, Role, Session,
 };
 use tokio::sync::mpsc;
 
@@ -34,6 +34,7 @@ pub enum Update {
     Removed { key: String },
     Icon { app: String, png: Vec<u8> },
     Call(CallEntry),
+    Colors(Vec<u32>),
 }
 
 #[derive(Debug, Clone)]
@@ -178,7 +179,7 @@ impl Desktop {
             Phone::Pending(pending) => {
                 let (mut session, key, hello) = pending.confirm(frame)?;
                 if let Message::Hello { features, .. } = hello {
-                    let supported: Vec<String> = [ICONS, CALLS]
+                    let supported: Vec<String> = [ICONS, CALLS, COLORS]
                         .into_iter()
                         .filter(|feature| features.iter().any(|offered| offered == feature))
                         .map(String::from)
@@ -244,6 +245,9 @@ impl Desktop {
                             duration,
                         }))
                         .await;
+                    }
+                    Message::PhoneColors { colors, .. } if fresh => {
+                        self.tell(Update::Colors(colors)).await;
                     }
                     _ => {}
                 }

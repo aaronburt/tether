@@ -13,8 +13,11 @@ const MAX_FEATURES: usize = 16;
 const MAX_FEATURE: usize = 32;
 pub const MAX_ICON: usize = 32 * 1024;
 pub const MAX_CALLS: usize = 50;
+pub const MAX_COLORS: usize = 3;
+const MAX_RGB: u32 = 0x00ff_ffff;
 pub const ICONS: &str = "icons";
 pub const CALLS: &str = "calls";
+pub const COLORS: &str = "colors";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 fn png_of(encoded: &str) -> Option<Vec<u8>> {
@@ -119,6 +122,8 @@ pub enum Message {
         time: i64,
         duration: u64,
     },
+    #[serde(rename = "phone.colors")]
+    PhoneColors { id: MessageId, colors: Vec<u32> },
 }
 
 fn cut(mut text: String, max: usize) -> String {
@@ -190,6 +195,13 @@ impl Message {
         })
     }
 
+    pub fn phone_colors(colors: Vec<u32>) -> Result<Self, Error> {
+        Ok(Self::PhoneColors {
+            id: MessageId::generate()?,
+            colors,
+        })
+    }
+
     pub fn icon_bytes(png: &str) -> Option<Vec<u8>> {
         png_of(png)
     }
@@ -206,7 +218,8 @@ impl Message {
             | Self::Ack { id, .. }
             | Self::Welcome { id, .. }
             | Self::AppIcon { id, .. }
-            | Self::CallLogged { id, .. } => id,
+            | Self::CallLogged { id, .. }
+            | Self::PhoneColors { id, .. } => id,
         }
     }
 
@@ -240,6 +253,9 @@ impl Message {
             Self::CallLogged {
                 key, number, name, ..
             } => key.len() <= MAX_KEY && number.len() <= MAX_NUMBER && name.len() <= MAX_NAME,
+            Self::PhoneColors { colors, .. } => {
+                colors.len() <= MAX_COLORS && colors.iter().all(|color| *color <= MAX_RGB)
+            }
         };
         if fits && self.id().is_valid() {
             Ok(())
@@ -375,6 +391,34 @@ mod tests {
         ] {
             assert_eq!(
                 Message::decode(bad.as_bytes()),
+                Err(Error::InvalidMessage),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn phone_colors_round_trip_and_reject_bad_input() {
+        for colors in [vec![], vec![0], vec![0x00ff_ffff, 0x0012_3456, 1]] {
+            let message = Message::phone_colors(colors).unwrap();
+            let bytes = message.encode().unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(json["type"], "phone.colors");
+            assert_eq!(message.sender(), Role::Phone);
+            assert_eq!(Message::decode(&bytes).unwrap(), message);
+        }
+
+        let id = "0".repeat(32);
+        for bad in [
+            r#""colors":[1,2,3,4]"#,
+            r#""colors":[16777216]"#,
+            r#""colors":[-1]"#,
+            r##""colors":["#ffffff"]"##,
+            r#""colors":[1],"extra":1"#,
+        ] {
+            let json = format!(r#"{{"type":"phone.colors","id":"{id}",{bad}}}"#);
+            assert_eq!(
+                Message::decode(json.as_bytes()),
                 Err(Error::InvalidMessage),
                 "{bad}"
             );

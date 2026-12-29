@@ -202,7 +202,17 @@ textarea:focus-visible {
   background: var(--sel);
 }
 
-.me.current #dot {
+.me.current #avatar[data-glyph="light"] svg {
+  color: #ffffff;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 70%));
+}
+
+#avatar[data-glyph="dark"] svg {
+  color: #17212b;
+  filter: drop-shadow(0 0 2px rgb(255 255 255 / 80%));
+}
+
+#dot {
   border-color: var(--sel);
 }
 

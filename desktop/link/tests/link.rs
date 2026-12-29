@@ -6,9 +6,9 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
-    CALLS, CallEntry, CallKind, ClientRequest, ICONS, Initiator, KeyPair, LinkState, Message,
-    Notification, PROTOCOL_VERSION, PhoneChannel, Refusal, RelayEvent, Role, Secret, SetupString,
-    Step, generate_phone_keys,
+    CALLS, COLORS, CallEntry, CallKind, ClientRequest, ICONS, Initiator, KeyPair, LinkState,
+    Message, Notification, PROTOCOL_VERSION, PhoneChannel, Refusal, RelayEvent, Role, Secret,
+    SetupString, Step, generate_phone_keys,
 };
 use tether_link::{LinkError, Pairing, Status, TestPhone, Timing, Update, run};
 use tether_relay::{Limits, app};
@@ -536,4 +536,28 @@ async fn desktop_negotiates_mutual_features_and_dedupes_resent_calls() {
     let second = Message::call_logged(second_entry.clone()).unwrap();
     phone.deliver(&second).await;
     assert_eq!(desktop.call().await, second_entry);
+}
+
+#[tokio::test]
+async fn desktop_negotiates_colors_and_reports_them() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![COLORS.into()]).await;
+    assert!(
+        matches!(welcome, Message::Welcome { features, .. } if features == vec![COLORS.to_string()])
+    );
+
+    let colors = vec![0x0012_3456, 0x00ab_cdef];
+    phone
+        .deliver(&Message::phone_colors(colors.clone()).unwrap())
+        .await;
+    loop {
+        if let Update::Colors(received) = desktop.next().await {
+            assert_eq!(received, colors);
+            break;
+        }
+    }
 }

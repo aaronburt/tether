@@ -4,9 +4,9 @@ use std::{
 };
 
 use crate::{
-    CALLS, CallEntry, ClientRequest, Error, ICONS, Initiator, KeyPair, MAX_CALLS, MAX_ICON,
-    Message, Notification, PROTOCOL_VERSION, PairingCode, PublicKey, Refusal, RelayEvent, Role,
-    Secret, Session, message::MAX_KEY,
+    CALLS, COLORS, CallEntry, ClientRequest, Error, ICONS, Initiator, KeyPair, MAX_CALLS,
+    MAX_COLORS, MAX_ICON, Message, Notification, PROTOCOL_VERSION, PairingCode, PublicKey, Refusal,
+    RelayEvent, Role, Secret, Session, message::MAX_KEY,
 };
 
 const UNACKNOWLEDGED: usize = 100;
@@ -73,6 +73,8 @@ struct State {
     calls: Vec<CallEntry>,
     desktop_shows_calls: bool,
     calls_sent: HashSet<String>,
+    colors: Option<Vec<u32>>,
+    desktop_shows_colors: bool,
 }
 
 fn icon_frame(
@@ -105,13 +107,24 @@ fn call_frame(
     Some(Step::Send { frame })
 }
 
+fn color_frame(session: &mut Session, colors: &[u32]) -> Option<Step> {
+    let message = Message::phone_colors(colors.to_vec()).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
 fn secure(
     initiator: Initiator,
     reply: &[u8],
     unacknowledged: &VecDeque<Message>,
 ) -> Result<(Session, Vec<Step>), Error> {
     let mut session = initiator.finish(reply)?;
-    let hello = Message::hello(vec!["notifications".into(), ICONS.into(), CALLS.into()])?;
+    let hello = Message::hello(vec![
+        "notifications".into(),
+        ICONS.into(),
+        CALLS.into(),
+        COLORS.into(),
+    ])?;
     let mut steps = vec![Step::Send {
         frame: session.send(&hello)?,
     }];
@@ -166,6 +179,8 @@ impl PhoneChannel {
                 calls: Vec::new(),
                 desktop_shows_calls: false,
                 calls_sent: HashSet::new(),
+                colors: None,
+                desktop_shows_colors: false,
             }),
         }))
     }
@@ -218,6 +233,7 @@ impl PhoneChannel {
                     state.icons_sent.clear();
                     state.desktop_shows_calls = false;
                     state.calls_sent.clear();
+                    state.desktop_shows_colors = false;
                     state.link = Link::Secured(Box::new(session));
                     steps
                 }
@@ -238,10 +254,13 @@ impl PhoneChannel {
                         calls,
                         desktop_shows_calls,
                         calls_sent,
+                        colors,
+                        desktop_shows_colors,
                         ..
                     } = &mut *state;
                     *desktop_shows_icons = features.iter().any(|feature| feature == ICONS);
                     *desktop_shows_calls = features.iter().any(|feature| feature == CALLS);
+                    *desktop_shows_colors = features.iter().any(|feature| feature == COLORS);
                     let mut steps = Vec::new();
                     if *desktop_shows_icons {
                         for message in unacknowledged.iter() {
@@ -254,6 +273,9 @@ impl PhoneChannel {
                         for entry in calls.iter() {
                             steps.extend(call_frame(&mut session, entry, calls_sent));
                         }
+                    }
+                    if *desktop_shows_colors && let Some(colors) = colors {
+                        steps.extend(color_frame(&mut session, colors));
                     }
                     state.link = Link::Secured(session);
                     steps
@@ -299,6 +321,20 @@ impl PhoneChannel {
             steps.extend(call_frame(session, entry, calls_sent));
         }
         steps
+    }
+
+    pub fn set_colors(&self, mut colors: Vec<u32>) -> Vec<Step> {
+        colors.truncate(MAX_COLORS);
+        let mut state = self.state();
+        if state.colors.as_ref() == Some(&colors) {
+            return Vec::new();
+        }
+        state.colors = Some(colors.clone());
+        let shows = state.desktop_shows_colors;
+        match &mut state.link {
+            Link::Secured(session) if shows => color_frame(session, &colors).into_iter().collect(),
+            _ => Vec::new(),
+        }
     }
 
     pub fn notify(&self, notification: Notification) -> Vec<Step> {
