@@ -52,7 +52,7 @@ class EndToEndTest {
             val keys = generatePhoneKeys()
             app.links.store.add(code!!, keys.privateKey, keys.publicKey)
         }
-        assertEquals(codes, app.links.store.load().map { it.code })
+        assertEquals(codes, app.links.store.load().getOrThrow().map { it.code })
 
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitBothDesktops()

@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
                 val granted = results[Manifest.permission.READ_CALL_LOG] == true ||
                     hasPermission(Manifest.permission.READ_CALL_LOG)
                 app.choices.shareCalls = granted
-                if (app.links.store.load().isNotEmpty()) LinkService.refresh(this)
+                if (hasPairingsOrLinks()) LinkService.refresh(this)
                 resumed.intValue++
             }
             TetherScreen(
@@ -80,8 +80,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumed.intValue++
-        if (app.links.store.load().isNotEmpty()) LinkService.refresh(this)
+        if (hasPairingsOrLinks()) LinkService.refresh(this)
     }
+
+    private fun hasPairingsOrLinks() =
+        app.links.store.load().getOrNull()?.isNotEmpty() == true || app.links.hasActiveClients()
 
     private fun hasNotificationAccess() =
         getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(
