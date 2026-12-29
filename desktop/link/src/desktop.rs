@@ -5,8 +5,8 @@ use std::{
 };
 
 use tether_core::{
-    ClientRequest, ICONS, Message, MessageId, Notification, PROTOCOL_VERSION, PendingPeer, Refusal,
-    RelayEvent, Responder, Role, Session,
+    CALLS, CallEntry, ClientRequest, ICONS, Message, MessageId, Notification, PROTOCOL_VERSION,
+    PendingPeer, Refusal, RelayEvent, Responder, Role, Session,
 };
 use tokio::sync::mpsc;
 
@@ -33,6 +33,7 @@ pub enum Update {
     Posted(Notification),
     Removed { key: String },
     Icon { app: String, png: Vec<u8> },
+    Call(CallEntry),
 }
 
 #[derive(Debug, Clone)]
@@ -176,11 +177,16 @@ impl Desktop {
             }
             Phone::Pending(pending) => {
                 let (mut session, key, hello) = pending.confirm(frame)?;
-                if let Message::Hello { features, .. } = hello
-                    && features.iter().any(|feature| feature == ICONS)
-                {
-                    let welcome = Message::welcome(vec![ICONS.into()])?;
-                    socket.send(session.send(&welcome)?).await?;
+                if let Message::Hello { features, .. } = hello {
+                    let supported: Vec<String> = [ICONS, CALLS]
+                        .into_iter()
+                        .filter(|feature| features.iter().any(|offered| offered == feature))
+                        .map(String::from)
+                        .collect();
+                    if !supported.is_empty() {
+                        let welcome = Message::welcome(supported)?;
+                        socket.send(session.send(&welcome)?).await?;
+                    }
                 }
                 if self.pairing.phone.is_none() {
                     self.pairing.phone = Some(key);
@@ -219,6 +225,25 @@ impl Desktop {
                         if let Some(png) = Message::icon_bytes(&png) {
                             self.tell(Update::Icon { app, png }).await;
                         }
+                    }
+                    Message::CallLogged {
+                        key,
+                        number,
+                        name,
+                        kind,
+                        time,
+                        duration,
+                        ..
+                    } if fresh => {
+                        self.tell(Update::Call(CallEntry {
+                            key,
+                            number,
+                            name,
+                            kind,
+                            time,
+                            duration,
+                        }))
+                        .await;
                     }
                     _ => {}
                 }

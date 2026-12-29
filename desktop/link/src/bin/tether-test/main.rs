@@ -3,7 +3,10 @@ mod record;
 use std::{env, fs, process::ExitCode, time::Duration};
 
 use sha2::{Digest, Sha256};
-use tether_core::{KeyPair, Message, Notification, PairingCode, PublicKey, Secret, SetupString};
+use tether_core::{
+    CallEntry, CallKind, KeyPair, Message, Notification, PairingCode, PublicKey, Secret,
+    SetupString,
+};
 use tether_link::{Pairing, TestPhone, Timing, Update, run};
 use tokio::sync::mpsc;
 
@@ -16,11 +19,38 @@ const USAGE: &str = "usage:
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 
-fn hash(n: &Notification) -> String {
-    Sha256::digest(format!("{}\0{}\0{}", n.app, n.title, n.text))
+fn hex_sha256(input: &str) -> String {
+    Sha256::digest(input)
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+fn hash(n: &Notification) -> String {
+    hex_sha256(&format!("{}\0{}\0{}", n.app, n.title, n.text))
+}
+
+fn call_kind(kind: &CallKind) -> &'static str {
+    match kind {
+        CallKind::Incoming => "incoming",
+        CallKind::Outgoing => "outgoing",
+        CallKind::Missed => "missed",
+        CallKind::Rejected => "rejected",
+        CallKind::Blocked => "blocked",
+        CallKind::Voicemail => "voicemail",
+        CallKind::Other => "other",
+    }
+}
+
+fn call_hash(call: &CallEntry) -> String {
+    hex_sha256(&format!(
+        "{}\0{}\0{}\0{}\0{}",
+        call.key,
+        call_kind(&call.kind),
+        call.number,
+        call.name,
+        call.duration
+    ))
 }
 
 fn load(path: &str) -> Result<Pairing, Box<dyn std::error::Error>> {
@@ -65,6 +95,17 @@ async fn command(arguments: &[String]) -> Outcome {
                     }
                     Update::Removed { key } => println!("removed {key}"),
                     Update::Icon { app, png } => println!("icon {app} {} bytes", png.len()),
+                    Update::Call(call) => {
+                        println!(
+                            "call {} {} {} {} | {}",
+                            call_kind(&call.kind),
+                            call.time,
+                            call.duration,
+                            call.name,
+                            call.number
+                        );
+                        println!("call_hash {}", call_hash(&call));
+                    }
                 }
             }
         }

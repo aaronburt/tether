@@ -6,8 +6,9 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
-    KeyPair, LinkState, Message, Notification, PhoneChannel, Refusal, Secret, SetupString, Step,
-    generate_phone_keys,
+    CALLS, CallEntry, CallKind, ClientRequest, ICONS, Initiator, KeyPair, LinkState, Message,
+    Notification, PROTOCOL_VERSION, PhoneChannel, Refusal, RelayEvent, Role, Secret, SetupString,
+    Step, generate_phone_keys,
 };
 use tether_link::{LinkError, Pairing, Status, TestPhone, Timing, Update, run};
 use tether_relay::{Limits, app};
@@ -129,6 +130,14 @@ impl Running {
                 Update::Posted(notification) => return notification,
                 Update::Removed { key } => panic!("unexpected removal of {key}"),
                 _ => {}
+            }
+        }
+    }
+
+    async fn call(&mut self) -> CallEntry {
+        loop {
+            if let Update::Call(entry) = self.next().await {
+                return entry;
             }
         }
     }
@@ -380,4 +389,151 @@ async fn the_phone_resends_what_was_never_acknowledged() {
     let mut handset = Handset::connect(channel.clone()).await;
     handset.settle().await;
     assert_eq!(desktop.posted().await.text, "lost on the way");
+}
+
+fn call_entry(key: &str, number: &str, name: &str, kind: CallKind) -> CallEntry {
+    CallEntry {
+        key: key.into(),
+        number: number.into(),
+        name: name.into(),
+        kind,
+        time: 1_700_000_000_000,
+        duration: 42,
+    }
+}
+
+struct RawPhone {
+    socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    session: tether_core::Session,
+}
+
+impl RawPhone {
+    async fn connect(pairing: &Pairing, keys: &KeyPair, features: Vec<String>) -> (Self, Message) {
+        let code = pairing.code();
+        let request = ClientRequest::Join {
+            version: PROTOCOL_VERSION,
+            role: Role::Phone,
+            channel: code.channel,
+            token: code.token.clone(),
+        };
+        let (mut socket, _) = connect_async(&code.relay).await.unwrap();
+        socket
+            .send(Frame::text(serde_json::to_string(&request).unwrap()))
+            .await
+            .unwrap();
+        loop {
+            if let Frame::Text(text) = timeout(WAIT, socket.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap()
+            {
+                match serde_json::from_str::<RelayEvent>(&text).unwrap() {
+                    RelayEvent::Joined {
+                        peer_present: true, ..
+                    }
+                    | RelayEvent::Peer { present: true } => break,
+                    _ => {}
+                }
+            }
+        }
+        let (initiator, first) =
+            Initiator::start(keys, &code.desktop_key, &code.psk, &code.channel).unwrap();
+        socket.send(Frame::binary(first)).await.unwrap();
+        let reply = loop {
+            if let Frame::Binary(frame) = timeout(WAIT, socket.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap()
+            {
+                break frame;
+            }
+        };
+        let mut session = initiator.finish(&reply).unwrap();
+        let hello = Message::hello(features).unwrap();
+        socket
+            .send(Frame::binary(session.send(&hello).unwrap()))
+            .await
+            .unwrap();
+        let welcome = loop {
+            if let Frame::Binary(frame) = timeout(WAIT, socket.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap()
+            {
+                break session.receive(&frame).unwrap();
+            }
+        };
+        (Self { socket, session }, welcome)
+    }
+
+    async fn deliver(&mut self, message: &Message) {
+        let sealed = self.session.send(message).unwrap();
+        self.socket.send(Frame::binary(sealed)).await.unwrap();
+        let ack = loop {
+            if let Frame::Binary(frame) = timeout(WAIT, self.socket.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap()
+            {
+                break self.session.receive(&frame).unwrap();
+            }
+        };
+        assert!(matches!(ack, Message::Ack { of, .. } if of == *message.id()));
+    }
+}
+
+#[tokio::test]
+async fn the_phone_app_logic_negotiates_calls_and_delivers_them() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    let mut handset = Handset::connect(channel.clone()).await;
+
+    let entry = call_entry("1", "555-0199", "Alex", CallKind::Missed);
+    let steps = channel.set_calls(vec![entry.clone()]);
+    assert_eq!(steps.len(), 1);
+    handset.perform(&steps).await;
+    assert_eq!(desktop.call().await, entry);
+    assert!(handset.turn().await.is_empty());
+}
+
+#[tokio::test]
+async fn desktop_negotiates_mutual_features_and_dedupes_resent_calls() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+
+    let (mut phone, welcome) = RawPhone::connect(
+        &pairing,
+        &keys,
+        vec!["notifications".into(), ICONS.into(), CALLS.into()],
+    )
+    .await;
+    assert!(
+        matches!(welcome, Message::Welcome { features, .. } if features == vec![ICONS.to_string(), CALLS.to_string()])
+    );
+
+    let first_entry = call_entry("10", "555-0101", "Pat", CallKind::Incoming);
+    let first = Message::call_logged(first_entry.clone()).unwrap();
+    phone.deliver(&first).await;
+    assert_eq!(desktop.call().await, first_entry);
+    drop(phone);
+
+    let (mut phone, welcome) =
+        RawPhone::connect(&pairing, &keys, vec!["notifications".into(), CALLS.into()]).await;
+    assert!(
+        matches!(welcome, Message::Welcome { features, .. } if features == vec![CALLS.to_string()])
+    );
+
+    phone.deliver(&first).await;
+    let second_entry = call_entry("11", "555-0102", "", CallKind::Outgoing);
+    let second = Message::call_logged(second_entry.clone()).unwrap();
+    phone.deliver(&second).await;
+    assert_eq!(desktop.call().await, second_entry);
 }

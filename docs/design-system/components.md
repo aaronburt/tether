@@ -12,8 +12,9 @@ The logo is two dots joined by a hanging cord: white dots, a `#FF7A45` cord, on 
 | Android launcher | Adaptive icon: `icon_foreground.xml` on `#17324D`, also used as the themed icon |
 | Android status bar | `status.xml`, the same shape in one colour |
 
-The Windows interface uses outline icons drawn in `index.html`: bell, phone, gear
-and close, at 14 to 18px, in the colour of their text.
+The Windows interface uses outline icons drawn in `index.html`: bell, call (and
+direction icons for incoming, outgoing, missed, blocked and voicemail), phone,
+gear and close, at 14 to 18px, in the colour of their text.
 
 ## The cord
 
@@ -29,19 +30,20 @@ The Windows app shows the same state with the dot on the phone avatar.
 
 | Component | Look | States |
 | --- | --- | --- |
-| Primary button | Action fill, 36px minimum, 4px corners, weight 600 | Disabled at 60% opacity, with the label saying what is happening, such as "Connecting" |
+| Primary button | Action fill, 36px minimum, 4px corners, weight 600 | Disabled at 60% opacity, with the label saying what is happening, such as "Connecting" or "Checking" |
 | Danger button | `#B23A17` fill, white text | As above, "Unpairing" |
 | Quiet button | No fill | |
-| Navigation item | Icon and label in secondary text | Hover fill; current item gets the selected fill and full text colour |
+| Navigation item | Icon and label in secondary text (`Notifications` and `Calls`) | Hover fill; current item gets the selected fill and full text colour; `Calls` is hidden while pairing |
 | Focus | 2px orange outline, 2px out | Buttons and text fields |
-| Connection block | 34px round avatar, 13px dot, state and up to two lines of detail | Opens Settings |
+| Connection block | 34px round avatar, 13px dot, state and up to two lines of detail | Clicking the phone avatar opens or leaves Settings; gets selected fill while Settings is open |
 | Notification row | 40px app icon, or initial in a tinted circle; title, app chip, time, text | Hover fill; text can be selected; no gap when there is no title |
-| Settings row | Side fill, 8px corners, text at left, action at right | |
+| Call row | 40px circular direction badge (tinted `--danger` for missed); name or number (or "Unknown number"), direction chip (tinted `--danger` for missed), time, optional duration, secondary number when a name is shown | Hover fill; text can be selected; duration omitted when `0` |
+| Settings row | Side fill, 8px corners, text at left, action at right (About row includes Check for updates with inline status) | |
 | Confirm dialog | Title, one sentence, actions at the right on a side-colour strip | Cancel has focus |
 | Banner | Full width, centred | Update is navy with a white button; problem is red with a close button |
 
-The window lists the newest 200 notifications and keeps them only while the app
-runs.
+The window lists the newest 200 notifications and the newest 50 calls and keeps
+them only while the app runs.
 
 ## Android
 
