@@ -25,13 +25,36 @@ pub const COLORS: &str = "colors";
 pub const RING: &str = "ring";
 pub const LOCATION: &str = "location";
 pub const DND: &str = "dnd";
+pub const SCREEN: &str = "screen";
+pub const SCREEN_CONTROL: &str = "screen-control";
+pub const MAX_SCREEN_CHUNK: usize = 45 * 1024;
+pub const MAX_SCREEN_CHUNKS: u16 = 8;
+pub const MAX_SCREEN_FRAME_BYTES: usize = MAX_SCREEN_CHUNK * MAX_SCREEN_CHUNKS as usize;
+pub const MAX_SCREEN_DIMENSION: u16 = 4096;
+pub const MAX_SCREEN_SWIPE_MS: u32 = 2000;
 const MAX_LATITUDE_E7: u32 = 900_000_000;
 const MAX_LONGITUDE_E7: u32 = 1_800_000_000;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+pub(crate) const JPEG_SOI: &[u8] = b"\xff\xd8";
 
 fn png_of(encoded: &str) -> Option<Vec<u8>> {
     let bytes = STANDARD.decode(encoded).ok()?;
     (bytes.len() <= MAX_ICON && bytes.starts_with(PNG)).then_some(bytes)
+}
+
+fn screen_chunk_of(encoded: &str, chunk: u16) -> Option<Vec<u8>> {
+    let bytes = STANDARD.decode(encoded).ok()?;
+    if bytes.is_empty() || bytes.len() > MAX_SCREEN_CHUNK {
+        return None;
+    }
+    if chunk == 0 && !bytes.starts_with(JPEG_SOI) {
+        return None;
+    }
+    Some(bytes)
+}
+
+fn unit_coord(value: f64) -> bool {
+    value.is_finite() && (0.0..=1.0).contains(&value)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -133,7 +156,137 @@ pub struct DndState {
     pub can_turn_off: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenStatus {
+    #[default]
+    Idle,
+    WaitingApproval,
+    Live,
+    Denied,
+    Unavailable,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ScreenState {
+    pub allowed: bool,
+    pub status: ScreenStatus,
+    pub can_control: bool,
+    pub width: u16,
+    pub height: u16,
+}
+
+impl ScreenState {
+    pub fn is_valid(&self) -> bool {
+        if self.status == ScreenStatus::Live {
+            self.allowed
+                && (2..=MAX_SCREEN_DIMENSION).contains(&self.width)
+                && (2..=MAX_SCREEN_DIMENSION).contains(&self.height)
+        } else {
+            !self.can_control && self.width == 0 && self.height == 0
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, uniffi::Enum)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ScreenControl {
+    Tap {
+        x: f64,
+        y: f64,
+    },
+    Swipe {
+        x1: f64,
+        y1: f64,
+        x2: f64,
+        y2: f64,
+        duration_ms: u32,
+    },
+    Back,
+    Home,
+    Recents,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawScreenControl {
+    action: String,
+    x: Option<f64>,
+    y: Option<f64>,
+    x1: Option<f64>,
+    y1: Option<f64>,
+    x2: Option<f64>,
+    y2: Option<f64>,
+    duration_ms: Option<u32>,
+}
+
+impl<'de> Deserialize<'de> for ScreenControl {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = RawScreenControl::deserialize(deserializer)?;
+        match (
+            raw.action.as_str(),
+            raw.x,
+            raw.y,
+            raw.x1,
+            raw.y1,
+            raw.x2,
+            raw.y2,
+            raw.duration_ms,
+        ) {
+            ("tap", Some(x), Some(y), None, None, None, None, None) => Ok(Self::Tap { x, y }),
+            ("swipe", None, None, Some(x1), Some(y1), Some(x2), Some(y2), Some(duration_ms)) => {
+                Ok(Self::Swipe {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    duration_ms,
+                })
+            }
+            ("back", None, None, None, None, None, None, None) => Ok(Self::Back),
+            ("home", None, None, None, None, None, None, None) => Ok(Self::Home),
+            ("recents", None, None, None, None, None, None, None) => Ok(Self::Recents),
+            _ => Err(serde::de::Error::custom("invalid screen control")),
+        }
+    }
+}
+
+impl ScreenControl {
+    pub fn is_valid(&self) -> bool {
+        match self {
+            Self::Tap { x, y } => unit_coord(*x) && unit_coord(*y),
+            Self::Swipe {
+                x1,
+                y1,
+                x2,
+                y2,
+                duration_ms,
+            } => {
+                unit_coord(*x1)
+                    && unit_coord(*y1)
+                    && unit_coord(*x2)
+                    && unit_coord(*y2)
+                    && (1..=MAX_SCREEN_SWIPE_MS).contains(duration_ms)
+            }
+            Self::Back | Self::Home | Self::Recents => true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ScreenFrameChunk {
+    pub frame_id: u32,
+    pub chunk: u16,
+    pub total: u16,
+    pub width: u16,
+    pub height: u16,
+    pub data: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum Message {
     #[serde(rename = "hello")]
@@ -221,6 +374,34 @@ pub enum Message {
         available: bool,
         on: bool,
         can_turn_off: bool,
+    },
+    #[serde(rename = "screen.start")]
+    ScreenStart { id: MessageId },
+    #[serde(rename = "screen.stop")]
+    ScreenStop { id: MessageId },
+    #[serde(rename = "screen.state")]
+    ScreenState {
+        id: MessageId,
+        allowed: bool,
+        status: ScreenStatus,
+        can_control: bool,
+        width: u16,
+        height: u16,
+    },
+    #[serde(rename = "screen.frame")]
+    ScreenFrame {
+        id: MessageId,
+        frame_id: u32,
+        chunk: u16,
+        total: u16,
+        width: u16,
+        height: u16,
+        data: String,
+    },
+    #[serde(rename = "screen.control")]
+    ScreenControl {
+        id: MessageId,
+        control: ScreenControl,
     },
 }
 
@@ -400,6 +581,58 @@ impl Message {
         })
     }
 
+    pub fn screen_start() -> Result<Self, Error> {
+        Ok(Self::ScreenStart {
+            id: MessageId::generate()?,
+        })
+    }
+
+    pub fn screen_stop() -> Result<Self, Error> {
+        Ok(Self::ScreenStop {
+            id: MessageId::generate()?,
+        })
+    }
+
+    pub fn screen_state(state: ScreenState) -> Result<Self, Error> {
+        let message = Self::ScreenState {
+            id: MessageId::generate()?,
+            allowed: state.allowed,
+            status: state.status,
+            can_control: state.can_control,
+            width: state.width,
+            height: state.height,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn screen_frame(chunk: ScreenFrameChunk) -> Result<Self, Error> {
+        let message = Self::ScreenFrame {
+            id: MessageId::generate()?,
+            frame_id: chunk.frame_id,
+            chunk: chunk.chunk,
+            total: chunk.total,
+            width: chunk.width,
+            height: chunk.height,
+            data: STANDARD.encode(chunk.data),
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn screen_control(control: ScreenControl) -> Result<Self, Error> {
+        let message = Self::ScreenControl {
+            id: MessageId::generate()?,
+            control,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn screen_chunk_bytes(encoded: &str, chunk: u16) -> Option<Vec<u8>> {
+        screen_chunk_of(encoded, chunk)
+    }
+
     pub fn icon_bytes(png: &str) -> Option<Vec<u8>> {
         png_of(png)
     }
@@ -427,7 +660,12 @@ impl Message {
             | Self::PhoneLocation { id, .. }
             | Self::PhoneFind { id, .. }
             | Self::DndSet { id, .. }
-            | Self::DndState { id, .. } => id,
+            | Self::DndState { id, .. }
+            | Self::ScreenStart { id }
+            | Self::ScreenStop { id }
+            | Self::ScreenState { id, .. }
+            | Self::ScreenFrame { id, .. }
+            | Self::ScreenControl { id, .. } => id,
         }
     }
 
@@ -439,7 +677,10 @@ impl Message {
             | Self::NotificationsPull { .. }
             | Self::PhoneRing { .. }
             | Self::PhoneLocate { .. }
-            | Self::DndSet { .. } => Role::Desktop,
+            | Self::DndSet { .. }
+            | Self::ScreenStart { .. }
+            | Self::ScreenStop { .. }
+            | Self::ScreenControl { .. } => Role::Desktop,
             _ => Role::Phone,
         }
     }
@@ -489,10 +730,42 @@ impl Message {
             | Self::PhoneLocate { .. }
             | Self::PhoneFind { .. }
             | Self::DndSet { .. }
-            | Self::DndState { .. } => true,
+            | Self::DndState { .. }
+            | Self::ScreenStart { .. }
+            | Self::ScreenStop { .. } => true,
             Self::PhoneLocation { of, fix, .. } => {
                 of.is_valid() && fix.is_none_or(|fix| fix.is_valid())
             }
+            Self::ScreenState {
+                allowed,
+                status,
+                can_control,
+                width,
+                height,
+                ..
+            } => ScreenState {
+                allowed: *allowed,
+                status: *status,
+                can_control: *can_control,
+                width: *width,
+                height: *height,
+            }
+            .is_valid(),
+            Self::ScreenFrame {
+                chunk,
+                total,
+                width,
+                height,
+                data,
+                ..
+            } => {
+                (1..=MAX_SCREEN_CHUNKS).contains(total)
+                    && chunk < total
+                    && (2..=MAX_SCREEN_DIMENSION).contains(width)
+                    && (2..=MAX_SCREEN_DIMENSION).contains(height)
+                    && screen_chunk_of(data, *chunk).is_some()
+            }
+            Self::ScreenControl { control, .. } => control.is_valid(),
         };
         if fits && self.id().is_valid() {
             Ok(())
@@ -818,6 +1091,250 @@ mod tests {
                 Message::decode(bad.as_bytes()),
                 Err(Error::InvalidMessage),
                 "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn screen_messages_round_trip_and_fit_within_frame_limit() {
+        let mut max_chunk = vec![0u8; MAX_SCREEN_CHUNK];
+        max_chunk[0] = 0xff;
+        max_chunk[1] = 0xd8;
+        let live_state = ScreenState {
+            allowed: true,
+            status: ScreenStatus::Live,
+            can_control: true,
+            width: 486,
+            height: 1080,
+        };
+        let frame = ScreenFrameChunk {
+            frame_id: u32::MAX,
+            chunk: 0,
+            total: MAX_SCREEN_CHUNKS,
+            width: MAX_SCREEN_DIMENSION,
+            height: MAX_SCREEN_DIMENSION,
+            data: max_chunk.clone(),
+        };
+        for (message, wire, sender) in [
+            (
+                Message::screen_start().unwrap(),
+                "screen.start",
+                Role::Desktop,
+            ),
+            (
+                Message::screen_stop().unwrap(),
+                "screen.stop",
+                Role::Desktop,
+            ),
+            (
+                Message::screen_state(live_state).unwrap(),
+                "screen.state",
+                Role::Phone,
+            ),
+            (
+                Message::screen_state(ScreenState::default()).unwrap(),
+                "screen.state",
+                Role::Phone,
+            ),
+            (
+                Message::screen_frame(frame).unwrap(),
+                "screen.frame",
+                Role::Phone,
+            ),
+            (
+                Message::screen_control(ScreenControl::Tap { x: 0.0, y: 1.0 }).unwrap(),
+                "screen.control",
+                Role::Desktop,
+            ),
+            (
+                Message::screen_control(ScreenControl::Swipe {
+                    x1: 0.5,
+                    y1: 0.8,
+                    x2: 0.5,
+                    y2: 0.2,
+                    duration_ms: MAX_SCREEN_SWIPE_MS,
+                })
+                .unwrap(),
+                "screen.control",
+                Role::Desktop,
+            ),
+            (
+                Message::screen_control(ScreenControl::Back).unwrap(),
+                "screen.control",
+                Role::Desktop,
+            ),
+            (
+                Message::screen_control(ScreenControl::Home).unwrap(),
+                "screen.control",
+                Role::Desktop,
+            ),
+            (
+                Message::screen_control(ScreenControl::Recents).unwrap(),
+                "screen.control",
+                Role::Desktop,
+            ),
+        ] {
+            let bytes = message.encode().unwrap();
+            assert!(bytes.len() <= MAX_PLAINTEXT);
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(json["type"], wire);
+            assert_eq!(message.sender(), sender);
+            assert_eq!(Message::decode(&bytes).unwrap(), message);
+        }
+        assert_eq!(
+            Message::screen_chunk_bytes(&STANDARD.encode(&max_chunk), 0),
+            Some(max_chunk)
+        );
+        let tail = vec![0x11u8; MAX_SCREEN_CHUNK];
+        let chunk_1 = Message::screen_frame(ScreenFrameChunk {
+            frame_id: 1,
+            chunk: 1,
+            total: 2,
+            width: 320,
+            height: 640,
+            data: tail.clone(),
+        })
+        .unwrap();
+        let bytes = chunk_1.encode().unwrap();
+        assert_eq!(Message::decode(&bytes).unwrap(), chunk_1);
+        assert_eq!(
+            Message::screen_chunk_bytes(&STANDARD.encode(&tail), 1),
+            Some(tail)
+        );
+    }
+
+    #[test]
+    fn screen_messages_reject_bad_input() {
+        let id = "0".repeat(32);
+        let jpeg = STANDARD.encode(b"\xff\xd8\xff\xe0");
+        let not_jpeg = STANDARD.encode(b"notjpeg");
+        let over_chunk = STANDARD.encode(vec![0xffu8; MAX_SCREEN_CHUNK + 1]);
+
+        assert_eq!(
+            Message::screen_control(ScreenControl::Tap {
+                x: f64::NAN,
+                y: 0.5
+            }),
+            Err(Error::InvalidMessage)
+        );
+        assert_eq!(
+            Message::screen_control(ScreenControl::Tap {
+                x: f64::INFINITY,
+                y: 0.5
+            }),
+            Err(Error::InvalidMessage)
+        );
+        assert_eq!(
+            Message::screen_control(ScreenControl::Swipe {
+                x1: 0.1,
+                y1: 0.2,
+                x2: 0.3,
+                y2: 0.4,
+                duration_ms: 0
+            }),
+            Err(Error::InvalidMessage)
+        );
+
+        for bad in [
+            r#"{"type":"screen.start"}"#.to_string(),
+            format!(r#"{{"type":"screen.start","id":"{id}","extra":1}}"#),
+            r#"{"type":"screen.stop"}"#.to_string(),
+            format!(r#"{{"type":"screen.stop","id":"{id}","extra":1}}"#),
+            format!(
+                r#"{{"type":"screen.state","id":"{id}","allowed":false,"status":"live","can_control":false,"width":320,"height":640}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.state","id":"{id}","allowed":true,"status":"idle","can_control":true,"width":0,"height":0}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.state","id":"{id}","allowed":false,"status":"idle","can_control":true,"width":0,"height":0}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.state","id":"{id}","allowed":true,"status":"idle","can_control":false,"width":320,"height":640}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.state","id":"{id}","allowed":true,"status":"live","can_control":false,"width":1,"height":640}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.state","id":"{id}","allowed":true,"status":"live","can_control":false,"width":320,"height":4097}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.state","id":"{id}","allowed":true,"status":"unknown","can_control":false,"width":0,"height":0}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.state","id":"{id}","allowed":true,"status":"idle","can_control":false,"width":0,"height":0,"extra":1}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.frame","frame_id":1,"chunk":0,"total":1,"width":320,"height":640,"data":"{jpeg}"}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.frame","id":"{id}","frame_id":1,"chunk":0,"total":0,"width":320,"height":640,"data":"{jpeg}"}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.frame","id":"{id}","frame_id":1,"chunk":0,"total":9,"width":320,"height":640,"data":"{jpeg}"}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.frame","id":"{id}","frame_id":1,"chunk":1,"total":1,"width":320,"height":640,"data":"{jpeg}"}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.frame","id":"{id}","frame_id":1,"chunk":0,"total":1,"width":1,"height":640,"data":"{jpeg}"}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.frame","id":"{id}","frame_id":1,"chunk":0,"total":1,"width":320,"height":4097,"data":"{jpeg}"}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.frame","id":"{id}","frame_id":1,"chunk":0,"total":1,"width":320,"height":640,"data":""}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.frame","id":"{id}","frame_id":1,"chunk":0,"total":1,"width":320,"height":640,"data":"{not_jpeg}"}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.frame","id":"{id}","frame_id":1,"chunk":0,"total":1,"width":320,"height":640,"data":"!!!bad!!!"}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.frame","id":"{id}","frame_id":1,"chunk":0,"total":1,"width":320,"height":640,"data":"{over_chunk}"}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.frame","id":"{id}","frame_id":1,"chunk":0,"total":1,"width":320,"height":640,"data":"{jpeg}","extra":1}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.control","id":"{id}","control":{{"action":"tap","x":NaN,"y":0.5}}}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.control","id":"{id}","control":{{"action":"tap","x":Infinity,"y":0.5}}}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.control","id":"{id}","control":{{"action":"tap","x":-0.01,"y":0.5}}}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.control","id":"{id}","control":{{"action":"tap","x":1.01,"y":0.5}}}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.control","id":"{id}","control":{{"action":"swipe","x1":0.1,"y1":0.2,"x2":0.3,"y2":0.4,"duration_ms":0}}}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.control","id":"{id}","control":{{"action":"swipe","x1":0.1,"y1":0.2,"x2":0.3,"y2":0.4,"duration_ms":2001}}}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.control","id":"{id}","control":{{"action":"swipe","x1":0.1,"y1":0.2,"x2":1.5,"y2":0.4,"duration_ms":200}}}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.control","id":"{id}","control":{{"action":"type","text":"hi"}}}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.control","id":"{id}","control":{{"action":"back","extra":1}}}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.control","id":"{id}","control":{{"action":"back","x":0.5}}}}"#
+            ),
+            format!(
+                r#"{{"type":"screen.control","id":"{id}","control":{{"action":"home"}},"extra":1}}"#
+            ),
+        ] {
+            let result = Message::decode(bad.as_bytes());
+            assert!(
+                matches!(result, Err(Error::InvalidMessage | Error::TooLarge)),
+                "{bad}: {result:?}"
             );
         }
     }

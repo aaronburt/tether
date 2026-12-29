@@ -6,8 +6,11 @@ use std::{
 use crate::{
     CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, Error, FindState, ICONS,
     Initiator, KeyPair, LOCATION, LocationFix, MAX_CALLS, MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS,
-    Message, MessageId, NOTIFICATION_PULL, Notification, NotificationRef, PROTOCOL_VERSION,
-    PairingCode, PublicKey, RING, Refusal, RelayEvent, Role, Secret, Session, message::MAX_KEY,
+    MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, Message,
+    MessageId, NOTIFICATION_PULL, Notification, NotificationRef, PROTOCOL_VERSION, PairingCode,
+    PublicKey, RING, Refusal, RelayEvent, Role, SCREEN, SCREEN_CONTROL, ScreenControl,
+    ScreenFrameChunk, ScreenState, ScreenStatus, Secret, Session,
+    message::{JPEG_SOI, MAX_KEY},
 };
 
 const UNACKNOWLEDGED: usize = 100;
@@ -31,7 +34,7 @@ pub enum LinkState {
     Refused,
 }
 
-#[derive(Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, PartialEq, uniffi::Enum)]
 pub enum Step {
     Send { frame: Vec<u8> },
     Changed { state: LinkState },
@@ -40,6 +43,9 @@ pub enum Step {
     Ring { ring: bool },
     Locate { request: String },
     SetDnd { on: bool },
+    StartScreen,
+    StopScreen,
+    ScreenControl { control: ScreenControl },
     Reconnect,
 }
 
@@ -95,6 +101,9 @@ struct State {
     location_request: Option<MessageId>,
     dnd: DndState,
     desktop_can_dnd: bool,
+    screen: ScreenState,
+    desktop_shows_screen: bool,
+    desktop_controls_screen: bool,
 }
 
 fn icon_frame(
@@ -151,6 +160,12 @@ fn dnd_frame(session: &mut Session, state: DndState) -> Option<Step> {
     Some(Step::Send { frame })
 }
 
+fn screen_state_frame(session: &mut Session, state: ScreenState) -> Option<Step> {
+    let message = Message::screen_state(state).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
 fn secure(
     initiator: Initiator,
     reply: &[u8],
@@ -167,6 +182,8 @@ fn secure(
         RING.into(),
         LOCATION.into(),
         DND.into(),
+        SCREEN.into(),
+        SCREEN_CONTROL.into(),
     ])?;
     let mut steps = vec![Step::Send {
         frame: session.send(&hello)?,
@@ -233,6 +250,9 @@ impl PhoneChannel {
                 location_request: None,
                 dnd: DndState::default(),
                 desktop_can_dnd: false,
+                screen: ScreenState::default(),
+                desktop_shows_screen: false,
+                desktop_controls_screen: false,
             }),
         }))
     }
@@ -293,6 +313,8 @@ impl PhoneChannel {
                     state.desktop_can_locate = false;
                     state.location_request = None;
                     state.desktop_can_dnd = false;
+                    state.desktop_shows_screen = false;
+                    state.desktop_controls_screen = false;
                     state.link = Link::Secured(Box::new(session));
                     steps
                 }
@@ -341,6 +363,29 @@ impl PhoneChannel {
                         vec![Step::SetDnd { on }]
                     }
                 }
+                Ok(Message::ScreenStart { .. }) if state.desktop_shows_screen => {
+                    state.link = Link::Secured(session);
+                    if state.screen.allowed {
+                        vec![Step::StartScreen]
+                    } else {
+                        Vec::new()
+                    }
+                }
+                Ok(Message::ScreenStop { .. }) if state.desktop_shows_screen => {
+                    state.link = Link::Secured(session);
+                    vec![Step::StopScreen]
+                }
+                Ok(Message::ScreenControl { control, .. }) if state.desktop_controls_screen => {
+                    state.link = Link::Secured(session);
+                    if state.screen.allowed
+                        && state.screen.status == ScreenStatus::Live
+                        && state.screen.can_control
+                    {
+                        vec![Step::ScreenControl { control }]
+                    } else {
+                        Vec::new()
+                    }
+                }
                 Ok(Message::Welcome { features, .. }) => {
                     state.can_dismiss = features.iter().any(|feature| feature == DISMISS);
                     state.desktop_pulls_notifications =
@@ -360,11 +405,17 @@ impl PhoneChannel {
                         desktop_can_locate,
                         dnd,
                         desktop_can_dnd,
+                        screen,
+                        desktop_shows_screen,
+                        desktop_controls_screen,
                         ..
                     } = &mut *state;
                     *desktop_can_ring = features.iter().any(|feature| feature == RING);
                     *desktop_can_locate = features.iter().any(|feature| feature == LOCATION);
                     *desktop_can_dnd = features.iter().any(|feature| feature == DND);
+                    *desktop_shows_screen = features.iter().any(|feature| feature == SCREEN);
+                    *desktop_controls_screen = *desktop_shows_screen
+                        && features.iter().any(|feature| feature == SCREEN_CONTROL);
                     *desktop_shows_icons = features.iter().any(|feature| feature == ICONS);
                     *desktop_shows_calls = features.iter().any(|feature| feature == CALLS);
                     *desktop_shows_colors = features.iter().any(|feature| feature == COLORS);
@@ -389,6 +440,9 @@ impl PhoneChannel {
                     }
                     if *desktop_can_dnd {
                         steps.extend(dnd_frame(&mut session, *dnd));
+                    }
+                    if *desktop_shows_screen {
+                        steps.extend(screen_state_frame(&mut session, *screen));
                     }
                     state.link = Link::Secured(session);
                     steps
@@ -474,6 +528,77 @@ impl PhoneChannel {
             Link::Secured(session) if wanted => dnd_frame(session, dnd).into_iter().collect(),
             _ => Vec::new(),
         }
+    }
+
+    pub fn set_screen(&self, screen: ScreenState) -> Vec<Step> {
+        if !screen.is_valid() {
+            return Vec::new();
+        }
+        let mut state = self.state();
+        if state.screen == screen {
+            return Vec::new();
+        }
+        state.screen = screen;
+        let wanted = state.desktop_shows_screen;
+        match &mut state.link {
+            Link::Secured(session) if wanted => {
+                screen_state_frame(session, screen).into_iter().collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn send_screen_frame(
+        &self,
+        frame_id: u32,
+        width: u16,
+        height: u16,
+        jpeg: Vec<u8>,
+    ) -> Vec<Step> {
+        if !(2..=MAX_SCREEN_DIMENSION).contains(&width)
+            || !(2..=MAX_SCREEN_DIMENSION).contains(&height)
+            || jpeg.len() < JPEG_SOI.len()
+            || jpeg.len() > MAX_SCREEN_FRAME_BYTES
+            || !jpeg.starts_with(JPEG_SOI)
+        {
+            return Vec::new();
+        }
+        let mut state = self.state();
+        let State {
+            link,
+            screen,
+            desktop_shows_screen,
+            ..
+        } = &mut *state;
+        if !*desktop_shows_screen || !screen.allowed || screen.status != ScreenStatus::Live {
+            return Vec::new();
+        }
+        let Link::Secured(session) = link else {
+            return Vec::new();
+        };
+        let chunks: Vec<&[u8]> = jpeg.chunks(MAX_SCREEN_CHUNK).collect();
+        if chunks.is_empty() || chunks.len() > MAX_SCREEN_CHUNKS as usize {
+            return Vec::new();
+        }
+        let total = chunks.len() as u16;
+        let mut steps = Vec::with_capacity(chunks.len());
+        for (index, slice) in chunks.into_iter().enumerate() {
+            let Ok(message) = Message::screen_frame(ScreenFrameChunk {
+                frame_id,
+                chunk: index as u16,
+                total,
+                width,
+                height,
+                data: slice.to_vec(),
+            }) else {
+                return Vec::new();
+            };
+            let Ok(frame) = session.send(&message) else {
+                return Vec::new();
+            };
+            steps.push(Step::Send { frame });
+        }
+        steps
     }
 
     pub fn located(&self, request: String, fix: Option<LocationFix>) -> Vec<Step> {

@@ -24,6 +24,19 @@ several items on an emulator and with test clients, which does not replace one.
 | Clear mirrored notifications on the PC and phone together | Done | Verified by owner on a Windows PC and paired phone |
 | Reloading the desktop restores active mirrored notifications | Done | Verified by owner on a Windows PC and paired phone |
 
+## Milestone 5 checklist
+
+See [milestone-5.md](milestone-5.md) for scope, relay limits, Android 15+/16
+lifecycle and optional dual-gated screen control rules.
+
+| Item | State | Notes |
+| --- | --- | --- |
+| `screen.*` messages, `"screen"` / `"screen-control"` negotiation, `PhoneChannel::set_screen` / `send_screen_frame`, tests, fuzz seeds and [design.md](design.md) update | Partly | Built in `core/`; waiting for CI |
+| Desktop link bounded reassembly buffer, `tether-test` support and **Screen** view with read-only and control-enabled modes | Open | Planned in `m5/desktop-screen` |
+| Android `ScreenShareService` (`FOREGROUND_SERVICE_MEDIA_PROJECTION`), per-session consent, minimal `ScreenControlService` (`canPerformGestures="true"`, no `canRetrieveWindowContent`) and opt-in switches | Open | Planned in `m5/android-screen` |
+| On a real phone (Android 15+/16) and Windows PC, screen sharing runs smoothly over the relay and stops cleanly on revocation, Stop or link drop | Open | Requires real hardware |
+| On a real phone and PC, optional **Allow screen control** works only while sharing is live and stops immediately when either switch or Accessibility access is turned off | Open | Requires real hardware |
+
 ## Milestone 4 checklist
 
 See [milestone-4.md](milestone-4.md) for scope and Android 15+ design decisions.

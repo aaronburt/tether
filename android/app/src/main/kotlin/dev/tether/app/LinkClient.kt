@@ -145,6 +145,8 @@ class LinkClient(
 
                 is Step.SetDnd -> dnd(step.on)
 
+                Step.StartScreen, Step.StopScreen, is Step.ScreenControl -> Unit
+
                 Step.Reconnect -> return backOff()
             }
         }

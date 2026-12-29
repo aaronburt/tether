@@ -1,7 +1,8 @@
 use tether_core::{
     CALLS, COLORS, CallEntry, CallKind, ChannelId, DND, DndState, FindState, KeyPair, LOCATION,
-    LinkState, LocationFix, MAX_CALLS, Message, Notification, PairingCode, PhoneChannel, RING,
-    Responder, Secret, Step, generate_phone_keys,
+    LinkState, LocationFix, MAX_CALLS, MAX_SCREEN_CHUNK, MAX_SCREEN_FRAME_BYTES, Message,
+    Notification, PairingCode, PhoneChannel, RING, Responder, SCREEN, SCREEN_CONTROL,
+    ScreenControl, ScreenState, ScreenStatus, Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -701,4 +702,279 @@ fn dnd_commands_enforce_availability_and_manual_dnd_rules() {
             .received_frame(session.send(&refused_off).unwrap())
             .is_empty()
     );
+}
+
+fn screen_states(messages: &[Message]) -> Vec<ScreenState> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::ScreenState {
+                allowed,
+                status,
+                can_control,
+                width,
+                height,
+                ..
+            } => Some(ScreenState {
+                allowed: *allowed,
+                status: *status,
+                can_control: *can_control,
+                width: *width,
+                height: *height,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+fn welcome_screen(
+    session: &mut tether_core::Session,
+    channel: &PhoneChannel,
+    with_control: bool,
+) -> Vec<Message> {
+    let mut features = vec![SCREEN.into()];
+    if with_control {
+        features.push(SCREEN_CONTROL.into());
+    }
+    let welcome = Message::welcome(features).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    received(session, &steps)
+}
+
+#[test]
+fn screen_commands_require_negotiation_and_do_not_carry_over() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    for command in [
+        Message::screen_start().unwrap(),
+        Message::screen_stop().unwrap(),
+        Message::screen_control(ScreenControl::Home).unwrap(),
+    ] {
+        let mut s = secured(&desktop, &code, &channel);
+        assert_eq!(
+            channel.received_frame(s.send(&command).unwrap()),
+            vec![Step::Reconnect]
+        );
+    }
+
+    let only_control = Message::welcome(vec![SCREEN_CONTROL.into()]).unwrap();
+    channel.received_frame(session.send(&only_control).unwrap());
+    assert_eq!(
+        channel.received_frame(
+            session
+                .send(&Message::screen_control(ScreenControl::Back).unwrap())
+                .unwrap()
+        ),
+        vec![Step::Reconnect]
+    );
+
+    let mut view_only = secured(&desktop, &code, &channel);
+    welcome_screen(&mut view_only, &channel, false);
+    assert_eq!(
+        channel.received_frame(
+            view_only
+                .send(&Message::screen_control(ScreenControl::Back).unwrap())
+                .unwrap()
+        ),
+        vec![Step::Reconnect]
+    );
+
+    let mut next = secured(&desktop, &code, &channel);
+    assert_eq!(
+        channel.received_frame(next.send(&Message::screen_start().unwrap()).unwrap()),
+        vec![Step::Reconnect]
+    );
+}
+
+#[test]
+fn screen_control_enforces_strict_dual_gate_and_skips_unacknowledged() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    assert_eq!(
+        screen_states(&welcome_screen(&mut session, &channel, true)),
+        vec![ScreenState::default()]
+    );
+
+    assert!(
+        channel
+            .received_frame(session.send(&Message::screen_start().unwrap()).unwrap())
+            .is_empty()
+    );
+    assert!(
+        channel
+            .received_frame(
+                session
+                    .send(&Message::screen_control(ScreenControl::Back).unwrap())
+                    .unwrap()
+            )
+            .is_empty()
+    );
+
+    let allowed_idle = ScreenState {
+        allowed: true,
+        status: ScreenStatus::Idle,
+        can_control: false,
+        width: 0,
+        height: 0,
+    };
+    assert_eq!(
+        screen_states(&received(&mut session, &channel.set_screen(allowed_idle))),
+        vec![allowed_idle]
+    );
+    assert_eq!(
+        channel.received_frame(session.send(&Message::screen_start().unwrap()).unwrap()),
+        vec![Step::StartScreen]
+    );
+    assert!(
+        channel
+            .received_frame(
+                session
+                    .send(&Message::screen_control(ScreenControl::Back).unwrap())
+                    .unwrap()
+            )
+            .is_empty()
+    );
+
+    let live_read_only = ScreenState {
+        allowed: true,
+        status: ScreenStatus::Live,
+        can_control: false,
+        width: 486,
+        height: 1080,
+    };
+    received(&mut session, &channel.set_screen(live_read_only));
+    assert!(
+        channel
+            .received_frame(
+                session
+                    .send(&Message::screen_control(ScreenControl::Home).unwrap())
+                    .unwrap()
+            )
+            .is_empty()
+    );
+
+    let live_control = ScreenState {
+        can_control: true,
+        ..live_read_only
+    };
+    received(&mut session, &channel.set_screen(live_control));
+    let tap = ScreenControl::Tap { x: 0.4, y: 0.6 };
+    assert_eq!(
+        channel.received_frame(
+            session
+                .send(&Message::screen_control(tap.clone()).unwrap())
+                .unwrap()
+        ),
+        vec![Step::ScreenControl { control: tap }]
+    );
+    assert_eq!(
+        channel.received_frame(session.send(&Message::screen_stop().unwrap()).unwrap()),
+        vec![Step::StopScreen]
+    );
+
+    assert!(
+        channel
+            .set_screen(ScreenState {
+                allowed: false,
+                status: ScreenStatus::Live,
+                can_control: false,
+                width: 486,
+                height: 1080,
+            })
+            .is_empty()
+    );
+    assert!(
+        channel
+            .set_screen(ScreenState {
+                allowed: true,
+                status: ScreenStatus::Idle,
+                can_control: true,
+                width: 0,
+                height: 0,
+            })
+            .is_empty()
+    );
+
+    received(&mut session, &channel.set_screen(allowed_idle));
+    assert!(
+        channel
+            .received_frame(
+                session
+                    .send(&Message::screen_control(ScreenControl::Recents).unwrap())
+                    .unwrap()
+            )
+            .is_empty()
+    );
+    assert_eq!(channel.unacknowledged(), 0);
+}
+
+#[test]
+fn screen_frames_chunk_without_touching_unacknowledged_and_drop_invalid() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    welcome_screen(&mut session, &channel, false);
+
+    let mut jpeg = vec![0x55u8; MAX_SCREEN_CHUNK * 2 + 123];
+    jpeg[0] = 0xff;
+    jpeg[1] = 0xd8;
+
+    assert!(
+        channel
+            .send_screen_frame(1, 486, 1080, jpeg.clone())
+            .is_empty()
+    );
+
+    let live = ScreenState {
+        allowed: true,
+        status: ScreenStatus::Live,
+        can_control: false,
+        width: 486,
+        height: 1080,
+    };
+    received(&mut session, &channel.set_screen(live));
+
+    let note_steps = channel.notify(note());
+    received(&mut session, &note_steps);
+    assert_eq!(channel.unacknowledged(), 1);
+
+    let frame_steps = channel.send_screen_frame(9, 486, 1080, jpeg.clone());
+    assert_eq!(frame_steps.len(), 3);
+    let messages = received(&mut session, &frame_steps);
+    let mut reassembled = Vec::new();
+    for (idx, message) in messages.iter().enumerate() {
+        let Message::ScreenFrame {
+            frame_id,
+            chunk,
+            total,
+            width,
+            height,
+            data,
+            ..
+        } = message
+        else {
+            panic!("expected screen.frame, got {message:?}");
+        };
+        assert_eq!(*frame_id, 9);
+        assert_eq!(*chunk, idx as u16);
+        assert_eq!(*total, 3);
+        assert_eq!((*width, *height), (486, 1080));
+        reassembled.extend_from_slice(&Message::screen_chunk_bytes(data, *chunk).unwrap());
+    }
+    assert_eq!(reassembled, jpeg);
+    assert_eq!(channel.unacknowledged(), 1);
+
+    let mut oversized = vec![0u8; MAX_SCREEN_FRAME_BYTES + 1];
+    oversized[0] = 0xff;
+    oversized[1] = 0xd8;
+    assert!(
+        channel
+            .send_screen_frame(10, 486, 1080, oversized)
+            .is_empty()
+    );
+    assert!(
+        channel
+            .send_screen_frame(11, 486, 1080, b"nope".to_vec())
+            .is_empty()
+    );
+    assert!(channel.send_screen_frame(12, 1, 1080, jpeg).is_empty());
 }
