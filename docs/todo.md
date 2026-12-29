@@ -46,7 +46,7 @@ See [milestone-2.md](milestone-2.md) for scope and decisions.
 
 | Item | State | Notes |
 | --- | --- | --- |
-| `call.logged` message, `"calls"` feature negotiation, `PhoneChannel::set_calls`, tests, fuzz seed and [design.md](design.md) update | Open | |
+| `call.logged` message, `"calls"` feature negotiation, `PhoneChannel::set_calls`, tests, fuzz seed and [design.md](design.md) update | Done | Unit, crypto and phone tests pass and the fuzz seed is added |
 | Windows app negotiates `"calls"` and shows the latest 50 calls in a **Calls** section (in memory only) | Open | |
 | Android requests `READ_CALL_LOG` and optional `READ_CONTACTS` behind a global **Share call log** switch and watches `CallLog.Calls.CONTENT_URI` | Open | |
 | End-to-end test delivers a call log entry from the emulator to the desktop client | Open | |

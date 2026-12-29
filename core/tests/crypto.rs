@@ -1,7 +1,7 @@
 use proptest::prelude::*;
 use tether_core::{
-    ChannelId, Error, Initiator, KeyPair, MAX_FRAME, Message, Notification, Responder, Secret,
-    Session, core_self_test,
+    CallEntry, CallKind, ChannelId, Error, Initiator, KeyPair, MAX_FRAME, Message, Notification,
+    Responder, Secret, Session, core_self_test,
 };
 
 struct Desktop {
@@ -211,12 +211,48 @@ fn reflected_frames_are_rejected() {
     assert_eq!(link.phone.receive(&frame), Err(Error::Decrypt));
 }
 
+fn call(key: &str) -> Message {
+    Message::call_logged(CallEntry {
+        key: key.into(),
+        number: "555-0199".into(),
+        name: "Example Caller".into(),
+        kind: CallKind::Missed,
+        time: 1_700_000_000_000,
+        duration: 0,
+    })
+    .unwrap()
+}
+
 #[test]
 fn each_side_may_only_send_its_own_message_types() {
     let mut link = connect(&KeyPair::generate().unwrap(), &Desktop::new());
     assert_eq!(link.desktop.send(&note("x")), Err(Error::InvalidMessage));
+    assert_eq!(link.desktop.send(&call("1")), Err(Error::InvalidMessage));
     let ack = Message::ack(note("x").id().clone()).unwrap();
     assert_eq!(link.phone.send(&ack), Err(Error::InvalidMessage));
+}
+
+#[test]
+fn call_logged_tampering_replay_and_oversized_key_are_rejected() {
+    let phone = KeyPair::generate().unwrap();
+    let desktop = Desktop::new();
+    let message = call("1");
+
+    let mut link = connect(&phone, &desktop);
+    let mut altered = link.phone.send(&message).unwrap();
+    altered[0] ^= 1;
+    assert_eq!(link.desktop.receive(&altered), Err(Error::Decrypt));
+
+    let mut link = connect(&phone, &desktop);
+    let frame = link.phone.send(&message).unwrap();
+    assert_eq!(link.desktop.receive(&frame).unwrap(), message);
+    assert_eq!(link.desktop.receive(&frame), Err(Error::Decrypt));
+
+    let mut link = connect(&phone, &desktop);
+    assert_eq!(
+        link.phone.send(&call(&"k".repeat(513))),
+        Err(Error::InvalidMessage)
+    );
 }
 
 #[test]

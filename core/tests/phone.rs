@@ -1,6 +1,6 @@
 use tether_core::{
-    ChannelId, KeyPair, LinkState, Message, Notification, PairingCode, PhoneChannel, Responder,
-    Secret, Step, generate_phone_keys,
+    CALLS, CallEntry, CallKind, ChannelId, KeyPair, LinkState, MAX_CALLS, Message, Notification,
+    PairingCode, PhoneChannel, Responder, Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -97,9 +97,11 @@ fn secured(desktop: &KeyPair, code: &PairingCode, channel: &PhoneChannel) -> tet
     let steps = channel.received_frame(reply);
     let (mut session, _, hello) = pending.confirm(sent(&steps)).unwrap();
     received(&mut session, &steps[1..]);
-    assert!(
-        matches!(hello, Message::Hello { features, .. } if features.contains(&"icons".to_string()))
-    );
+    assert!(matches!(
+        hello,
+        Message::Hello { features, .. }
+            if features.contains(&"icons".to_string()) && features.contains(&CALLS.to_string())
+    ));
     session
 }
 
@@ -108,6 +110,27 @@ fn received(session: &mut tether_core::Session, steps: &[Step]) -> Vec<Message> 
         .iter()
         .filter_map(|step| match step {
             Step::Send { frame } => Some(session.receive(frame).unwrap()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn call(key: &str) -> CallEntry {
+    CallEntry {
+        key: key.into(),
+        number: "555-0199".into(),
+        name: "Example Caller".into(),
+        kind: CallKind::Missed,
+        time: 1_700_000_000_000,
+        duration: 0,
+    }
+}
+
+fn call_keys(messages: &[Message]) -> Vec<String> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::CallLogged { key, .. } => Some(key.clone()),
             _ => None,
         })
         .collect()
@@ -146,4 +169,96 @@ fn each_icon_is_sent_once_a_session_to_a_desktop_that_asks() {
             Some(Message::NotificationPosted { .. })
         ));
     }
+}
+
+#[test]
+fn a_desktop_that_omits_calls_is_sent_none() {
+    let (desktop, code, channel) = setup();
+    assert!(channel.set_calls(vec![call("1")]).is_empty());
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome = Message::welcome(vec!["icons".into()]).unwrap();
+    let answer = channel.received_frame(session.send(&welcome).unwrap());
+    assert!(received(&mut session, &answer).is_empty());
+    assert!(channel.set_calls(vec![call("2"), call("1")]).is_empty());
+}
+
+#[test]
+fn calls_are_capped_deduped_resent_on_reconnect_and_cleared() {
+    let (desktop, code, channel) = setup();
+    let mut initial: Vec<CallEntry> = (0..60).map(|i| call(&i.to_string())).collect();
+    initial[0] = call(&"k".repeat(513));
+    assert!(channel.set_calls(initial).is_empty());
+    let expected: Vec<String> = (1..MAX_CALLS).map(|i| i.to_string()).collect();
+
+    for round in 0..2 {
+        let mut session = secured(&desktop, &code, &channel);
+        let welcome = Message::welcome(vec![CALLS.into()]).unwrap();
+        let answer = channel.received_frame(session.send(&welcome).unwrap());
+        let sent_keys = call_keys(&received(&mut session, &answer));
+        if round == 0 {
+            assert_eq!(sent_keys, expected);
+            assert!(
+                channel
+                    .set_calls((1..MAX_CALLS).map(|i| call(&i.to_string())).collect())
+                    .is_empty()
+            );
+            let mut with_new: Vec<CallEntry> = vec![call("new")];
+            with_new.extend((1..MAX_CALLS).map(|i| call(&i.to_string())));
+            let live = received(&mut session, &channel.set_calls(with_new));
+            assert_eq!(call_keys(&live), vec!["new".to_string()]);
+            let batch_r: Vec<CallEntry> = (0..MAX_CALLS).map(|i| call(&format!("r{i}"))).collect();
+            assert_eq!(
+                call_keys(&received(&mut session, &channel.set_calls(batch_r))).len(),
+                MAX_CALLS
+            );
+        } else {
+            let expected_after: Vec<String> = (0..MAX_CALLS).map(|i| format!("r{i}")).collect();
+            assert_eq!(sent_keys, expected_after);
+        }
+    }
+
+    assert!(channel.set_calls(Vec::new()).is_empty());
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome = Message::welcome(vec![CALLS.into()]).unwrap();
+    let answer = channel.received_frame(session.send(&welcome).unwrap());
+    assert!(received(&mut session, &answer).is_empty());
+}
+
+#[test]
+fn calls_do_not_enter_or_evict_the_unacknowledged_queue() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome = Message::welcome(vec![CALLS.into()]).unwrap();
+    channel.received_frame(session.send(&welcome).unwrap());
+
+    let batch: Vec<CallEntry> = (0..60).map(|i| call(&i.to_string())).collect();
+    let sent_calls = received(&mut session, &channel.set_calls(batch));
+    assert_eq!(call_keys(&sent_calls).len(), MAX_CALLS);
+    assert_eq!(channel.unacknowledged(), 0);
+
+    for i in 0..80 {
+        let mut n = note();
+        n.key = format!("n{i}");
+        received(&mut session, &channel.notify(n));
+    }
+    assert_eq!(channel.unacknowledged(), 80);
+
+    let extra: Vec<CallEntry> = (60..110).map(|i| call(&i.to_string())).collect();
+    let sent_extra = received(&mut session, &channel.set_calls(extra));
+    assert_eq!(call_keys(&sent_extra).len(), MAX_CALLS);
+    assert_eq!(channel.unacknowledged(), 80);
+
+    let greeting = channel.received_text(PRESENT.into());
+    let (pending, reply) =
+        Responder::accept(&desktop, &code.psk, &code.channel, None, sent(&greeting)).unwrap();
+    let steps = channel.received_frame(reply);
+    let (mut next, _, _) = pending.confirm(sent(&steps)).unwrap();
+    let replayed_notes = received(&mut next, &steps[1..])
+        .into_iter()
+        .filter(|m| matches!(m, Message::NotificationPosted { .. }))
+        .count();
+    assert_eq!(replayed_notes, 80);
+    let welcome = Message::welcome(vec![CALLS.into()]).unwrap();
+    let answer = channel.received_frame(next.send(&welcome).unwrap());
+    assert_eq!(call_keys(&received(&mut next, &answer)).len(), MAX_CALLS);
 }
