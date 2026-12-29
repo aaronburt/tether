@@ -4,8 +4,9 @@ use std::{
 };
 
 use crate::{
-    ClientRequest, Error, ICONS, Initiator, KeyPair, MAX_ICON, Message, Notification,
-    PROTOCOL_VERSION, PairingCode, PublicKey, Refusal, RelayEvent, Role, Secret, Session,
+    CALLS, CallEntry, ClientRequest, Error, ICONS, Initiator, KeyPair, MAX_CALLS, MAX_ICON,
+    Message, Notification, PROTOCOL_VERSION, PairingCode, PublicKey, Refusal, RelayEvent, Role,
+    Secret, Session, message::MAX_KEY,
 };
 
 const UNACKNOWLEDGED: usize = 100;
@@ -69,6 +70,9 @@ struct State {
     icons: HashMap<String, Vec<u8>>,
     desktop_shows_icons: bool,
     icons_sent: HashSet<String>,
+    calls: Vec<CallEntry>,
+    desktop_shows_calls: bool,
+    calls_sent: HashSet<String>,
 }
 
 fn icon_frame(
@@ -87,13 +91,27 @@ fn icon_frame(
     Some(Step::Send { frame })
 }
 
+fn call_frame(
+    session: &mut Session,
+    entry: &CallEntry,
+    sent: &mut HashSet<String>,
+) -> Option<Step> {
+    if sent.contains(&entry.key) {
+        return None;
+    }
+    let message = Message::call_logged(entry.clone()).ok()?;
+    let frame = session.send(&message).ok()?;
+    sent.insert(entry.key.clone());
+    Some(Step::Send { frame })
+}
+
 fn secure(
     initiator: Initiator,
     reply: &[u8],
     unacknowledged: &VecDeque<Message>,
 ) -> Result<(Session, Vec<Step>), Error> {
     let mut session = initiator.finish(reply)?;
-    let hello = Message::hello(vec!["notifications".into(), ICONS.into()])?;
+    let hello = Message::hello(vec!["notifications".into(), ICONS.into(), CALLS.into()])?;
     let mut steps = vec![Step::Send {
         frame: session.send(&hello)?,
     }];
@@ -145,6 +163,9 @@ impl PhoneChannel {
                 icons: HashMap::new(),
                 desktop_shows_icons: false,
                 icons_sent: HashSet::new(),
+                calls: Vec::new(),
+                desktop_shows_calls: false,
+                calls_sent: HashSet::new(),
             }),
         }))
     }
@@ -195,6 +216,8 @@ impl PhoneChannel {
                 Ok((session, steps)) => {
                     state.desktop_shows_icons = false;
                     state.icons_sent.clear();
+                    state.desktop_shows_calls = false;
+                    state.calls_sent.clear();
                     state.link = Link::Secured(Box::new(session));
                     steps
                 }
@@ -212,15 +235,24 @@ impl PhoneChannel {
                         icons,
                         desktop_shows_icons,
                         icons_sent,
+                        calls,
+                        desktop_shows_calls,
+                        calls_sent,
                         ..
                     } = &mut *state;
                     *desktop_shows_icons = features.iter().any(|feature| feature == ICONS);
+                    *desktop_shows_calls = features.iter().any(|feature| feature == CALLS);
                     let mut steps = Vec::new();
                     if *desktop_shows_icons {
                         for message in unacknowledged.iter() {
                             if let Message::NotificationPosted { app, .. } = message {
                                 steps.extend(icon_frame(&mut session, app, icons, icons_sent));
                             }
+                        }
+                    }
+                    if *desktop_shows_calls {
+                        for entry in calls.iter() {
+                            steps.extend(call_frame(&mut session, entry, calls_sent));
                         }
                     }
                     state.link = Link::Secured(session);
@@ -241,6 +273,32 @@ impl PhoneChannel {
             state.icons_sent.remove(&app);
             state.icons.insert(app, png);
         }
+    }
+
+    pub fn set_calls(&self, mut calls: Vec<CallEntry>) -> Vec<Step> {
+        calls.truncate(MAX_CALLS);
+        calls.retain(|entry| entry.key.len() <= MAX_KEY);
+        let mut state = self.state();
+        let State {
+            link,
+            calls: cached,
+            desktop_shows_calls,
+            calls_sent,
+            ..
+        } = &mut *state;
+        *cached = calls;
+        calls_sent.retain(|key| cached.iter().any(|entry| &entry.key == key));
+        let Link::Secured(session) = link else {
+            return Vec::new();
+        };
+        if !*desktop_shows_calls {
+            return Vec::new();
+        }
+        let mut steps = Vec::new();
+        for entry in cached.iter() {
+            steps.extend(call_frame(session, entry, calls_sent));
+        }
+        steps
     }
 
     pub fn notify(&self, notification: Notification) -> Vec<Step> {
@@ -290,6 +348,7 @@ impl PhoneChannel {
             icons,
             desktop_shows_icons,
             icons_sent,
+            ..
         } = &mut *state;
         let Link::Secured(session) = link else {
             return Vec::new();

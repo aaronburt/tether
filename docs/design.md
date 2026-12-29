@@ -77,12 +77,19 @@ fields are rejected, and each side may send only its own types.
 | `notification.posted` | Phone to desktop | `key`, `app`, `title`, `text`, `time` |
 | `notification.removed` | Phone to desktop | `key` |
 | `app.icon` | Phone to desktop | `app`, `png` (base64, at most 32 KiB decoded) |
+| `call.logged` | Phone to desktop | `key`, `number`, `name`, `kind`, `time`, `duration` |
 | `ack` | Desktop to phone | `of` |
 
-Long text is cut to fit. The phone keeps up to 100 unacknowledged messages in
-memory and resends them after reconnecting. The desktop remembers recent IDs and
-shows a resent message once. Icons are sent only to a desktop that asks for them
-through `hello` and `welcome`.
+Long text is cut to fit. For `call.logged`, `key` is at most 512 bytes,
+`number` at most 64 bytes and `name` at most 128 bytes; `kind` is one of
+`incoming`, `outgoing`, `missed`, `rejected`, `blocked`, `voicemail` or `other`,
+`time` is Unix milliseconds and `duration` is seconds. The phone keeps up to 100
+unacknowledged notification messages in memory and resends them after
+reconnecting. `call.logged` skips that queue so call updates cannot crowd out
+notifications; instead, reconnecting resends the phone's latest 50 calls. The
+desktop remembers recent IDs and shows a resent message once. Icons and calls
+are sent only to a desktop that asks for them (`"icons"`, `"calls"`) through
+`hello` and `welcome`.
 
 Optional behaviour is negotiated through `features`, so an older app on one side
 keeps working with a newer one on the other. A breaking change raises

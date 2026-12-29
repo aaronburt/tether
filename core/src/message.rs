@@ -3,14 +3,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Error, MAX_PLAINTEXT, Role};
 
-const MAX_KEY: usize = 512;
+pub(crate) const MAX_KEY: usize = 512;
 const MAX_APP: usize = 256;
 const MAX_TITLE: usize = 1024;
 const MAX_TEXT: usize = 8192;
+const MAX_NUMBER: usize = 64;
+const MAX_NAME: usize = 128;
 const MAX_FEATURES: usize = 16;
 const MAX_FEATURE: usize = 32;
 pub const MAX_ICON: usize = 32 * 1024;
+pub const MAX_CALLS: usize = 50;
 pub const ICONS: &str = "icons";
+pub const CALLS: &str = "calls";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 fn png_of(encoded: &str) -> Option<Vec<u8>> {
@@ -51,6 +55,28 @@ pub struct Notification {
     pub time: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum CallKind {
+    Incoming,
+    Outgoing,
+    Missed,
+    Rejected,
+    Blocked,
+    Voicemail,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CallEntry {
+    pub key: String,
+    pub number: String,
+    pub name: String,
+    pub kind: CallKind,
+    pub time: i64,
+    pub duration: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum Message {
@@ -82,6 +108,16 @@ pub enum Message {
         id: MessageId,
         app: String,
         png: String,
+    },
+    #[serde(rename = "call.logged")]
+    CallLogged {
+        id: MessageId,
+        key: String,
+        number: String,
+        name: String,
+        kind: CallKind,
+        time: i64,
+        duration: u64,
     },
 }
 
@@ -142,6 +178,18 @@ impl Message {
         })
     }
 
+    pub fn call_logged(entry: CallEntry) -> Result<Self, Error> {
+        Ok(Self::CallLogged {
+            id: MessageId::generate()?,
+            key: entry.key,
+            number: cut(entry.number, MAX_NUMBER),
+            name: cut(entry.name, MAX_NAME),
+            kind: entry.kind,
+            time: entry.time,
+            duration: entry.duration,
+        })
+    }
+
     pub fn icon_bytes(png: &str) -> Option<Vec<u8>> {
         png_of(png)
     }
@@ -157,7 +205,8 @@ impl Message {
             | Self::NotificationRemoved { id, .. }
             | Self::Ack { id, .. }
             | Self::Welcome { id, .. }
-            | Self::AppIcon { id, .. } => id,
+            | Self::AppIcon { id, .. }
+            | Self::CallLogged { id, .. } => id,
         }
     }
 
@@ -188,6 +237,9 @@ impl Message {
             Self::NotificationRemoved { key, .. } => key.len() <= MAX_KEY,
             Self::Ack { of, .. } => of.is_valid(),
             Self::AppIcon { app, png, .. } => app.len() <= MAX_APP && png_of(png).is_some(),
+            Self::CallLogged {
+                key, number, name, ..
+            } => key.len() <= MAX_KEY && number.len() <= MAX_NUMBER && name.len() <= MAX_NAME,
         };
         if fits && self.id().is_valid() {
             Ok(())
@@ -248,6 +300,78 @@ mod tests {
             format!(r#"{{"type":"sms","id":"{id}"}}"#),
             format!(r#"{{"type":"hello","id":"{id}","features":[],"extra":1}}"#),
             r#"{"type":"hello","id":"short","features":[]}"#.to_string(),
+        ] {
+            assert_eq!(
+                Message::decode(bad.as_bytes()),
+                Err(Error::InvalidMessage),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn call_logged_worst_case_escaping_still_fits_one_frame() {
+        let long = "\u{1}".repeat(2_000);
+        let message = Message::call_logged(CallEntry {
+            key: "\u{1}".repeat(MAX_KEY),
+            number: long.clone(),
+            name: long,
+            kind: CallKind::Voicemail,
+            time: i64::MIN,
+            duration: u64::MAX,
+        })
+        .unwrap();
+        let bytes = message.encode().unwrap();
+        assert_eq!(Message::decode(&bytes).unwrap(), message);
+    }
+
+    #[test]
+    fn call_logged_round_trips_every_kind_and_rejects_bad_input() {
+        for (kind, wire) in [
+            (CallKind::Incoming, "incoming"),
+            (CallKind::Outgoing, "outgoing"),
+            (CallKind::Missed, "missed"),
+            (CallKind::Rejected, "rejected"),
+            (CallKind::Blocked, "blocked"),
+            (CallKind::Voicemail, "voicemail"),
+            (CallKind::Other, "other"),
+        ] {
+            let message = Message::call_logged(CallEntry {
+                key: "1".into(),
+                number: "555-0199".into(),
+                name: "Example Caller".into(),
+                kind,
+                time: 1_700_000_000_000,
+                duration: 42,
+            })
+            .unwrap();
+            let bytes = message.encode().unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(json["type"], "call.logged");
+            assert_eq!(json["kind"], wire);
+            assert_eq!(Message::decode(&bytes).unwrap(), message);
+        }
+
+        let id = "0".repeat(32);
+        let over_key = "k".repeat(MAX_KEY + 1);
+        let over_number = "5".repeat(MAX_NUMBER + 1);
+        let over_name = "a".repeat(MAX_NAME + 1);
+        for bad in [
+            format!(
+                r#"{{"type":"call.logged","id":"{id}","key":"1","number":"555-0199","name":"","kind":"unknown","time":0,"duration":0}}"#
+            ),
+            format!(
+                r#"{{"type":"call.logged","id":"{id}","key":"1","number":"555-0199","name":"","kind":"missed","time":0,"duration":0,"extra":1}}"#
+            ),
+            format!(
+                r#"{{"type":"call.logged","id":"{id}","key":"{over_key}","number":"555-0199","name":"","kind":"missed","time":0,"duration":0}}"#
+            ),
+            format!(
+                r#"{{"type":"call.logged","id":"{id}","key":"1","number":"{over_number}","name":"","kind":"missed","time":0,"duration":0}}"#
+            ),
+            format!(
+                r#"{{"type":"call.logged","id":"{id}","key":"1","number":"555-0199","name":"{over_name}","kind":"missed","time":0,"duration":0}}"#
+            ),
         ] {
             assert_eq!(
                 Message::decode(bad.as_bytes()),
