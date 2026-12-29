@@ -43,6 +43,8 @@ class EndToEndTest {
         app.choices.ringPhone = false
         app.choices.shareLocation = false
         app.choices.allowDnd = false
+        app.choices.allowScreen = false
+        app.choices.allowScreenControl = false
         shell("cmd notification post -t Tether tether-e2e-before-link tether-e2e-before-link")
         shell("cmd notification allow_listener ${app.packageName}/${app.packageName}.NotificationForwarder")
         await("notification listener") {
@@ -69,6 +71,7 @@ class EndToEndTest {
             aCallThroughTheObserver()
             theDesktopsRingAndFindThePhone()
             theDesktopsControlDoNotDisturb()
+            theDesktopsSeeScreenSharingToggle()
         }
     }
 
@@ -231,6 +234,21 @@ class EndToEndTest {
             LinkService.refresh(app)
             shell("cmd notification set_dnd off")
             shell("cmd notification disallow_dnd ${app.packageName}")
+        }
+    }
+
+    private fun theDesktopsSeeScreenSharingToggle() {
+        try {
+            app.choices.allowScreen = true
+            LinkService.refresh(app)
+            SystemClock.sleep(SETTLE)
+            app.choices.allowScreen = false
+            LinkService.refresh(app)
+            SystemClock.sleep(SETTLE)
+        } finally {
+            app.choices.allowScreen = false
+            app.choices.allowScreenControl = false
+            LinkService.refresh(app)
         }
     }
 

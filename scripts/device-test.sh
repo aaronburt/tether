@@ -96,6 +96,7 @@ for desktop in a b; do
     grep -q '^dnd available=true on=true can_turn_off=true$' "$log"
     grep -q '^dnd available=true on=false can_turn_off=false$' "$log"
     grep -q '^dnd available=true on=true can_turn_off=false$' "$log"
+    grep -q '^screen allowed=true status=Idle can_control=false size=0x0$' "$log"
     grep -q '^screen allowed=false status=Idle can_control=false size=0x0$' "$log"
     echo "desktop $desktop received all $(wc -l <"$work/sent") payloads and $(wc -l <"$work/calls-sent") call entry, each once"
 done
