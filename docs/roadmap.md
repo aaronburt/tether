@@ -10,12 +10,12 @@ until the current one passes.
 | --- | --- | --- |
 | 1 | Connection, encryption, basic notifications | Every item in the [milestone 1 checklist](todo.md#milestone-1-checklist) passes |
 | 2 | Call log | Recent calls appear on the desktop |
-| 3 | Location | The desktop shows the phone's location when the user has switched it on |
+| 3 | Location and ringing | The desktop shows the phone's location on a map and can ring it, each only when switched on |
 | 4 | Do not disturb | The desktop can turn it on and off again |
 | 5 | Screen sharing | A viewer at the desktop can watch the phone screen when the user allows it |
 | 6 | File transfer | A large file survives a dropped connection |
 
-Later, not yet ordered: SMS, ring the phone, media controls, two-factor codes
+Later, not yet ordered: SMS, media controls, two-factor codes
 through Shizuku and a Linux desktop build.
 
 Kept in mind but not in scope: a phone may also pair with agents that receive its

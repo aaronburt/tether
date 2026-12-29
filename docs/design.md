@@ -83,6 +83,10 @@ fields are rejected, and each side may send only its own types.
 | `app.icon` | Phone to desktop | `app`, `png` (base64, at most 32 KiB decoded) |
 | `call.logged` | Phone to desktop | `key`, `number`, `name`, `kind`, `time`, `duration` |
 | `phone.colors` | Phone to desktop | `colors` (up to 3 numbers, each `0x000000` to `0xFFFFFF`) |
+| `phone.find` | Phone to desktop | `ring`, `ringing`, `location` (booleans) |
+| `phone.ring` | Desktop to phone | `ring` (start or stop) |
+| `phone.locate` | Desktop to phone | |
+| `phone.location` | Phone to desktop | `of`, `fix` (`latitude_e7`, `longitude_e7`, `accuracy`, `time`) or `null` |
 | `ack` | Desktop to phone | `of` |
 
 Long text is cut to fit. For `call.logged`, `key` is at most 512 bytes,
@@ -123,6 +127,38 @@ read the notification shade, it reports `available: false` and the desktop
 keeps its list. Responses skip the live retry queue and expire with the
 connection or after 15 seconds.
 
+## Ringing and location
+
+Both are off until switched on in the Android app, and each is negotiated
+separately as `"ring"` and `"location"`. The switches apply to every paired PC.
+
+- `phone.find` tells a PC what is switched on and whether the phone is ringing.
+  It is sent after `welcome` and again on every change, and is not
+  acknowledged.
+- `phone.ring` plays the alarm sound at full alarm volume. It stops on a
+  `phone.ring` with `ring: false` from any paired PC, from the phone's
+  notification, when the switch is turned off, or after 60 seconds. A request
+  to start is ignored while the switch is off.
+- `phone.locate` asks for one position. The phone reads its location only for
+  such a request and answers only the PC that asked, with the request's ID in
+  `of`. It answers `fix: null` when the switch is off or Android gives no
+  position. The desktop ignores a `phone.location` it did not ask for and gives
+  up after 45 seconds.
+- Latitude and longitude are whole numbers of 1e-7 degrees and are rejected
+  outside the globe. `accuracy` is in metres and `time` is Unix milliseconds.
+- Neither command is queued or resent. A phone that receives one from a desktop
+  that did not negotiate it ends the session.
+- The desktop keeps the last position in memory only and forgets it when the
+  phone reports that location sharing is off, or on unpairing.
+
+Anyone holding a paired, unlocked PC can ring the phone and see where it is
+while the switches are on.
+
+The relay sees none of this. The map tiles are not end-to-end encrypted: the
+desktop downloads them from `tile.openstreetmap.org` while **Find phone** is
+open, so that server learns the PC's address and roughly which area is being
+viewed.
+
 Optional behaviour is negotiated through `features`, so an older app on one side
 keeps working with a newer one on the other. A breaking change raises
 `PROTOCOL_VERSION`.
@@ -153,7 +189,10 @@ so milestone 5 starts by porting it.
   clear warning.
 - The connection runs in a foreground service of type `connectedDevice`. The
   `dataSync` type is limited to 6 hours a day.
-- Background location needs "Allow all the time" (milestone 3).
+- Background location needs "Allow all the time", so **Share location** stays
+  off until Android grants it.
+- Ringing uses the alarm volume, which silent mode leaves alone. A do not
+  disturb setting that silences alarms still silences it.
 - Do not disturb needs a special access grant, and an app targeting Android 15
   cannot switch off a do not disturb that the user turned on (milestone 4).
 - Screen capture is approved by the user for each session (milestone 5).
