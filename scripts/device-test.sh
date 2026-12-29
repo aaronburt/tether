@@ -93,6 +93,9 @@ for desktop in a b; do
     diff -u "$work/calls-sent" "$work/calls-received-$desktop"
     grep -q '^find ring=true ringing=true location=true$' "$log"
     grep -q '^location 51\.[0-9]* -0\.1[0-9]*$' "$log"
+    grep -q '^dnd available=true on=true can_turn_off=true$' "$log"
+    grep -q '^dnd available=true on=false can_turn_off=false$' "$log"
+    grep -q '^dnd available=true on=true can_turn_off=false$' "$log"
     echo "desktop $desktop received all $(wc -l <"$work/sent") payloads and $(wc -l <"$work/calls-sent") call entry, each once"
 done
 
@@ -101,7 +104,7 @@ cat "$work"/desktop-*.log | grep -q 'could not be decrypted'
 
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 grep -q "$(hex '"type":"join"')" "$work/recording"
-for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors phone.find phone.ring phone.locate phone.location 555-0199; do
+for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off 555-0199; do
     if grep -q "$(hex "$phrase")" "$work/recording"; then
         echo "found '$phrase' in the clear"
         exit 1

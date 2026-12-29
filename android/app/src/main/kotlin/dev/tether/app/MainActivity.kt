@@ -93,6 +93,10 @@ class MainActivity : ComponentActivity() {
                             ),
                         )
                     },
+                    dndAccess = hasDndAccess(this),
+                    openDndAccess = {
+                        open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                    },
                 ),
             )
         }

@@ -8,6 +8,7 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import uniffi.tether_core.CallEntry
+import uniffi.tether_core.DndState
 import uniffi.tether_core.FindState
 import uniffi.tether_core.LinkState
 import uniffi.tether_core.LocationFix
@@ -33,6 +34,7 @@ class LinkClient(
     private val readActiveNotifications: ((List<Notification>?) -> Unit) -> Unit = { reply -> reply(null) },
     private val ring: (Boolean) -> Unit = {},
     private val locate: ((LocationFix?) -> Unit) -> Unit = { reply -> reply(null) },
+    private val dnd: (Boolean) -> Unit = {},
     private val changed: (Status) -> Unit,
 ) {
     private var socket: WebSocket? = null
@@ -60,6 +62,8 @@ class LinkClient(
     fun setColors(colors: List<UInt>) = run { perform(channel.setColors(colors)) }
 
     fun setFind(find: FindState) = run { perform(channel.setFind(find)) }
+
+    fun setDnd(state: DndState) = run { perform(channel.setDnd(state)) }
 
     fun networkChanged() = run {
         wait = FIRST_RETRY
@@ -139,7 +143,7 @@ class LinkClient(
                     }
                 }
 
-                is Step.SetDnd -> Unit
+                is Step.SetDnd -> dnd(step.on)
 
                 Step.Reconnect -> return backOff()
             }

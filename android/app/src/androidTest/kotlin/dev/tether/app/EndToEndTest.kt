@@ -2,6 +2,7 @@ package dev.tether.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.CallLog
@@ -41,6 +42,7 @@ class EndToEndTest {
         app.choices.shareCalls = false
         app.choices.ringPhone = false
         app.choices.shareLocation = false
+        app.choices.allowDnd = false
         shell("cmd notification post -t Tether tether-e2e-before-link tether-e2e-before-link")
         shell("cmd notification allow_listener ${app.packageName}/${app.packageName}.NotificationForwarder")
         await("notification listener") {
@@ -66,6 +68,7 @@ class EndToEndTest {
             aCopiedCodeIsRefused(codes[0]!!)
             aCallThroughTheObserver()
             theDesktopsRingAndFindThePhone()
+            theDesktopsControlDoNotDisturb()
         }
     }
 
@@ -190,6 +193,44 @@ class EndToEndTest {
             app.choices.ringPhone = false
             app.choices.shareLocation = false
             LinkService.refresh(app)
+        }
+    }
+
+    private fun theDesktopsControlDoNotDisturb() {
+        shell("cmd notification allow_dnd ${app.packageName}")
+        shell("cmd notification set_dnd off")
+        app.choices.allowDnd = true
+        var turnedOn = false
+        try {
+            LinkService.refresh(app)
+            await("a desktop to turn Do not disturb on") {
+                val state = app.links.dndState()
+                turnedOn = turnedOn || (state.available && state.on && state.canTurnOff)
+                turnedOn
+            }
+            await("a desktop to turn Do not disturb off") {
+                val state = app.links.dndState()
+                state.available && !state.on
+            }
+            SystemClock.sleep(SETTLE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                shell("cmd notification set_dnd on")
+                await("manual Do not disturb to be reported as not turn-off-able") {
+                    val state = app.links.dndState()
+                    state.available && state.on && !state.canTurnOff
+                }
+                SystemClock.sleep(SETTLE)
+                shell("cmd notification set_dnd off")
+                await("manual Do not disturb to turn off") {
+                    val state = app.links.dndState()
+                    state.available && !state.on
+                }
+            }
+        } finally {
+            app.choices.allowDnd = false
+            LinkService.refresh(app)
+            shell("cmd notification set_dnd off")
+            shell("cmd notification disallow_dnd ${app.packageName}")
         }
     }
 
