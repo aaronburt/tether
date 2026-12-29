@@ -139,6 +139,8 @@ class LinkClient(
                     }
                 }
 
+                is Step.SetDnd -> Unit
+
                 Step.Reconnect -> return backOff()
             }
         }

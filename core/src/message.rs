@@ -24,6 +24,7 @@ pub const CALLS: &str = "calls";
 pub const COLORS: &str = "colors";
 pub const RING: &str = "ring";
 pub const LOCATION: &str = "location";
+pub const DND: &str = "dnd";
 const MAX_LATITUDE_E7: u32 = 900_000_000;
 const MAX_LONGITUDE_E7: u32 = 1_800_000_000;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -125,6 +126,13 @@ pub struct FindState {
     pub location: bool,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct DndState {
+    pub available: bool,
+    pub on: bool,
+    pub can_turn_off: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum Message {
@@ -204,6 +212,15 @@ pub enum Message {
         ring: bool,
         ringing: bool,
         location: bool,
+    },
+    #[serde(rename = "dnd.set")]
+    DndSet { id: MessageId, on: bool },
+    #[serde(rename = "dnd.state")]
+    DndState {
+        id: MessageId,
+        available: bool,
+        on: bool,
+        can_turn_off: bool,
     },
 }
 
@@ -367,6 +384,22 @@ impl Message {
         })
     }
 
+    pub fn dnd_set(on: bool) -> Result<Self, Error> {
+        Ok(Self::DndSet {
+            id: MessageId::generate()?,
+            on,
+        })
+    }
+
+    pub fn dnd_state(state: DndState) -> Result<Self, Error> {
+        Ok(Self::DndState {
+            id: MessageId::generate()?,
+            available: state.available,
+            on: state.on,
+            can_turn_off: state.can_turn_off,
+        })
+    }
+
     pub fn icon_bytes(png: &str) -> Option<Vec<u8>> {
         png_of(png)
     }
@@ -392,7 +425,9 @@ impl Message {
             | Self::PhoneRing { id, .. }
             | Self::PhoneLocate { id, .. }
             | Self::PhoneLocation { id, .. }
-            | Self::PhoneFind { id, .. } => id,
+            | Self::PhoneFind { id, .. }
+            | Self::DndSet { id, .. }
+            | Self::DndState { id, .. } => id,
         }
     }
 
@@ -403,7 +438,8 @@ impl Message {
             | Self::NotificationDismiss { .. }
             | Self::NotificationsPull { .. }
             | Self::PhoneRing { .. }
-            | Self::PhoneLocate { .. } => Role::Desktop,
+            | Self::PhoneLocate { .. }
+            | Self::DndSet { .. } => Role::Desktop,
             _ => Role::Phone,
         }
     }
@@ -449,7 +485,11 @@ impl Message {
             Self::PhoneColors { colors, .. } => {
                 colors.len() <= MAX_COLORS && colors.iter().all(|color| *color <= MAX_RGB)
             }
-            Self::PhoneRing { .. } | Self::PhoneLocate { .. } | Self::PhoneFind { .. } => true,
+            Self::PhoneRing { .. }
+            | Self::PhoneLocate { .. }
+            | Self::PhoneFind { .. }
+            | Self::DndSet { .. }
+            | Self::DndState { .. } => true,
             Self::PhoneLocation { of, fix, .. } => {
                 of.is_valid() && fix.is_none_or(|fix| fix.is_valid())
             }
@@ -720,6 +760,59 @@ mod tests {
             format!(r#"{{"type":"phone.ring","id":"{id}","ring":1}}"#),
             format!(r#"{{"type":"phone.locate","id":"{id}","extra":1}}"#),
             format!(r#"{{"type":"phone.find","id":"{id}","ring":true,"location":true}}"#),
+        ] {
+            assert_eq!(
+                Message::decode(bad.as_bytes()),
+                Err(Error::InvalidMessage),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn dnd_messages_round_trip_with_the_right_sender() {
+        for (message, wire, sender) in [
+            (Message::dnd_set(true).unwrap(), "dnd.set", Role::Desktop),
+            (Message::dnd_set(false).unwrap(), "dnd.set", Role::Desktop),
+            (
+                Message::dnd_state(DndState {
+                    available: true,
+                    on: true,
+                    can_turn_off: false,
+                })
+                .unwrap(),
+                "dnd.state",
+                Role::Phone,
+            ),
+            (
+                Message::dnd_state(DndState::default()).unwrap(),
+                "dnd.state",
+                Role::Phone,
+            ),
+        ] {
+            let bytes = message.encode().unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(json["type"], wire);
+            assert_eq!(message.sender(), sender);
+            assert_eq!(Message::decode(&bytes).unwrap(), message);
+        }
+    }
+
+    #[test]
+    fn dnd_messages_reject_bad_input() {
+        let id = "0".repeat(32);
+        for bad in [
+            format!(r#"{{"type":"dnd.set","id":"{id}"}}"#),
+            format!(r#"{{"type":"dnd.set","id":"{id}","on":1}}"#),
+            format!(r#"{{"type":"dnd.set","id":"{id}","on":true,"extra":1}}"#),
+            r#"{"type":"dnd.set","id":"short","on":true}"#.to_string(),
+            format!(r#"{{"type":"dnd.state","id":"{id}","available":true,"on":false}}"#),
+            format!(
+                r#"{{"type":"dnd.state","id":"{id}","available":true,"on":true,"can_turn_off":"yes"}}"#
+            ),
+            format!(
+                r#"{{"type":"dnd.state","id":"{id}","available":true,"on":true,"can_turn_off":true,"extra":1}}"#
+            ),
         ] {
             assert_eq!(
                 Message::decode(bad.as_bytes()),

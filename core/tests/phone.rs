@@ -1,7 +1,7 @@
 use tether_core::{
-    CALLS, COLORS, CallEntry, CallKind, ChannelId, FindState, KeyPair, LOCATION, LinkState,
-    LocationFix, MAX_CALLS, Message, Notification, PairingCode, PhoneChannel, RING, Responder,
-    Secret, Step, generate_phone_keys,
+    CALLS, COLORS, CallEntry, CallKind, ChannelId, DND, DndState, FindState, KeyPair, LOCATION,
+    LinkState, LocationFix, MAX_CALLS, Message, Notification, PairingCode, PhoneChannel, RING,
+    Responder, Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -567,4 +567,138 @@ fn a_location_outside_the_globe_is_not_sent() {
         }),
     );
     assert_eq!(fixes(&received(&mut session, &steps)), vec![None]);
+}
+
+fn dnd_states(messages: &[Message]) -> Vec<DndState> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::DndState {
+                available,
+                on,
+                can_turn_off,
+                ..
+            } => Some(DndState {
+                available: *available,
+                on: *on,
+                can_turn_off: *can_turn_off,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+fn welcome_dnd(session: &mut tether_core::Session, channel: &PhoneChannel) -> Vec<Message> {
+    let welcome = Message::welcome(vec![DND.into()]).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    received(session, &steps)
+}
+
+#[test]
+fn dnd_set_is_refused_without_negotiation_and_does_not_carry_over() {
+    let (desktop, code, channel) = setup();
+    let available = DndState {
+        available: true,
+        on: false,
+        can_turn_off: false,
+    };
+    channel.set_dnd(available);
+
+    for on in [true, false] {
+        let mut session = secured(&desktop, &code, &channel);
+        let command = Message::dnd_set(on).unwrap();
+        assert_eq!(
+            channel.received_frame(session.send(&command).unwrap()),
+            vec![Step::Reconnect]
+        );
+    }
+
+    let mut session = secured(&desktop, &code, &channel);
+    let initial = welcome_dnd(&mut session, &channel);
+    assert_eq!(dnd_states(&initial), vec![available]);
+
+    let mut next = secured(&desktop, &code, &channel);
+    let command = Message::dnd_set(true).unwrap();
+    assert_eq!(
+        channel.received_frame(next.send(&command).unwrap()),
+        vec![Step::Reconnect]
+    );
+}
+
+#[test]
+fn dnd_state_is_omitted_without_feature_and_skips_unacknowledged() {
+    let (desktop, code, channel) = setup();
+    let state = DndState {
+        available: true,
+        on: true,
+        can_turn_off: true,
+    };
+    assert!(channel.set_dnd(state).is_empty());
+
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome = Message::welcome(vec![RING.into()]).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    assert!(dnd_states(&received(&mut session, &steps)).is_empty());
+    assert!(channel.set_dnd(DndState::default()).is_empty());
+
+    let mut next = secured(&desktop, &code, &channel);
+    let initial = welcome_dnd(&mut next, &channel);
+    assert_eq!(dnd_states(&initial), vec![DndState::default()]);
+    let updated = received(&mut next, &channel.set_dnd(state));
+    assert_eq!(dnd_states(&updated), vec![state]);
+    assert!(channel.set_dnd(state).is_empty());
+    assert_eq!(channel.unacknowledged(), 0);
+}
+
+#[test]
+fn dnd_commands_enforce_availability_and_manual_dnd_rules() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    welcome_dnd(&mut session, &channel);
+
+    for on in [true, false] {
+        let command = Message::dnd_set(on).unwrap();
+        assert!(
+            channel
+                .received_frame(session.send(&command).unwrap())
+                .is_empty()
+        );
+    }
+
+    let available_off = DndState {
+        available: true,
+        on: false,
+        can_turn_off: false,
+    };
+    received(&mut session, &channel.set_dnd(available_off));
+    let turn_on = Message::dnd_set(true).unwrap();
+    assert_eq!(
+        channel.received_frame(session.send(&turn_on).unwrap()),
+        vec![Step::SetDnd { on: true }]
+    );
+
+    let tethered_on = DndState {
+        available: true,
+        on: true,
+        can_turn_off: true,
+    };
+    received(&mut session, &channel.set_dnd(tethered_on));
+    let turn_off = Message::dnd_set(false).unwrap();
+    assert_eq!(
+        channel.received_frame(session.send(&turn_off).unwrap()),
+        vec![Step::SetDnd { on: false }]
+    );
+
+    let manual_on = DndState {
+        available: true,
+        on: true,
+        can_turn_off: false,
+    };
+    received(&mut session, &channel.set_dnd(manual_on));
+    let refused_off = Message::dnd_set(false).unwrap();
+    assert!(
+        channel
+            .received_frame(session.send(&refused_off).unwrap())
+            .is_empty()
+    );
 }
