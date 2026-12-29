@@ -36,6 +36,7 @@ let section = "home";
 let lastSection = "home";
 let failure = "";
 let dismissed = "";
+let map = null;
 
 function report(message) {
   failure = message ?? "";
@@ -152,7 +153,51 @@ function relayState() {
   return "Can't reach your relay";
 }
 
+function showFind() {
+  const { find } = view;
+  const linked = view.link === "secured";
+  map ??= createMap(byId("map"));
+  map.show(find.fix);
+  byId("zoom").hidden = !find.fix;
+  byId("attribution").hidden = !find.fix;
+
+  let title = "Your phone's last location";
+  let text = find.fix ? `${when(find.fix.time)}, within ${find.fix.accuracy} m.` : "";
+  if (!find.fix) {
+    title = "No location yet";
+    if (!linked) text = "Connect your phone to find it.";
+    else if (!find.can_locate) text = "Turn on Share location on your phone to see it on the map.";
+    else text = "Your phone only sends its location when you ask.";
+  }
+  if (find.locating) text = "Asking your phone…";
+  else if (find.location_failed) text = `Your phone couldn't get its location.${find.fix ? ` Showing ${when(find.fix.time)}.` : ""}`;
+  byId("find-title").textContent = title;
+  byId("find-text").textContent = text;
+
+  const ring = byId("ring");
+  ring.textContent = find.ringing ? "Stop ringing" : "Ring phone";
+  ring.disabled = !linked || !(find.can_ring || find.ringing);
+  const locate = byId("locate");
+  locate.textContent = find.locating ? "Locating" : "Update location";
+  locate.disabled = !linked || !find.can_locate || find.locating;
+
+  let note = "Rings at full alarm volume, even on silent.";
+  if (find.ringing) note = "Ringing. It stops by itself after a minute.";
+  else if (linked && !find.can_ring) note = "Turn on Ring this phone on your phone to ring it from here.";
+  byId("ring-note").textContent = note;
+}
+
+async function command(name, args) {
+  report();
+  try {
+    await invoke(name, args);
+  } catch (error) {
+    report(String(error));
+  }
+}
+
 function show() {
+  const onFind = section === "find" && !view.qr;
   const onCalls = section === "calls" && !view.qr;
   const onSettings = section === "settings";
   const screen = !view.set_up
@@ -163,14 +208,18 @@ function show() {
         ? "pairing"
         : onCalls
           ? "calls-view"
-          : "notifications-view";
-  for (const id of ["setup", "notifications-view", "calls-view", "pairing", "settings"]) {
+          : onFind
+            ? "find-view"
+            : "notifications-view";
+  for (const id of ["setup", "notifications-view", "calls-view", "find-view", "pairing", "settings"]) {
     byId(id).hidden = id !== screen;
   }
   byId("sidebar").hidden = !view.set_up;
   byId("nav-calls").hidden = Boolean(view.qr);
+  byId("nav-find").hidden = Boolean(view.qr);
   for (const [id, current] of [
-    ["nav-home", !onSettings && !onCalls],
+    ["nav-home", !onSettings && !onCalls && !onFind],
+    ["nav-find", onFind],
     ["nav-calls", onCalls],
     ["avatar", onSettings],
   ]) {
@@ -178,6 +227,7 @@ function show() {
     else byId(id).removeAttribute("aria-current");
   }
   byId("avatar").parentElement.classList.toggle("current", onSettings);
+  if (screen === "find-view") showFind();
 }
 
 function luminance(color) {
@@ -210,8 +260,8 @@ function render(next) {
   if (!view.set_up) {
     section = "home";
     lastSection = "home";
-  } else if (view.qr && (section === "calls" || lastSection === "calls")) {
-    if (section === "calls") section = "home";
+  } else if (view.qr && (section !== "settings" || lastSection !== "home")) {
+    if (section !== "settings") section = "home";
     lastSection = "home";
   }
   showProblem();
@@ -320,13 +370,22 @@ async function checkForUpdates() {
 }
 
 function open(next) {
-  if (next === "home" || next === "calls") lastSection = next;
+  if (next !== "settings") lastSection = next;
   section = next;
   show();
 }
 
 byId("nav-home").addEventListener("click", () => open("home"));
 byId("nav-calls").addEventListener("click", () => open("calls"));
+byId("nav-find").addEventListener("click", () => {
+  open("find");
+  const { find } = view;
+  if (view.link === "secured" && find.can_locate && !find.locating) command("locate_phone");
+});
+byId("ring").addEventListener("click", () => command("ring_phone", { ring: !view.find.ringing }));
+byId("locate").addEventListener("click", () => command("locate_phone"));
+byId("zoom-in").addEventListener("click", () => map?.zoomBy(1));
+byId("zoom-out").addEventListener("click", () => map?.zoomBy(-1));
 byId("avatar").addEventListener("click", () => {
   open(section === "settings" ? (view?.qr ? "home" : lastSection) : "settings");
 });

@@ -12,6 +12,7 @@
       {
         "label": "main",
         "title": "Tether",
+        "userAgent": "Mozilla/5.0 Tether-desktop (+https://github.com/aaronburt/tether)",
         "width": 960,
         "height": 540,
         "minWidth": 760,
@@ -20,7 +21,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src ipc: http://ipc.localhost"
     }
   },
   "plugins": {

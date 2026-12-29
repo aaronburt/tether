@@ -22,9 +22,12 @@ use tauri::{
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tether_core::{
-    CallKind, MAX_CALLS, MAX_NOTIFICATIONS, Notification, NotificationRef, SetupString,
+    CallKind, FindState, LocationFix, MAX_CALLS, MAX_NOTIFICATIONS, Notification, NotificationRef,
+    SetupString,
 };
-use tether_link::{Pairing, Status, Timing, Update, describe, run_with_notification_refresh};
+use tether_link::{
+    FindCommand, Pairing, Status, Timing, Update, describe, run_with_notification_refresh,
+};
 use tokio::sync::mpsc;
 
 const MAX_ICONS: usize = 200;
@@ -39,6 +42,72 @@ struct CallView {
     duration: u64,
 }
 
+#[derive(Clone, Serialize)]
+struct FindView {
+    can_ring: bool,
+    ringing: bool,
+    can_locate: bool,
+    locating: bool,
+    location_failed: bool,
+    fix: Option<FixView>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct FixView {
+    latitude: f64,
+    longitude: f64,
+    accuracy: u32,
+    time: i64,
+}
+
+impl From<LocationFix> for FixView {
+    fn from(fix: LocationFix) -> Self {
+        Self {
+            latitude: f64::from(fix.latitude_e7) / 1e7,
+            longitude: f64::from(fix.longitude_e7) / 1e7,
+            accuracy: fix.accuracy,
+            time: fix.time,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Finding {
+    commands: Option<mpsc::Sender<FindCommand>>,
+    state: FindState,
+    locating: bool,
+    failed: bool,
+    fix: Option<LocationFix>,
+}
+
+impl Finding {
+    fn disconnected(&mut self) {
+        self.commands = None;
+        self.state = FindState::default();
+        self.locating = false;
+        self.failed = false;
+    }
+
+    fn send(&self, command: FindCommand) -> Result<(), String> {
+        self.commands
+            .as_ref()
+            .ok_or("Connect your phone to reach it.")?
+            .try_send(command)
+            .map_err(|_| "Could not reach your phone. Try again.".to_string())
+    }
+
+    fn view(&self) -> FindView {
+        FindView {
+            can_ring: self.state.ring,
+            ringing: self.state.ringing,
+            can_locate: self.state.location,
+            locating: self.locating,
+            location_failed: self.failed,
+            fix: self.fix.map(FixView::from),
+        }
+    }
+}
+
 #[derive(Default)]
 struct Inner {
     pairing: Option<Pairing>,
@@ -50,6 +119,7 @@ struct Inner {
     dismissals: Option<mpsc::Sender<Vec<NotificationRef>>>,
     notifications: VecDeque<Notification>,
     calls: Vec<CallView>,
+    finding: Finding,
     colors: Vec<u32>,
     icons: HashMap<String, icons::Icon>,
     update: Option<String>,
@@ -75,6 +145,7 @@ struct View {
     autostart: bool,
     notifications: Vec<Notification>,
     calls: Vec<CallView>,
+    find: FindView,
     colors: Vec<String>,
     icons: HashMap<String, String>,
     update: Option<String>,
@@ -109,6 +180,7 @@ fn view_of(app: &AppHandle) -> View {
         autostart,
         notifications: inner.notifications.iter().cloned().collect(),
         calls: inner.calls.clone(),
+        find: inner.finding.view(),
         colors: inner
             .colors
             .iter()
@@ -153,6 +225,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             Update::Status(status) => {
                 if status != Status::Secured {
                     inner.dismissals = None;
+                    inner.finding.disconnected();
                 }
                 inner.status = Some(status);
             }
@@ -195,6 +268,19 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 }
             }
             Update::Colors(colors) => inner.colors = colors,
+            Update::Finder(sender) => inner.finding.commands = Some(sender),
+            Update::Find(state) => {
+                if !state.location {
+                    inner.finding.locating = false;
+                    inner.finding.fix = None;
+                }
+                inner.finding.state = state;
+            }
+            Update::Location(fix) => {
+                inner.finding.locating = false;
+                inner.finding.failed = fix.is_none();
+                inner.finding.fix = fix.or(inner.finding.fix);
+            }
             Update::Call(call) => {
                 inner.calls.retain(|entry| entry.key != call.key);
                 inner.calls.push(CallView {
@@ -265,6 +351,26 @@ fn clear_notifications(app: AppHandle) -> Result<(), String> {
     sender
         .try_send(items)
         .map_err(|_| "Could not clear notifications. Try again.".to_string())
+}
+
+#[tauri::command]
+fn ring_phone(app: AppHandle, ring: bool) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let inner = shared.0.lock().expect("state lock");
+    inner.finding.send(FindCommand::Ring(ring))
+}
+
+#[tauri::command]
+fn locate_phone(app: AppHandle) -> Result<(), String> {
+    {
+        let shared = app.state::<Shared>();
+        let mut inner = shared.0.lock().expect("state lock");
+        inner.finding.send(FindCommand::Locate)?;
+        inner.finding.locating = true;
+        inner.finding.failed = false;
+    }
+    publish(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -434,6 +540,8 @@ fn main() {
             view,
             clear_notifications,
             refresh_notifications,
+            ring_phone,
+            locate_phone,
             set_muted,
             set_autostart,
             set_up,
