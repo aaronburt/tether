@@ -49,7 +49,7 @@ See [milestone-2.md](milestone-2.md) for scope and decisions.
 | `call.logged` message, `"calls"` feature negotiation, `PhoneChannel::set_calls`, tests, fuzz seed and [design.md](design.md) update | Done | Unit, crypto and phone tests pass and the fuzz seed is added |
 | Windows app negotiates `"calls"` and shows the latest 50 calls in a **Calls** section (in memory only) | Not checked | Built, waiting to be tried on Windows |
 | Android requests `READ_CALL_LOG` and optional `READ_CONTACTS` behind a global **Share call log** switch and watches `CallLog.Calls.CONTENT_URI` | Not checked | Built, waiting to be tried on a real phone |
-| End-to-end test delivers a call log entry from the emulator to the desktop client | Open | |
+| End-to-end test delivers a call log entry from the emulator to the desktop client | Done | Verified in CI on the emulator with two desktop test clients and a recorder |
 | On a real phone and PC, recent calls (with contact names and numbers-only fallback) appear and live updates arrive | Open | |
 | Denying `READ_CALL_LOG` keeps notifications working and shows the restricted-settings hint | Open | |
 | No code, permission or screen for a later milestone is in the apps | Open | Check when the rest is Done |
