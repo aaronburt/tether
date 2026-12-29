@@ -6,7 +6,6 @@ use crate::{ChannelId, Error, PublicKey, Secret};
 
 const SETUP_PREFIX: &str = "tether-setup:1:";
 const PAIR_PREFIX: &str = "tether-pair:1:";
-const AGENT_PREFIX: &str = "tether-agent:1:";
 const MAX_CODE: usize = 4096;
 const MAX_RELAY: usize = 2048;
 
@@ -25,14 +24,6 @@ pub struct PairingCode {
     pub token: Secret,
     pub desktop_key: PublicKey,
     pub psk: Secret,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentCode {
-    pub relay: String,
-    pub channel: ChannelId,
-    pub token: Secret,
 }
 
 fn valid_relay(relay: &str) -> bool {
@@ -89,19 +80,6 @@ impl PairingCode {
     }
 }
 
-impl AgentCode {
-    pub fn encode(&self) -> String {
-        encode(AGENT_PREFIX, self)
-    }
-
-    pub fn parse(code: &str) -> Result<Self, Error> {
-        let value: Self = decode(AGENT_PREFIX, code)?;
-        valid_relay(&value.relay)
-            .then_some(value)
-            .ok_or(Error::InvalidCode)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,43 +126,6 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_code_is_its_own_kind_and_carries_no_relay_key() {
-        let agent = AgentCode {
-            relay: "wss://relay.example.com".into(),
-            channel: ChannelId::generate().unwrap(),
-            token: Secret::generate().unwrap(),
-        };
-        let text = agent.encode();
-        assert_eq!(AgentCode::parse(&format!("{text}\n")).unwrap(), agent);
-        assert_eq!(SetupString::parse(&text), Err(Error::InvalidCode));
-        assert_eq!(PairingCode::parse(&text), Err(Error::InvalidCode));
-        assert_eq!(
-            AgentCode::parse(&pairing().encode()),
-            Err(Error::InvalidCode)
-        );
-
-        let with_key = encode(
-            AGENT_PREFIX,
-            &serde_json::json!({
-                "relay": agent.relay,
-                "channel": agent.channel,
-                "token": agent.token,
-                "relay_key": agent.token,
-            }),
-        );
-        assert_eq!(AgentCode::parse(&with_key), Err(Error::InvalidCode));
-
-        let unsafe_relay = AgentCode {
-            relay: "https://relay.example.com".into(),
-            ..agent
-        };
-        assert_eq!(
-            AgentCode::parse(&unsafe_relay.encode()),
-            Err(Error::InvalidCode)
-        );
-    }
-
-    #[test]
     fn secrets_are_not_printed() {
         let printed = format!("{:?}", pairing());
         assert!(printed.contains("Secret(..)"));
@@ -194,7 +135,6 @@ mod tests {
         #[test]
         fn random_strings_never_panic(text in "\\PC{0,200}") {
             let _ = PairingCode::parse(&text);
-            let _ = AgentCode::parse(&format!("{AGENT_PREFIX}{text}"));
             let _ = SetupString::parse(&format!("{SETUP_PREFIX}{text}"));
         }
     }

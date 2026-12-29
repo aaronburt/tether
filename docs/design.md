@@ -32,12 +32,6 @@ list of pairings in a file encrypted with an Android Keystore key. On Android,
 a failure to read or decrypt that file falls back to an empty list; this risk
 is accepted for milestone 1.
 
-An agent code (`tether-agent:1:...`), printed by `tether-relay agent`, carries
-the relay address, one channel ID and its token. It does not carry the relay
-key, so its holder cannot register or revoke channels. The operator removes the
-channel with `tether-relay remove <channel>`. Both commands talk to the running
-relay with the ordinary `register` and `revoke` requests.
-
 ## Pairing
 
 1. The relay prints a setup string.

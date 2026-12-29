@@ -1,8 +1,6 @@
-mod admin;
-
 use std::{env, net::SocketAddr, path::PathBuf, process::ExitCode};
 
-use tether_core::{ChannelId, Secret, SetupString};
+use tether_core::{Secret, SetupString};
 use tether_relay::{Limits, app, load_or_create_relay_key};
 
 fn variable(name: &str) -> Option<String> {
@@ -28,24 +26,14 @@ async fn main() -> ExitCode {
     }
 }
 
-fn public_url() -> Result<String, String> {
-    variable("TETHER_PUBLIC_URL")
-        .ok_or_else(|| "set TETHER_PUBLIC_URL to the address your devices will use".into())
-}
-
-fn listen_address() -> Result<SocketAddr, String> {
-    variable("TETHER_LISTEN")
-        .unwrap_or_else(|| "0.0.0.0:8080".into())
-        .parse()
-        .map_err(|_| "TETHER_LISTEN must look like 0.0.0.0:8080".into())
-}
-
 async fn run() -> Result<(), String> {
     let data_dir = PathBuf::from(variable("TETHER_DATA_DIR").unwrap_or_else(|| "data".into()));
     match env::args().nth(1).as_deref() {
         Some("setup") => {
+            let relay = variable("TETHER_PUBLIC_URL")
+                .ok_or("set TETHER_PUBLIC_URL to the address your devices will use")?;
             let code = SetupString {
-                relay: public_url()?,
+                relay,
                 relay_key: relay_key(&data_dir)?,
             }
             .encode();
@@ -54,27 +42,8 @@ async fn run() -> Result<(), String> {
             println!("{code}");
             Ok(())
         }
-        Some("agent") => {
-            let relay = public_url()?;
-            let code = admin::new_agent(listen_address()?, &relay, relay_key(&data_dir)?).await?;
-            println!("{}", code.encode());
-            let id = serde_json::to_value(code.channel).map_err(|error| error.to_string())?;
-            eprintln!(
-                "To remove this agent later: tether-relay remove {}",
-                id.as_str().unwrap_or_default()
-            );
-            Ok(())
-        }
-        Some("remove") => {
-            let text = env::args()
-                .nth(2)
-                .ok_or("name the channel to remove: tether-relay remove <channel>")?;
-            let channel: ChannelId = serde_json::from_value(serde_json::Value::String(text))
-                .map_err(|_| "that is not a channel")?;
-            admin::remove(listen_address()?, relay_key(&data_dir)?, channel).await
-        }
         Some(other) => Err(format!(
-            "unknown command {other}; the commands are setup, agent and remove"
+            "unknown command {other}; the only command is setup"
         )),
         None => serve(data_dir).await,
     }
@@ -84,7 +53,10 @@ async fn serve(data_dir: PathBuf) -> Result<(), String> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::new("tether_relay=info"))
         .init();
-    let listen = listen_address()?;
+    let listen: SocketAddr = variable("TETHER_LISTEN")
+        .unwrap_or_else(|| "0.0.0.0:8080".into())
+        .parse()
+        .map_err(|_| "TETHER_LISTEN must look like 0.0.0.0:8080")?;
     let key = relay_key(&data_dir)?;
     let router = app(&data_dir, &key, Limits::default()).map_err(|error| error.to_string())?;
     let listener = tokio::net::TcpListener::bind(listen)

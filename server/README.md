@@ -21,16 +21,6 @@ like a password: anyone who has it can register channels on your relay.
 
 The relay listens on `127.0.0.1:8080`, so the proxy must run on the same machine.
 
-To give one channel to an agent without handing it your relay key:
-
-```
-docker compose exec relay tether-relay agent
-docker compose exec relay tether-relay remove <channel>
-```
-
-The first prints an agent code and, after it, the command that removes it. No
-released app accepts an agent code yet.
-
 ## Reverse proxy
 
 The proxy must pass WebSocket upgrades and allow connections to stay open for a

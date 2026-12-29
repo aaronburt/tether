@@ -25,8 +25,6 @@ pub enum LinkError {
     Core(#[from] tether_core::Error),
     #[error("the relay or the other device broke the protocol")]
     Protocol,
-    #[error("this pairing came from an agent code, so only the relay can remove it")]
-    NoRelayKey,
 }
 
 pub fn describe(reason: &Refusal) -> &'static str {
