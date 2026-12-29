@@ -11,11 +11,15 @@ import uniffi.tether_core.DndState
 import uniffi.tether_core.FindState
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
+import uniffi.tether_core.ScreenControl
+import uniffi.tether_core.ScreenState
+import uniffi.tether_core.ScreenStatus
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class Links(context: Context) {
+    private val appContext = context.applicationContext
     val store = PairingStore(context)
     internal var notificationForwarder: NotificationForwarder? = null
     private val main = context.mainExecutor
@@ -28,6 +32,12 @@ class Links(context: Context) {
     private var colors: List<UInt>? = null
     private var ringAllowed = false
     private var locationAllowed = false
+    private var screenAllowed = false
+    private var screenControlAllowed = false
+    private var screenStatus = ScreenStatus.IDLE
+    private var screenWidth = 0
+    private var screenHeight = 0
+    private var activeScreenPcId: String? = null
     private val ringer = Ringer(context) { shareFind() }
     private val locator = Locator(context)
     private val dnd = DndController(context) { shareDnd(it) }
@@ -45,12 +55,19 @@ class Links(context: Context) {
                 }
             },
         )
+        ScreenControlService.onAvailabilityChanged = {
+            main.execute { shareScreen() }
+        }
     }
 
     @Synchronized
     fun sync(): Result<Boolean> {
         val pairings = store.load().getOrElse { return Result.failure(it) }.associateBy { it.id }
         for (id in clients.keys - pairings.keys) {
+            if (id == activeScreenPcId) {
+                ScreenShareService.stop(appContext)
+                clearScreenSession()
+            }
             clients.remove(id)?.second?.stop()
             statuses.update { it - id }
         }
@@ -75,14 +92,21 @@ class Links(context: Context) {
                 },
                 locate = { reply -> main.execute { locator.locate(reply) } },
                 dnd = { on -> main.execute { dnd.set(on) } },
+                screenStart = { main.execute { onScreenStart(id) } },
+                screenStop = { main.execute { onScreenStop(id) } },
+                screenControl = { control -> main.execute { onScreenControl(id, control) } },
             ) { status ->
                 statuses.update { it + (id to status) }
+                if (status != Status.Connected) {
+                    main.execute { onScreenPeerDisconnected(id) }
+                }
             }
             clients[id] = channel to client
             if (calls.isNotEmpty()) client.setCalls(calls)
             colors?.let(client::setColors)
             client.setFind(find())
             client.setDnd(dnd.state())
+            client.setScreen(screenStateFor(id))
             client.start()
         }
         return Result.success(pairings.isNotEmpty())
@@ -93,6 +117,8 @@ class Links(context: Context) {
 
     @Synchronized
     fun stop() {
+        ScreenShareService.stop(appContext)
+        clearScreenSession()
         clients.values.forEach { it.second.stop() }
         clients.clear()
         statuses.value = emptyMap()
@@ -112,6 +138,174 @@ class Links(context: Context) {
     fun allowDnd(allow: Boolean) = dnd.setAllowed(allow)
 
     fun refreshDnd() = dnd.publish()
+
+    @Synchronized
+    fun allowScreen(share: Boolean, control: Boolean) {
+        screenAllowed = share
+        screenControlAllowed = control
+        if (!share) {
+            ScreenShareService.stop(appContext)
+            clearScreenSession()
+        }
+        shareScreen()
+    }
+
+    @Synchronized
+    private fun onScreenStart(pcId: String) {
+        if (!screenAllowed) {
+            clients[pcId]?.second?.setScreen(screenStateFor(pcId))
+            return
+        }
+        if (activeScreenPcId != null && activeScreenPcId != pcId) {
+            clients[pcId]?.second?.setScreen(
+                ScreenState(
+                    allowed = true,
+                    status = ScreenStatus.UNAVAILABLE,
+                    canControl = false,
+                    width = 0u,
+                    height = 0u,
+                ),
+            )
+            return
+        }
+        activeScreenPcId = pcId
+        screenStatus = ScreenStatus.WAITING_APPROVAL
+        screenWidth = 0
+        screenHeight = 0
+        shareScreen()
+        ScreenShareService.showRequestNotification(appContext, pcId)
+    }
+
+    @Synchronized
+    private fun onScreenStop(pcId: String) {
+        if (activeScreenPcId != pcId) return
+        ScreenShareService.stop(appContext)
+        clearScreenSession()
+        shareScreen()
+    }
+
+    @Synchronized
+    private fun onScreenPeerDisconnected(pcId: String) {
+        if (activeScreenPcId != pcId) return
+        ScreenShareService.stop(appContext)
+        clearScreenSession()
+        shareScreen()
+    }
+
+    @Synchronized
+    private fun onScreenControl(pcId: String, control: ScreenControl) {
+        if (pcId != activeScreenPcId || !canControlNow()) return
+        ScreenControlService.instance?.perform(control)
+    }
+
+    @Synchronized
+    fun screenLive(pcId: String?, width: Int, height: Int) {
+        if (!screenAllowed) return
+        if (pcId != null) activeScreenPcId = pcId
+        screenStatus = ScreenStatus.LIVE
+        screenWidth = width
+        screenHeight = height
+        shareScreen()
+    }
+
+    @Synchronized
+    fun screenDenied(pcId: String?) = screenStopped(pcId, ScreenStatus.DENIED)
+
+    @Synchronized
+    fun screenStopped(pcId: String?, status: ScreenStatus) {
+        if (pcId != null && activeScreenPcId != null && pcId != activeScreenPcId) return
+        val target = pcId ?: activeScreenPcId
+        clearScreenSession()
+        val reportDenied = target != null && status == ScreenStatus.DENIED && screenAllowed
+        if (reportDenied) {
+            clients[target]?.second?.setScreen(
+                ScreenState(
+                    allowed = true,
+                    status = ScreenStatus.DENIED,
+                    canControl = false,
+                    width = 0u,
+                    height = 0u,
+                ),
+            )
+        }
+        clients.forEach { (id, pair) ->
+            if (!reportDenied || id != target) {
+                pair.second.setScreen(screenStateFor(id))
+            }
+        }
+    }
+
+    @Synchronized
+    fun sendScreenFrame(
+        pcId: String?,
+        frameId: UInt,
+        width: UShort,
+        height: UShort,
+        jpeg: ByteArray,
+    ): Boolean {
+        val target = pcId ?: activeScreenPcId ?: return false
+        if (!screenAllowed || screenStatus != ScreenStatus.LIVE || target != activeScreenPcId) {
+            return false
+        }
+        val client = clients[target]?.second ?: return false
+        return client.sendScreenFrame(frameId, width, height, jpeg)
+    }
+
+    private fun clearScreenSession() {
+        activeScreenPcId = null
+        screenStatus = ScreenStatus.IDLE
+        screenWidth = 0
+        screenHeight = 0
+    }
+
+    private fun canControlNow(): Boolean =
+        screenAllowed &&
+            screenStatus == ScreenStatus.LIVE &&
+            screenControlAllowed &&
+            ScreenControlService.isActive(appContext)
+
+    private fun screenStateFor(pcId: String): ScreenState {
+        if (!screenAllowed) {
+            return ScreenState(
+                allowed = false,
+                status = ScreenStatus.IDLE,
+                canControl = false,
+                width = 0u,
+                height = 0u,
+            )
+        }
+        if (activeScreenPcId == null) {
+            return ScreenState(
+                allowed = true,
+                status = ScreenStatus.IDLE,
+                canControl = false,
+                width = 0u,
+                height = 0u,
+            )
+        }
+        if (pcId != activeScreenPcId) {
+            return ScreenState(
+                allowed = true,
+                status = ScreenStatus.UNAVAILABLE,
+                canControl = false,
+                width = 0u,
+                height = 0u,
+            )
+        }
+        val live = screenStatus == ScreenStatus.LIVE && screenWidth >= 2 && screenHeight >= 2
+        return ScreenState(
+            allowed = true,
+            status = screenStatus,
+            canControl = live && canControlNow(),
+            width = if (live) screenWidth.toUShort() else 0u,
+            height = if (live) screenHeight.toUShort() else 0u,
+        )
+    }
+
+    @Synchronized
+    private fun shareScreen() {
+        clients.forEach { (id, pair) -> pair.second.setScreen(screenStateFor(id)) }
+    }
 
     @Synchronized
     private fun shareFind() {

@@ -45,12 +45,14 @@ class LinkService : Service() {
             stopWatchingColors()
             stopWatchingDnd()
             links.allowDnd(false)
+            links.allowScreen(false, false)
             stopSelf()
             return START_NOT_STICKY
         }
         syncCalls()
         links.allowFinding(choices.ringPhone, choices.shareLocation && hasLocationAccess(this))
         links.allowDnd(choices.allowDnd)
+        links.allowScreen(choices.allowScreen, choices.allowScreenControl)
         watchDnd()
         watchColors()
         return START_STICKY
@@ -60,6 +62,7 @@ class LinkService : Service() {
         stopWatchingCalls()
         stopWatchingColors()
         stopWatchingDnd()
+        links.allowScreen(false, false)
         worker.shutdown()
         links.stop()
         super.onDestroy()

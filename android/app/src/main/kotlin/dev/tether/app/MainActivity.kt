@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -16,15 +17,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as TetherApp
     private val resumed = mutableIntStateOf(0)
+    private val pendingScreenPcId = mutableStateOf<String?>(null)
+    private val screenRequestNonce = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        handleScreenRequest(intent)
         setContent {
             val notifications = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission(),
@@ -49,6 +55,29 @@ class MainActivity : ComponentActivity() {
                 } else {
                     shareLocationIfAllowed()
                 }
+            }
+            val screenCapture = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                val pcId = pendingScreenPcId.value
+                pendingScreenPcId.value = null
+                val data = result.data
+                if (result.resultCode == RESULT_OK && data != null && app.choices.allowScreen) {
+                    ScreenShareService.start(this, result.resultCode, data, pcId)
+                } else {
+                    app.links.screenDenied(pcId)
+                }
+                resumed.intValue++
+            }
+            LaunchedEffect(screenRequestNonce.intValue) {
+                if (screenRequestNonce.intValue == 0) return@LaunchedEffect
+                if (!app.choices.allowScreen || ScreenShareService.active) {
+                    pendingScreenPcId.value = null
+                    return@LaunchedEffect
+                }
+                val manager = getSystemService(MediaProjectionManager::class.java)
+                runCatching { screenCapture.launch(manager.createScreenCaptureIntent()) }
+                    .onFailure { app.links.screenDenied(pendingScreenPcId.value) }
             }
             TetherScreen(
                 app = app,
@@ -97,9 +126,29 @@ class MainActivity : ComponentActivity() {
                     openDndAccess = {
                         open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
                     },
+                    screenControlAccess = hasScreenControlAccess(this),
+                    openAccessibilitySettings = {
+                        open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    },
                 ),
             )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleScreenRequest(intent)
+    }
+
+    private fun handleScreenRequest(intent: Intent?) {
+        if (intent?.action != ScreenShareService.ACTION_REQUEST_SCREEN) return
+        val pcId = intent.getStringExtra(ScreenShareService.EXTRA_PC_ID)
+        intent.action = null
+        ScreenShareService.cancelRequestNotification(this)
+        if (!app.choices.allowScreen || ScreenShareService.active) return
+        pendingScreenPcId.value = pcId
+        screenRequestNonce.intValue++
     }
 
     private fun shareLocationIfAllowed() {
