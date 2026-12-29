@@ -21,21 +21,22 @@ several items on an emulator and with test clients, which does not replace one.
 
 | Item | State | Notes |
 | --- | --- | --- |
-| Clear mirrored notifications on the PC and phone together | Partly | Test **Clear all** on a Windows PC and a paired phone with notification access. Check that new alerts and excluded apps stay on the phone. |
-| Reloading the desktop restores active mirrored notifications | Partly | Relay tests cover the pull and replacement. Verify on a paired Windows PC and phone. |
+| Clear mirrored notifications on the PC and phone together | Done | Verified by owner on a Windows PC and paired phone |
+| Reloading the desktop restores active mirrored notifications | Done | Verified by owner on a Windows PC and paired phone |
 
 ## Milestone 3 checklist
 
-Started on the owner's request before milestone 2 was checked on real hardware.
-Design is in [design.md](design.md#ringing-and-location).
+Milestone 3 is complete (signed off by the owner on 2026-12-29). Started on
+the owner's request before milestone 2 was checked on real hardware. Design is
+in [design.md](design.md#ringing-and-location).
 
 | Item | State | Notes |
 | --- | --- | --- |
 | Messages, negotiation and refusal cases in the core and desktop link | Done | Unit, phone and link tests; fuzz seeds added |
 | End to end: a test desktop rings and locates an emulator, and the listener reads none of it | Done | Verified in CI by `scripts/device-test.sh` |
-| **Ring this phone** rings a real phone, also on silent, and stops from the PC and the notification | Open | |
-| **Share location** shows a real phone on the map in the Windows app, also with the screen off | Open | |
-| Switching either off stops the PC from using it | Open | |
+| **Ring this phone** rings a real phone, also on silent, and stops from the PC and the notification | Done | Verified by owner on real hardware |
+| **Share location** shows a real phone on the map in the Windows app, also with the screen off | Done | Verified by owner on real hardware |
+| Switching either off stops the PC from using it | Done | Verified by owner on real hardware |
 
 ## Milestone 1 checklist
 
@@ -62,17 +63,18 @@ Milestone 1 is complete (signed off by the owner on 2026-12-28).
 
 ## Milestone 2 checklist
 
+Milestone 2 is complete (signed off by the owner on 2026-12-29).
 See [milestone-2.md](milestone-2.md) for scope and decisions.
 
 | Item | State | Notes |
 | --- | --- | --- |
 | `call.logged` message, `"calls"` feature negotiation, `PhoneChannel::set_calls`, tests, fuzz seed and [design.md](design.md) update | Done | Unit, crypto and phone tests pass and the fuzz seed is added |
-| Windows app negotiates `"calls"` and shows the latest 50 calls in a **Calls** section (in memory only) | Not checked | Built, waiting to be tried on Windows |
-| Android requests `READ_CALL_LOG` and optional `READ_CONTACTS` behind a global **Share call log** switch and watches `CallLog.Calls.CONTENT_URI` | Not checked | Built, waiting to be tried on a real phone |
+| Windows app negotiates `"calls"` and shows the latest 50 calls in a **Calls** section (in memory only) | Done | Verified by owner on Windows |
+| Android requests `READ_CALL_LOG` and optional `READ_CONTACTS` behind a global **Share call log** switch and watches `CallLog.Calls.CONTENT_URI` | Done | Verified by owner on a real phone |
 | End-to-end test delivers a call log entry from the emulator to the desktop client | Done | Verified in CI on the emulator with two desktop test clients and a recorder |
-| On a real phone and PC, recent calls (with contact names and numbers-only fallback) appear and live updates arrive | Open | |
-| Denying `READ_CALL_LOG` keeps notifications working and shows the restricted-settings hint | Open | |
-| No code, permission or screen for a later milestone is in the apps | Open | Check when the rest is Done |
+| On a real phone and PC, recent calls (with contact names and numbers-only fallback) appear and live updates arrive | Done | Verified by owner on real hardware |
+| Denying `READ_CALL_LOG` keeps notifications working and shows the restricted-settings hint | Done | Verified by owner on a real phone |
+| No code, permission or screen for milestone 4 or later is in the apps | Done | Audited 2026-12-29 (milestone 3 ringing and location started early on owner request); none found |
 
 ## Updates
 
@@ -90,5 +92,5 @@ See [milestone-2.md](milestone-2.md) for scope and decisions.
 | --- | --- | --- |
 | Add fuzz targets for oversized and random input | Done | Four cargo-fuzz targets under `fuzz/` build on PRs and run nightly |
 | App icons show in the Windows list and pop-up | Done | Verified by owner |
-| The phone avatar on Windows takes the phone wallpaper's colours | Not checked | Built, waiting to be tried on a real phone and PC |
+| The phone avatar on Windows takes the phone wallpaper's colours | Done | Verified by owner on a real phone and PC |
 | Skip the container, APK and end-to-end jobs when a change cannot affect them | Done | PRs run only jobs affected by the changed paths; main and nightly run everything |
