@@ -6,9 +6,9 @@ use std::{
 
 use tether_core::{
     CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, FindState, ICONS, LOCATION,
-    LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, Message, MessageId, NOTIFICATION_PULL,
-    Notification, NotificationRef, PROTOCOL_VERSION, PendingPeer, RING, Refusal, RelayEvent,
-    Responder, Role, SCREEN, SCREEN_CONTROL, ScreenState, ScreenStatus, Session,
+    LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, Message, MessageId, NAME_PREFIX,
+    NOTIFICATION_PULL, Notification, NotificationRef, PROTOCOL_VERSION, PendingPeer, RING, Refusal,
+    RelayEvent, Responder, Role, SCREEN, SCREEN_CONTROL, ScreenState, ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
@@ -206,7 +206,34 @@ impl SecuredPhone {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Kind {
+    Pc,
+    Service(String),
+}
+
+impl Kind {
+    fn wants(&self) -> &'static [&'static str] {
+        match self {
+            Self::Pc => &[
+                ICONS,
+                CALLS,
+                COLORS,
+                DISMISS,
+                NOTIFICATION_PULL,
+                RING,
+                LOCATION,
+                DND,
+                SCREEN,
+                SCREEN_CONTROL,
+            ],
+            Self::Service(_) => &[CALLS, RING, LOCATION, DND],
+        }
+    }
+}
+
 struct Desktop {
+    kind: Kind,
     pairing: Pairing,
     updates: mpsc::Sender<Update>,
     timing: Timing,
@@ -231,7 +258,34 @@ pub async fn run_with_notification_refresh(
     timing: Timing,
     refresh: mpsc::Receiver<()>,
 ) -> Infallible {
+    drive(Kind::Pc, pairing, updates, timing, refresh).await
+}
+
+pub async fn run_service(
+    name: &str,
+    pairing: Pairing,
+    updates: mpsc::Sender<Update>,
+    timing: Timing,
+) -> Infallible {
+    drive(
+        Kind::Service(name.to_owned()),
+        pairing,
+        updates,
+        timing,
+        mpsc::channel(1).1,
+    )
+    .await
+}
+
+async fn drive(
+    kind: Kind,
+    pairing: Pairing,
+    updates: mpsc::Sender<Update>,
+    timing: Timing,
+    refresh: mpsc::Receiver<()>,
+) -> Infallible {
     let mut desktop = Desktop {
+        kind,
         pairing,
         updates,
         timing,
@@ -372,23 +426,17 @@ impl Desktop {
                 let mut can_screen = false;
                 let mut can_control_screen = false;
                 if let Message::Hello { features, .. } = hello {
-                    let known = [
-                        ICONS,
-                        CALLS,
-                        COLORS,
-                        DISMISS,
-                        NOTIFICATION_PULL,
-                        RING,
-                        LOCATION,
-                        DND,
-                        SCREEN,
-                        SCREEN_CONTROL,
-                    ];
-                    let supported: Vec<String> = known
-                        .into_iter()
+                    let mut supported: Vec<String> = self
+                        .kind
+                        .wants()
+                        .iter()
+                        .copied()
                         .filter(|feature| features.iter().any(|offered| offered == feature))
                         .map(String::from)
                         .collect();
+                    if let Kind::Service(name) = &self.kind {
+                        supported.push(format!("{NAME_PREFIX}{name}"));
+                    }
                     supports_pull = supported.iter().any(|feature| feature == NOTIFICATION_PULL);
                     can_ring = supported.iter().any(|feature| feature == RING);
                     can_locate = supported.iter().any(|feature| feature == LOCATION);

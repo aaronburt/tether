@@ -1,6 +1,7 @@
 FROM rust:1-slim-trixie AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
+COPY agent agent
 COPY core core
 COPY server server
 COPY desktop desktop

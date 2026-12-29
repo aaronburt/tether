@@ -31,12 +31,16 @@ jobs:
       android_release: ${{ steps.plan.outputs.android_release }}
       relay_version: ${{ steps.plan.outputs.relay_version }}
       relay_release: ${{ steps.plan.outputs.relay_release }}
+      agent_version: ${{ steps.agent.outputs.agent_version }}
+      agent_release: ${{ steps.agent.outputs.agent_release }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - id: plan
         run: scripts/release-plan.sh | tee -a "$GITHUB_OUTPUT"
+      - id: agent
+        run: scripts/agent-version.sh | tee -a "$GITHUB_OUTPUT"
 
   changes:
     name: Check which jobs this change affects
@@ -47,6 +51,7 @@ jobs:
       android: ${{ steps.filter.outputs.android }}
       e2e: ${{ steps.filter.outputs.e2e }}
       fuzz: ${{ steps.filter.outputs.fuzz }}
+      agent: ${{ steps.filter.outputs.agent }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -62,6 +67,7 @@ jobs:
           android=false
           e2e=false
           fuzz=false
+          agent=false
           all=false
 
           if [ "$EVENT_NAME" != "pull_request" ] \
@@ -83,6 +89,9 @@ jobs:
                 .github/workflows/ci.yml|Cargo.toml|Cargo.lock|core/*)
                   all=true
                   ;;
+                agent/*|homeassistant/*|repository.yaml|scripts/agent-version.sh)
+                  agent=true
+                  ;;
                 fuzz/*)
                   fuzz=true
                   ;;
@@ -91,6 +100,7 @@ jobs:
                   relay=true
                   android=true
                   e2e=true
+                  agent=true
                   ;;
                 desktop/*|scripts/update-test.sh|scripts/release-desktop.sh)
                   desktop=true
@@ -110,6 +120,7 @@ jobs:
             android=true
             e2e=true
             fuzz=true
+            agent=true
           fi
 
           {
@@ -118,6 +129,7 @@ jobs:
             echo "android=$android"
             echo "e2e=$e2e"
             echo "fuzz=$fuzz"
+            echo "agent=$agent"
           } | tee -a "$GITHUB_OUTPUT"
 
   core:
@@ -274,6 +286,47 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  agent-image:
+    name: "Home Assistant app image builds and starts (${{ matrix.arch }})"
+    needs: changes
+    if: needs.changes.outputs.agent == 'true'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: agent/Dockerfile
+          load: true
+          tags: ghcr.io/aaronburt/tether-agent:${{ matrix.arch }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=agent-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=agent-${{ matrix.arch }}
+      - name: Start it the way Home Assistant does
+        run: |
+          mkdir data && echo '{}' > data/options.json
+          docker run -d --name agent -v "$PWD/data:/data" ghcr.io/aaronburt/tether-agent:${{ matrix.arch }}
+          sleep 5
+          test "$(docker inspect -f '{{.State.Running}}' agent)" = true
+          docker logs agent | grep -q "the setup page is ready"
+      - name: Save the tested image for the release
+        run: docker save ghcr.io/aaronburt/tether-agent:${{ matrix.arch }} | gzip > tether-agent-${{ matrix.arch }}.tar.gz
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tether-agent-image-${{ matrix.arch }}
+          path: tether-agent-${{ matrix.arch }}.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+
   android-build:
     name: Android build and lint
     needs: [plan, changes]
@@ -427,7 +480,7 @@ jobs:
   gate:
     name: All required checks passed
     if: always()
-    needs: [plan, changes, core, fuzz, desktop-tests, desktop-installer, desktop-update, relay-image, android-build, android-device]
+    needs: [plan, changes, core, fuzz, desktop-tests, desktop-installer, desktop-update, relay-image, agent-image, android-build, android-device]
     runs-on: ubuntu-latest
     steps:
       - name: Verify required and affected jobs succeeded
@@ -443,6 +496,8 @@ jobs:
           DESKTOP_WANTED: ${{ needs.changes.outputs.desktop }}
           RELAY_IMAGE: ${{ needs.relay-image.result }}
           RELAY_WANTED: ${{ needs.changes.outputs.relay }}
+          AGENT_IMAGE: ${{ needs.agent-image.result }}
+          AGENT_WANTED: ${{ needs.changes.outputs.agent }}
           ANDROID_BUILD: ${{ needs.android-build.result }}
           ANDROID_WANTED: ${{ needs.changes.outputs.android }}
           ANDROID_DEVICE: ${{ needs.android-device.result }}
@@ -479,6 +534,7 @@ jobs:
           require_if desktop-installer "$DESKTOP_WANTED" "$DESKTOP_INSTALLER"
           require_if desktop-update "$DESKTOP_WANTED" "$DESKTOP_UPDATE"
           require_if relay-image "$RELAY_WANTED" "$RELAY_IMAGE"
+          require_if agent-image "$AGENT_WANTED" "$AGENT_IMAGE"
           require_if android-build "$ANDROID_WANTED" "$ANDROID_BUILD"
           require_if android-device "$E2E_WANTED" "$ANDROID_DEVICE"
 
@@ -568,3 +624,47 @@ jobs:
           gh release create "relay-v$VERSION" --target "$GITHUB_SHA" --latest=false \
             --title "Tether relay $VERSION" \
             --notes "Container image ghcr.io/aaronburt/tether-relay:$VERSION. Update with: docker compose pull && docker compose up -d"
+
+  publish-agent:
+    name: Publish the Home Assistant app image
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.plan.outputs.agent_release == 'true' &&
+      needs.plan.result == 'success' && needs.core.result == 'success' &&
+      needs.agent-image.result == 'success' && needs.android-device.result == 'success'
+    needs: [plan, core, agent-image, android-device]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.plan.outputs.agent_version }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: tether-agent-image-*
+          merge-multiple: true
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push the tested images as one
+        run: |
+          image=ghcr.io/aaronburt/tether-agent
+          for arch in amd64 arm64; do
+            docker load --input "tether-agent-$arch.tar.gz"
+            docker tag "$image:$arch" "$image:$VERSION-$arch"
+            docker push "$image:$VERSION-$arch"
+          done
+          docker buildx imagetools create -t "$image:$VERSION" -t "$image:latest" \
+            "$image:$VERSION-amd64" "$image:$VERSION-arm64"
+      - name: Record the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "homeassistant-v$VERSION" > /dev/null 2>&1 && exit 0
+          gh release create "homeassistant-v$VERSION" --target "$GITHUB_SHA" --latest=false \
+            --title "Tether for Home Assistant $VERSION" \
+            --notes "Container image ghcr.io/aaronburt/tether-agent:$VERSION."

@@ -70,8 +70,11 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
     var removing by remember { mutableStateOf<Pairing?>(null) }
     var renaming by remember { mutableStateOf<Pairing?>(null) }
     val pairings = remember(changes, resumed) { app.links.store.load().getOrNull() }
-    val names = remember(pairings, nameChanges, resumed) {
-        pairings.orEmpty().associate { it.id to app.choices.pcName(it.id) }
+    val announced by app.links.announcedNames.collectAsState()
+    val names = remember(pairings, nameChanges, resumed, announced) {
+        pairings.orEmpty().associate {
+            it.id to (app.choices.pcName(it.id) ?: announced[it.id])
+        }
     }
     val statuses by app.links.statuses.collectAsState()
     val scope = rememberCoroutineScope()

@@ -24,6 +24,13 @@ several items on an emulator and with test clients, which does not replace one.
 | Clear mirrored notifications on the PC and phone together | Done | Verified by owner on a Windows PC and paired phone |
 | Reloading the desktop restores active mirrored notifications | Done | Verified by owner on a Windows PC and paired phone |
 
+## Home Assistant agent
+
+| Item | State | Notes |
+| --- | --- | --- |
+| The agent pairs from the setup string and publishes the phone over MQTT | Partly | CI tests it against a relay and the phone's core. Also tried once against Home Assistant 2026.12.4 and Mosquitto with a simulated phone |
+| On Home Assistant OS with Mosquitto, the app installs, pairs with a real phone and its entities work | Open | Requires a real Home Assistant and phone. The image must be public on GitHub |
+
 ## Milestone 5 checklist
 
 See [milestone-5.md](milestone-5.md) for scope, relay limits, Android 15+/16

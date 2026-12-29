@@ -5,11 +5,12 @@ use std::{
 
 use crate::{
     CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, Error, FindState, ICONS,
-    Initiator, KeyPair, LOCATION, LocationFix, MAX_CALLS, MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS,
-    MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, Message,
-    MessageId, NOTIFICATION_PULL, Notification, NotificationRef, PROTOCOL_VERSION, PairingCode,
-    PublicKey, RING, Refusal, RelayEvent, Role, SCREEN, SCREEN_CONTROL, ScreenControl,
-    ScreenFrameChunk, ScreenState, ScreenStatus, Secret, Session,
+    Initiator, KeyPair, LOCATION, LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON,
+    MAX_NOTIFICATIONS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION,
+    MAX_SCREEN_FRAME_BYTES, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification,
+    NotificationRef, PROTOCOL_VERSION, PairingCode, PublicKey, RING, Refusal, RelayEvent, Role,
+    SCREEN, SCREEN_CONTROL, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, Secret,
+    Session,
     message::{JPEG_SOI, MAX_KEY},
 };
 
@@ -46,6 +47,7 @@ pub enum Step {
     StartScreen,
     StopScreen,
     ScreenControl { control: ScreenControl },
+    Named { name: String },
     Reconnect,
 }
 
@@ -164,6 +166,16 @@ fn screen_state_frame(session: &mut Session, state: ScreenState) -> Option<Step>
     let message = Message::screen_state(state).ok()?;
     let frame = session.send(&message).ok()?;
     Some(Step::Send { frame })
+}
+
+fn announced_name(features: &[String]) -> Option<String> {
+    let name = features
+        .iter()
+        .find_map(|feature| feature.strip_prefix(NAME_PREFIX))?
+        .trim();
+    let plain =
+        !name.is_empty() && name.len() <= MAX_ANNOUNCED_NAME && !name.chars().any(char::is_control);
+    plain.then(|| name.to_owned())
 }
 
 fn secure(
@@ -420,6 +432,9 @@ impl PhoneChannel {
                     *desktop_shows_calls = features.iter().any(|feature| feature == CALLS);
                     *desktop_shows_colors = features.iter().any(|feature| feature == COLORS);
                     let mut steps = Vec::new();
+                    if let Some(name) = announced_name(&features) {
+                        steps.push(Step::Named { name });
+                    }
                     if *desktop_shows_icons {
                         for message in unacknowledged.iter() {
                             if let Message::NotificationPosted { app, .. } = message {
@@ -736,5 +751,31 @@ impl PhoneChannel {
         }
         steps.push(Step::Send { frame });
         steps
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named(features: &[&str]) -> Option<String> {
+        announced_name(
+            &features
+                .iter()
+                .map(|feature| feature.to_string())
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    #[test]
+    fn only_a_short_plain_name_is_announced() {
+        assert_eq!(
+            named(&["calls", "name:Home Assistant"]),
+            Some("Home Assistant".into())
+        );
+        assert_eq!(named(&["calls"]), None);
+        assert_eq!(named(&["name:   "]), None);
+        assert_eq!(named(&["name:Line\nbreak"]), None);
+        assert_eq!(named(&[&format!("name:{}", "a".repeat(28))]), None);
     }
 }

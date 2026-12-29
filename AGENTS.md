@@ -45,6 +45,7 @@ in the same pull request as the change that made it wrong.
 | --- | --- | --- |
 | `core/` | Keys, handshake, messages, pairing strings, the phone's protocol logic | Rust, `snow`, `serde`, UniFFI |
 | `server/` | The relay | Rust, `tokio`, `axum`, Docker |
+| `agent/` | Home Assistant agent, packaged in `homeassistant/` | Rust, `rumqttc`, `axum`, Docker |
 | `desktop/link/` | Connection library and the `tether-test` client, no window | Rust, `tokio-tungstenite` |
 | `desktop/app/` | Windows app | Tauri 2, plain HTML, CSS and JavaScript |
 | `android/` | Phone app | Kotlin, Jetpack Compose, OkHttp |
@@ -58,7 +59,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-These cover `core/`, `server/` and `desktop/link/`. The Windows app builds only
+These cover `core/`, `server/`, `desktop/link/` and `agent/`. The Windows app builds only
 when named (`cargo build -p tether-desktop`), and CI checks it on Windows.
 
 For Android, see the [build steps](android/README.md#build), then run

@@ -24,6 +24,8 @@ class Links(context: Context) {
     internal var notificationForwarder: NotificationForwarder? = null
     private val main = context.mainExecutor
     val statuses = MutableStateFlow<Map<String, Status>>(emptyMap())
+    private val choices = Choices(appContext)
+    val announcedNames = MutableStateFlow(choices.announcedNames)
 
     private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
     private val executor = Executors.newSingleThreadScheduledExecutor()
@@ -95,6 +97,12 @@ class Links(context: Context) {
                 screenStart = { main.execute { onScreenStart(id) } },
                 screenStop = { main.execute { onScreenStop(id) } },
                 screenControl = { control -> main.execute { onScreenControl(id, control) } },
+                named = { name ->
+                    main.execute {
+                        choices.setAnnouncedName(id, name)
+                        announcedNames.value = choices.announcedNames
+                    }
+                },
             ) { status ->
                 statuses.update { it + (id to status) }
                 if (status != Status.Connected) {

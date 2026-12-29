@@ -15,6 +15,7 @@ To work on the code, start with [AGENTS.md](AGENTS.md). The plans are in
 | `server/` | The relay. [Install guide](server/README.md) |
 | `desktop/` | The Windows app and its connection library. [Guide](desktop/README.md) |
 | `android/` | The phone app. [Guide](android/README.md) |
+| `agent/` | The Home Assistant app. [Guide](agent/README.md) |
 
 ## Releases
 

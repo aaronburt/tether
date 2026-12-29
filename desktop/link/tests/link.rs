@@ -341,7 +341,8 @@ impl Handset {
                 | Step::SetDnd { .. }
                 | Step::StartScreen
                 | Step::StopScreen
-                | Step::ScreenControl { .. } => {}
+                | Step::ScreenControl { .. }
+                | Step::Named { .. } => {}
                 Step::Reconnect => panic!("asked to reconnect"),
             }
         }

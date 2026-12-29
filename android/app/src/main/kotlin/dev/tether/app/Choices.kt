@@ -7,6 +7,9 @@ class Choices(context: Context) {
     private val preferences = context.getSharedPreferences("choices", Context.MODE_PRIVATE)
     private val pcNames = context.getSharedPreferences("pc_names", Context.MODE_PRIVATE)
 
+    private val announced =
+        context.getSharedPreferences("announced_names", Context.MODE_PRIVATE)
+
     var allApps: Boolean
         get() = preferences.getBoolean("all", false)
         set(value) = preferences.edit().putBoolean("all", value).apply()
@@ -52,5 +55,13 @@ class Choices(context: Context) {
         }.apply()
     }
 
-    fun removePcName(id: String) = pcNames.edit().remove(id).apply()
+    fun removePcName(id: String) {
+        pcNames.edit().remove(id).apply()
+        announced.edit().remove(id).apply()
+    }
+
+    val announcedNames: Map<String, String>
+        get() = announced.all.mapNotNull { (id, name) -> (name as? String)?.let { id to it } }.toMap()
+
+    fun setAnnouncedName(id: String, name: String) = announced.edit().putString(id, name).apply()
 }
