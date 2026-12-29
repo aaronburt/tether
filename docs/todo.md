@@ -32,7 +32,7 @@ Design is in [design.md](design.md#ringing-and-location).
 | Item | State | Notes |
 | --- | --- | --- |
 | Messages, negotiation and refusal cases in the core and desktop link | Done | Unit, phone and link tests; fuzz seeds added |
-| End to end: a test desktop rings and locates an emulator, and the listener reads none of it | Not checked | In `scripts/device-test.sh` |
+| End to end: a test desktop rings and locates an emulator, and the listener reads none of it | Done | Verified in CI by `scripts/device-test.sh` |
 | **Ring this phone** rings a real phone, also on silent, and stops from the PC and the notification | Open | |
 | **Share location** shows a real phone on the map in the Windows app, also with the screen off | Open | |
 | Switching either off stops the PC from using it | Open | |
