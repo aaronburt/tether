@@ -44,6 +44,7 @@ class LinkService : Service() {
             stopWatchingCalls()
             stopWatchingColors()
             stopWatchingDnd()
+            links.allowDnd(false)
             stopSelf()
             return START_NOT_STICKY
         }

@@ -18,9 +18,8 @@ class DndController(private val context: Context, private val changed: (DndState
     private var allowed = false
 
     fun setAllowed(allow: Boolean) {
-        val wasAllowed = allowed
         allowed = allow
-        if (!allow && wasAllowed) {
+        if (!allow) {
             clearRule()
         }
         publish()
