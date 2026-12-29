@@ -5,6 +5,7 @@ import android.content.Context
 class Choices(context: Context) {
     private val own = context.packageName
     private val preferences = context.getSharedPreferences("choices", Context.MODE_PRIVATE)
+    private val pcNames = context.getSharedPreferences("pc_names", Context.MODE_PRIVATE)
 
     var allApps: Boolean
         get() = preferences.getBoolean("all", false)
@@ -20,4 +21,16 @@ class Choices(context: Context) {
 
     fun forwards(app: String) =
         app != own && app != "com.android.systemui" && (allApps || app in chosen)
+
+    fun pcName(id: String): String? =
+        pcNames.getString(id, null)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun setPcName(id: String, name: String) {
+        val cleaned = name.trim()
+        pcNames.edit().apply {
+            if (cleaned.isEmpty()) remove(id) else putString(id, cleaned)
+        }.apply()
+    }
+
+    fun removePcName(id: String) = pcNames.edit().remove(id).apply()
 }
