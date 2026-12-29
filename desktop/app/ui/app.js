@@ -360,5 +360,7 @@ document.addEventListener("contextmenu", (event) => {
   if (!event.target.closest("textarea") && String(getSelection()) === "") event.preventDefault();
 });
 
-listen("state", (event) => render(event.payload));
-invoke("view").then(render);
+listen("state", (event) => render(event.payload))
+  .then(() => invoke("view"))
+  .then(render)
+  .then(() => invoke("refresh_notifications"));

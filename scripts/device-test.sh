@@ -70,8 +70,9 @@ test "$(wc -l <"$work/calls-sent")" -eq 1
 
 for desktop in a b; do
     log="$work/desktop-$desktop.log"
-    grep -q 'tether-e2e-chosen' "$log"
-    grep -q 'tether-e2e-all' "$log"
+    grep -q '^active .*tether-e2e-before-link' "$log"
+    grep -q '^[^:]*: .*tether-e2e-chosen' "$log"
+    grep -q '^[^:]*: .*tether-e2e-all' "$log"
     grep -q '^icon Tether test ' "$log"
     if grep -q 'tether-e2e-unchosen' "$log"; then exit 1; fi
     grep '^hash ' "$log" | sort >"$work/received-$desktop"
@@ -92,7 +93,7 @@ cat "$work"/desktop-*.log | grep -q 'could not be decrypted'
 
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 grep -q "$(hex '"type":"join"')" "$work/recording"
-for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted app.icon call.logged phone.colors 555-0199; do
+for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors 555-0199; do
     if grep -q "$(hex "$phrase")" "$work/recording"; then
         echo "found '$phrase' in the clear"
         exit 1

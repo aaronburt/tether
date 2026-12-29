@@ -20,6 +20,7 @@ import org.junit.Assume.assumeNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.tether_core.Notification
+import uniffi.tether_core.NotificationRef
 import uniffi.tether_core.PhoneChannel
 import uniffi.tether_core.generatePhoneKeys
 import java.security.MessageDigest
@@ -35,24 +36,54 @@ class EndToEndTest {
         val codes = listOf("pairingCodeA", "pairingCodeB")
             .map { InstrumentationRegistry.getArguments().getString(it) }
         assumeNotNull(codes[0], codes[1])
+        app.choices.allApps = false
+        app.choices.chosen = setOf("com.android.shell")
+        app.choices.shareCalls = false
+        shell("cmd notification post -t Tether tether-e2e-before-link tether-e2e-before-link")
+        shell("cmd notification allow_listener ${app.packageName}/${app.packageName}.NotificationForwarder")
+        await("notification listener") {
+            var connected = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                connected = app.links.notificationForwarder != null
+            }
+            connected
+        }
         for (code in codes) {
             val keys = generatePhoneKeys()
             app.links.store.add(code!!, keys.privateKey, keys.publicKey)
         }
         assertEquals(codes, app.links.store.load().map { it.code })
-        app.choices.allApps = false
-        app.choices.chosen = setOf("com.android.shell")
-        app.choices.shareCalls = false
-        shell("cmd notification allow_listener ${app.packageName}/${app.packageName}.NotificationForwarder")
 
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitBothDesktops()
             SystemClock.sleep(SETTLE)
+            clearNotificationRestoredByPull()
             throughTheListener()
             payloads()
             aReconnectMidway()
             aCopiedCodeIsRefused(codes[0]!!)
             aCallThroughTheObserver()
+        }
+    }
+
+    private fun clearNotificationRestoredByPull() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        lateinit var key: String
+        instrumentation.runOnMainSync {
+            val forwarder = checkNotNull(app.links.notificationForwarder)
+            val posted = checkNotNull(forwarder.activeNotifications.orEmpty().firstOrNull {
+                it.packageName == "com.android.shell" && it.tag == "tether-e2e-before-link"
+            }) { "The test notification was missing before dismissal" }
+            key = posted.key
+            forwarder.dismiss(listOf(NotificationRef(posted.key, posted.postTime)))
+        }
+        await("dismissal of the restored notification") {
+            var dismissed = false
+            instrumentation.runOnMainSync {
+                val active = app.links.notificationForwarder?.activeNotifications
+                dismissed = active != null && active.none { it.key == key }
+            }
+            dismissed
         }
     }
 

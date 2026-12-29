@@ -14,9 +14,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class Links(context: Context) {
-    private val main = context.mainExecutor
-    var forwarder: NotificationForwarder? = null
     val store = PairingStore(context)
+    internal var notificationForwarder: NotificationForwarder? = null
+    private val main = context.mainExecutor
     val statuses = MutableStateFlow<Map<String, Status>>(emptyMap())
 
     private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
@@ -47,11 +47,19 @@ class Links(context: Context) {
             val channel = runCatching {
                 PhoneChannel(pairing.code, pairing.privateKey, pairing.publicKey)
             }.getOrNull() ?: continue
-            val client = LinkClient(channel, http, executor, dismiss = { items ->
-                main.execute {
-                    if (clients[id]?.first === channel) forwarder?.dismiss(items)
-                }
-            }) { status ->
+            val client = LinkClient(
+                channel,
+                http,
+                executor,
+                dismiss = { items ->
+                    main.execute {
+                        if (clients[id]?.first === channel) notificationForwarder?.dismiss(items)
+                    }
+                },
+                readActiveNotifications = { reply ->
+                    main.execute { reply(notificationForwarder?.activeForMirroring()) }
+                },
+            ) { status ->
                 statuses.update { it + (id to status) }
             }
             clients[id] = channel to client

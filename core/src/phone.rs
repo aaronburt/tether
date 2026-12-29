@@ -5,8 +5,9 @@ use std::{
 
 use crate::{
     CALLS, COLORS, CallEntry, ClientRequest, DISMISS, Error, ICONS, Initiator, KeyPair, MAX_CALLS,
-    MAX_COLORS, MAX_ICON, Message, Notification, NotificationRef, PROTOCOL_VERSION, PairingCode,
-    PublicKey, Refusal, RelayEvent, Role, Secret, Session, message::MAX_KEY,
+    MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS, Message, MessageId, NOTIFICATION_PULL, Notification,
+    NotificationRef, PROTOCOL_VERSION, PairingCode, PublicKey, Refusal, RelayEvent, Role, Secret,
+    Session, message::MAX_KEY,
 };
 
 const UNACKNOWLEDGED: usize = 100;
@@ -35,7 +36,13 @@ pub enum Step {
     Send { frame: Vec<u8> },
     Changed { state: LinkState },
     Dismiss { items: Vec<NotificationRef> },
+    PullNotifications { request: String },
     Reconnect,
+}
+
+#[uniffi::export]
+pub fn notification_snapshot_limit() -> u32 {
+    MAX_NOTIFICATIONS as u32
 }
 
 #[uniffi::export]
@@ -70,6 +77,8 @@ struct State {
     unacknowledged: VecDeque<Message>,
     icons: HashMap<String, Vec<u8>>,
     can_dismiss: bool,
+    desktop_pulls_notifications: bool,
+    notification_pull: Option<MessageId>,
     desktop_shows_icons: bool,
     icons_sent: HashSet<String>,
     calls: Vec<CallEntry>,
@@ -127,6 +136,7 @@ fn secure(
         CALLS.into(),
         COLORS.into(),
         DISMISS.into(),
+        NOTIFICATION_PULL.into(),
     ])?;
     let mut steps = vec![Step::Send {
         frame: session.send(&hello)?,
@@ -178,6 +188,8 @@ impl PhoneChannel {
                 unacknowledged: VecDeque::new(),
                 icons: HashMap::new(),
                 can_dismiss: false,
+                desktop_pulls_notifications: false,
+                notification_pull: None,
                 desktop_shows_icons: false,
                 icons_sent: HashSet::new(),
                 calls: Vec::new(),
@@ -234,6 +246,8 @@ impl PhoneChannel {
             Link::Greeting(initiator) => match secure(*initiator, &frame, &state.unacknowledged) {
                 Ok((session, steps)) => {
                     state.can_dismiss = false;
+                    state.desktop_pulls_notifications = false;
+                    state.notification_pull = None;
                     state.desktop_shows_icons = false;
                     state.icons_sent.clear();
                     state.desktop_shows_calls = false;
@@ -254,8 +268,16 @@ impl PhoneChannel {
                     state.link = Link::Secured(session);
                     vec![Step::Dismiss { items }]
                 }
+                Ok(Message::NotificationsPull { id }) if state.desktop_pulls_notifications => {
+                    let request = id.as_str().to_owned();
+                    state.notification_pull = Some(id);
+                    state.link = Link::Secured(session);
+                    vec![Step::PullNotifications { request }]
+                }
                 Ok(Message::Welcome { features, .. }) => {
                     state.can_dismiss = features.iter().any(|feature| feature == DISMISS);
+                    state.desktop_pulls_notifications =
+                        features.iter().any(|feature| feature == NOTIFICATION_PULL);
                     let State {
                         unacknowledged,
                         icons,
@@ -345,6 +367,58 @@ impl PhoneChannel {
             Link::Secured(session) if shows => color_frame(session, &colors).into_iter().collect(),
             _ => Vec::new(),
         }
+    }
+
+    pub fn active_notifications(
+        &self,
+        request: String,
+        notifications: Option<Vec<Notification>>,
+    ) -> Vec<Step> {
+        let mut state = self.state();
+        let State {
+            link,
+            notification_pull,
+            icons,
+            icons_sent,
+            desktop_shows_icons,
+            ..
+        } = &mut *state;
+        let Link::Secured(session) = link else {
+            return Vec::new();
+        };
+        let Some(id) = notification_pull.take_if(|id| id.as_str() == request) else {
+            return Vec::new();
+        };
+        let mut steps = Vec::new();
+        let available = notifications.is_some();
+        for notification in notifications
+            .into_iter()
+            .flatten()
+            .filter(|notification| notification.key.len() <= MAX_KEY)
+            .take(MAX_NOTIFICATIONS)
+        {
+            if *desktop_shows_icons {
+                steps.extend(icon_frame(
+                    session,
+                    &Message::app_name(notification.app.clone()),
+                    icons,
+                    icons_sent,
+                ));
+            }
+            let Ok(frame) = Message::notifications_item(id.clone(), notification)
+                .and_then(|message| session.send(&message))
+            else {
+                return vec![Step::Reconnect];
+            };
+            steps.push(Step::Send { frame });
+        }
+        let Ok(frame) = Message::notifications_complete(id, available)
+            .and_then(|message| session.send(&message))
+        else {
+            return vec![Step::Reconnect];
+        };
+        steps.push(Step::Send { frame });
+        steps
     }
 
     pub fn notify(&self, notification: Notification) -> Vec<Step> {

@@ -13,6 +13,8 @@ const MAX_FEATURES: usize = 16;
 const MAX_FEATURE: usize = 32;
 pub const MAX_ICON: usize = 32 * 1024;
 pub const MAX_CALLS: usize = 50;
+pub const MAX_NOTIFICATIONS: usize = 200;
+pub const NOTIFICATION_PULL: &str = "notification-pull";
 pub const MAX_COLORS: usize = 3;
 const MAX_RGB: u32 = 0x00ff_ffff;
 pub const ICONS: &str = "icons";
@@ -51,7 +53,8 @@ impl MessageId {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
 pub struct Notification {
     pub key: String,
     pub app: String,
@@ -89,6 +92,12 @@ pub struct NotificationRef {
     pub time: i64,
 }
 
+impl NotificationRef {
+    pub fn matches(&self, notification: &Notification) -> bool {
+        self.key == notification.key && self.time == notification.time
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum Message {
@@ -112,6 +121,20 @@ pub enum Message {
     NotificationDismiss {
         id: MessageId,
         items: Vec<NotificationRef>,
+    },
+    #[serde(rename = "notifications.pull")]
+    NotificationsPull { id: MessageId },
+    #[serde(rename = "notifications.item")]
+    NotificationsItem {
+        id: MessageId,
+        of: MessageId,
+        notification: Notification,
+    },
+    #[serde(rename = "notifications.complete")]
+    NotificationsComplete {
+        id: MessageId,
+        of: MessageId,
+        available: bool,
     },
     #[serde(rename = "ack")]
     Ack { id: MessageId, of: MessageId },
@@ -149,6 +172,22 @@ fn cut(mut text: String, max: usize) -> String {
     text
 }
 
+impl Notification {
+    fn fit(mut self) -> Self {
+        self.app = cut(self.app, MAX_APP);
+        self.title = cut(self.title, MAX_TITLE);
+        self.text = cut(self.text, MAX_TEXT);
+        self
+    }
+}
+
+fn notification_fits(key: &str, app: &str, title: &str, text: &str) -> bool {
+    key.len() <= MAX_KEY
+        && app.len() <= MAX_APP
+        && title.len() <= MAX_TITLE
+        && text.len() <= MAX_TEXT
+}
+
 impl Message {
     pub fn hello(features: Vec<String>) -> Result<Self, Error> {
         Ok(Self::Hello {
@@ -157,14 +196,43 @@ impl Message {
         })
     }
 
-    pub fn notification_posted(n: Notification) -> Result<Self, Error> {
+    pub fn notification_posted(notification: Notification) -> Result<Self, Error> {
+        let Notification {
+            key,
+            app,
+            title,
+            text,
+            time,
+        } = notification.fit();
         Ok(Self::NotificationPosted {
             id: MessageId::generate()?,
-            key: n.key,
-            app: cut(n.app, MAX_APP),
-            title: cut(n.title, MAX_TITLE),
-            text: cut(n.text, MAX_TEXT),
-            time: n.time,
+            key,
+            app,
+            title,
+            text,
+            time,
+        })
+    }
+
+    pub fn notifications_pull() -> Result<Self, Error> {
+        Ok(Self::NotificationsPull {
+            id: MessageId::generate()?,
+        })
+    }
+
+    pub fn notifications_item(of: MessageId, notification: Notification) -> Result<Self, Error> {
+        Ok(Self::NotificationsItem {
+            id: MessageId::generate()?,
+            of,
+            notification: notification.fit(),
+        })
+    }
+
+    pub fn notifications_complete(of: MessageId, available: bool) -> Result<Self, Error> {
+        Ok(Self::NotificationsComplete {
+            id: MessageId::generate()?,
+            of,
+            available,
         })
     }
 
@@ -239,6 +307,9 @@ impl Message {
             | Self::NotificationPosted { id, .. }
             | Self::NotificationRemoved { id, .. }
             | Self::NotificationDismiss { id, .. }
+            | Self::NotificationsPull { id, .. }
+            | Self::NotificationsItem { id, .. }
+            | Self::NotificationsComplete { id, .. }
             | Self::Ack { id, .. }
             | Self::Welcome { id, .. }
             | Self::AppIcon { id, .. }
@@ -249,9 +320,10 @@ impl Message {
 
     pub fn sender(&self) -> Role {
         match self {
-            Self::NotificationDismiss { .. } | Self::Ack { .. } | Self::Welcome { .. } => {
-                Role::Desktop
-            }
+            Self::Ack { .. }
+            | Self::Welcome { .. }
+            | Self::NotificationDismiss { .. }
+            | Self::NotificationsPull { .. } => Role::Desktop,
             _ => Role::Phone,
         }
     }
@@ -267,12 +339,21 @@ impl Message {
                 title,
                 text,
                 ..
+            } => notification_fits(key, app, title, text),
+            Self::NotificationsPull { .. } => true,
+            Self::NotificationsItem {
+                of, notification, ..
             } => {
-                key.len() <= MAX_KEY
-                    && app.len() <= MAX_APP
-                    && title.len() <= MAX_TITLE
-                    && text.len() <= MAX_TEXT
+                let Notification {
+                    key,
+                    app,
+                    title,
+                    text,
+                    ..
+                } = notification;
+                of.is_valid() && notification_fits(key, app, title, text)
             }
+            Self::NotificationsComplete { of, .. } => of.is_valid(),
             Self::NotificationRemoved { key, .. } => key.len() <= MAX_KEY,
             Self::NotificationDismiss { items, .. } => {
                 (1..=MAX_DISMISS).contains(&items.len())
@@ -337,6 +418,22 @@ mod tests {
         );
         let batch = Message::dismiss(vec![item; MAX_DISMISS]).unwrap();
         assert_eq!(Message::decode(&batch.encode().unwrap()).unwrap(), batch);
+    }
+
+    #[test]
+    fn a_snapshot_item_fits_even_with_worst_case_escaping() {
+        let pull = Message::notifications_pull().unwrap();
+        let notification = Notification {
+            key: "\u{1}".repeat(MAX_KEY),
+            app: "\u{1}".repeat(MAX_APP),
+            title: "\u{1}".repeat(MAX_TITLE),
+            text: "\u{1}".repeat(MAX_TEXT),
+            time: i64::MIN,
+        };
+        let item = Message::notifications_item(pull.id().clone(), notification).unwrap();
+        assert_eq!(Message::decode(&item.encode().unwrap()).unwrap(), item);
+        let invalid = br#"{ "type": "notifications.complete", "id": "0123456789abcdef0123456789abcdef", "of": "invalid", "available": true }"#;
+        assert_eq!(Message::decode(invalid), Err(Error::InvalidMessage));
     }
 
     #[test]

@@ -5,7 +5,7 @@ mod socket;
 #[cfg(windows)]
 mod vault;
 
-pub use desktop::{Status, Timing, Update, run};
+pub use desktop::{Status, Timing, Update, run, run_with_notification_refresh};
 pub use pairing::Pairing;
 pub use phone::TestPhone;
 #[cfg(windows)]

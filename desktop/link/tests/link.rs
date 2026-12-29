@@ -319,7 +319,7 @@ impl Handset {
                     .send(Frame::binary(frame.clone()))
                     .await
                     .unwrap(),
-                Step::Changed { .. } | Step::Dismiss { .. } => {}
+                Step::Changed { .. } | Step::Dismiss { .. } | Step::PullNotifications { .. } => {}
                 Step::Reconnect => panic!("asked to reconnect"),
             }
         }
@@ -338,6 +338,20 @@ impl Handset {
         };
         self.perform(&steps).await;
         steps
+    }
+
+    async fn next_pull(&mut self) -> String {
+        loop {
+            if let [Step::PullNotifications { request }] = self.turn().await.as_slice() {
+                return request.clone();
+            }
+        }
+    }
+
+    async fn answer_pull(&mut self, notifications: Option<Vec<Notification>>) {
+        let request = self.next_pull().await;
+        let steps = self.channel.active_notifications(request, notifications);
+        self.perform(&steps).await;
     }
 
     async fn settle(&mut self) {
@@ -364,6 +378,7 @@ async fn clear_all_reaches_the_phone_in_order_and_expires_on_disconnect() {
         }
     };
     desktop.until(Status::Secured).await;
+    handset.answer_pull(None).await;
     let items: Vec<_> = (0..200)
         .map(|time| tether_core::NotificationRef {
             key: format!("key-{time}"),
@@ -384,6 +399,72 @@ async fn clear_all_reaches_the_phone_in_order_and_expires_on_disconnect() {
     drop(handset);
     desktop.until(Status::WaitingForPhone).await;
     assert!(sender.is_closed());
+}
+
+#[tokio::test]
+async fn desktop_pulls_on_connect_and_reload_and_accounts_for_an_empty_phone() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let (sender, updates) = mpsc::channel(64);
+    let (refresh, requests) = mpsc::channel(1);
+    let mut desktop = Running {
+        updates,
+        task: tokio::spawn(tether_link::run_with_notification_refresh(
+            pairing.clone(),
+            sender,
+            Timing::default(),
+            requests,
+        )),
+    };
+    let mut handset = Handset::connect(channel_for(&pairing)).await;
+
+    let dismissals = loop {
+        if let Update::Dismissals(sender) = desktop.next().await {
+            break sender;
+        }
+    };
+    desktop.until(Status::Secured).await;
+    let initial = notification("already on Android");
+    handset.answer_pull(Some(vec![initial.clone()])).await;
+    assert!(
+        matches!(desktop.next().await, Update::ActiveNotifications(items) if items == [initial.clone()])
+    );
+
+    refresh.send(()).await.unwrap();
+    let request = handset.next_pull().await;
+    let cleared = tether_core::NotificationRef {
+        key: initial.key.clone(),
+        time: initial.time,
+    };
+    dismissals.send(vec![cleared.clone()]).await.unwrap();
+    assert!(
+        matches!(handset.turn().await.as_slice(), [Step::Dismiss { items }] if items.as_slice() == std::slice::from_ref(&cleared))
+    );
+    assert!(matches!(desktop.next().await, Update::Cleared(items) if items == [cleared]));
+
+    let replacement = Notification {
+        text: "new notification with the same key".into(),
+        time: initial.time + 1,
+        ..initial.clone()
+    };
+    let steps = handset
+        .channel
+        .active_notifications(request, Some(vec![initial, replacement.clone()]));
+    handset.perform(&steps).await;
+    assert!(
+        matches!(desktop.next().await, Update::ActiveNotifications(items) if items == [replacement])
+    );
+
+    refresh.send(()).await.unwrap();
+    handset.answer_pull(None).await;
+    let live = notification("arrived while Android had no snapshot");
+    let steps = handset.channel.notify(live.clone());
+    handset.perform(&steps).await;
+    assert!(matches!(desktop.next().await, Update::Posted(item) if item == live));
+
+    refresh.send(()).await.unwrap();
+    handset.answer_pull(Some(vec![])).await;
+    assert!(matches!(desktop.next().await, Update::ActiveNotifications(items) if items.is_empty()));
 }
 
 #[tokio::test]
@@ -528,6 +609,7 @@ async fn the_phone_app_logic_negotiates_calls_and_delivers_them() {
     let channel = channel_for(&pairing);
     let mut handset = Handset::connect(channel.clone()).await;
 
+    handset.answer_pull(None).await;
     let entry = call_entry("1", "555-0199", "Alex", CallKind::Missed);
     let steps = channel.set_calls(vec![entry.clone()]);
     assert_eq!(steps.len(), 1);

@@ -114,6 +114,61 @@ fn dismissal_requires_negotiation_on_each_connection() {
     );
 }
 
+#[test]
+fn notification_pull_requires_negotiation_in_the_current_session() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    let pull = Message::notifications_pull().unwrap();
+    assert_eq!(
+        channel.received_frame(session.send(&pull).unwrap()),
+        vec![Step::Reconnect],
+    );
+
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome = Message::welcome(vec![tether_core::NOTIFICATION_PULL.into()]).unwrap();
+    assert!(
+        channel
+            .received_frame(session.send(&welcome).unwrap())
+            .is_empty()
+    );
+    let request = pull.id().as_str().to_owned();
+    assert_eq!(
+        channel.received_frame(session.send(&pull).unwrap()),
+        vec![Step::PullNotifications {
+            request: request.clone()
+        }],
+    );
+    assert!(
+        channel
+            .active_notifications("old request".into(), Some(vec![note()]))
+            .is_empty()
+    );
+
+    let notifications = vec![note(); tether_core::MAX_NOTIFICATIONS + 1];
+    let steps = channel.active_notifications(request.clone(), Some(notifications));
+    let messages = received(&mut session, &steps);
+    assert_eq!(messages.len(), tether_core::MAX_NOTIFICATIONS + 1);
+    assert!(
+        messages[..tether_core::MAX_NOTIFICATIONS]
+            .iter()
+            .all(|message| {
+                matches!(message, Message::NotificationsItem { of, notification, .. }
+            if of == pull.id() && notification == &note())
+            })
+    );
+    assert!(
+        matches!(messages.last(), Some(Message::NotificationsComplete { of, available: true, .. }) if of == pull.id())
+    );
+    assert!(channel.active_notifications(request, None).is_empty());
+    assert_eq!(channel.unacknowledged(), 0);
+
+    let mut session = secured(&desktop, &code, &channel);
+    assert_eq!(
+        channel.received_frame(session.send(&pull).unwrap()),
+        vec![Step::Reconnect],
+    );
+}
+
 const ICON: &[u8] = b"\x89PNG\r\n\x1a\nicon";
 
 fn secured(desktop: &KeyPair, code: &PairingCode, channel: &PhoneChannel) -> tether_core::Session {

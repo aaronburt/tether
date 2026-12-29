@@ -77,6 +77,9 @@ fields are rejected, and each side may send only its own types.
 | `notification.posted` | Phone to desktop | `key`, `app`, `title`, `text`, `time` |
 | `notification.removed` | Phone to desktop | `key` |
 | `notification.dismiss` | Desktop to phone | `items`, 1–16 notification keys and posting times |
+| `notifications.pull` | Desktop to phone | |
+| `notifications.item` | Phone to desktop | `of`, `notification` (key, app, title, text, time) |
+| `notifications.complete` | Phone to desktop | `of`, `available` |
 | `app.icon` | Phone to desktop | `app`, `png` (base64, at most 32 KiB decoded) |
 | `call.logged` | Phone to desktop | `key`, `number`, `name`, `kind`, `time`, `duration` |
 | `phone.colors` | Phone to desktop | `colors` (up to 3 numbers, each `0x000000` to `0xFFFFFF`) |
@@ -106,6 +109,18 @@ read from Android's `WallpaperColors`, which needs no permission. The image
 itself is never read or sent. It goes only to a desktop that asks for
 `"colors"`, again after each reconnect and when the colours change, and skips
 the retry queue. An empty list means the wallpaper reports no colours.
+
+Peers that negotiate `"notification-pull"` can restore the desktop list on
+connect or when the desktop view reloads. Android reads notifications that are
+currently active and applies the same app choices and notification filters as
+live mirroring. It sends up to 200, newest first, only to the requesting PC.
+Each item and the completion refer to the request's ID in `of`. The desktop
+replaces its list only on a matching, available completion, with no pop-ups.
+A successful empty response clears the list. A pending response skips entries
+cleared with **Clear all**, matched by key and posting time. If Android cannot
+read the notification shade, it reports `available: false` and the desktop
+keeps its list. Responses skip the live retry queue and expire with the
+connection or after 15 seconds.
 
 Optional behaviour is negotiated through `features`, so an older app on one side
 keeps working with a newer one on the other. A breaking change raises

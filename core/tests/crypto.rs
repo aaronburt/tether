@@ -238,6 +238,10 @@ fn each_side_may_only_send_its_own_message_types() {
     }])
     .unwrap();
     assert_eq!(link.phone.send(&dismiss), Err(Error::InvalidMessage));
+    let pull = Message::notifications_pull().unwrap();
+    assert_eq!(link.phone.send(&pull), Err(Error::InvalidMessage));
+    let complete = Message::notifications_complete(pull.id().clone(), true).unwrap();
+    assert_eq!(link.desktop.send(&complete), Err(Error::InvalidMessage));
 }
 
 #[test]
