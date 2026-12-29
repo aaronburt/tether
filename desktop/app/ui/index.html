@@ -109,8 +109,17 @@
               <div>
                 <strong id="relay-state"></strong>
                 <p id="relay"></p>
+                <p id="relay-warning" class="warning" hidden>This relay uses ws://, which sends your relay key and channel token unencrypted. Use wss:// outside a trusted LAN. Notifications and calls stay encrypted by Noise.</p>
                 <p>To use a different relay, unpair and paste its setup string.</p>
               </div>
+            </div>
+            <h2>Pop-ups</h2>
+            <div class="row">
+              <div>
+                <label for="mute-popups"><strong>Mute pop-ups</strong></label>
+                <p>Notifications still appear in the list, without Windows toast pop-ups.</p>
+              </div>
+              <input id="mute-popups" class="switch" type="checkbox" switch>
             </div>
             <h2>About</h2>
             <div class="row">
