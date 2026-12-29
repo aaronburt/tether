@@ -7,7 +7,9 @@ flowchart LR
   subgraph Windows
     Setup -->|setup string| Pair[Pair your phone]
     Pair -->|phone scans| List[Notifications]
-    List <--> Settings
+    List <--> Calls
+    List <--> Settings[Settings via avatar]
+    Calls <--> Settings
     Settings -->|Unpair, confirm| Setup
   end
   subgraph Android
@@ -29,7 +31,8 @@ placeholder.
 | Setup | Paste the relay's setup string, once |
 | Pair your phone | Show the code for the phone to scan |
 | Notifications | What arrived, newest first |
-| Settings | Unpair, see the relay's state and the version |
+| Calls | Recent calls from the phone, newest first |
+| Settings | Check for updates, unpair, see the relay's state and the version (opened from the phone avatar in the sidebar foot) |
 
 ### Setup
 ![Setup](screens/windows/setup.png)

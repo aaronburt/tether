@@ -6,6 +6,7 @@ mod toast;
 mod updates;
 
 use std::{
+    cmp::Reverse,
     collections::{HashMap, VecDeque},
     sync::Mutex,
 };
@@ -18,7 +19,7 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
-use tether_core::SetupString;
+use tether_core::{CallKind, MAX_CALLS, SetupString};
 use tether_link::{Pairing, Status, Timing, Update, describe, run};
 use tokio::sync::mpsc;
 
@@ -33,6 +34,16 @@ struct Entry {
     time: i64,
 }
 
+#[derive(Clone, Serialize)]
+struct CallView {
+    key: String,
+    number: String,
+    name: String,
+    kind: CallKind,
+    time: i64,
+    duration: u64,
+}
+
 #[derive(Default)]
 struct Inner {
     pairing: Option<Pairing>,
@@ -41,6 +52,7 @@ struct Inner {
     status: Option<Status>,
     problem: Option<String>,
     notifications: VecDeque<Entry>,
+    calls: Vec<CallView>,
     icons: HashMap<String, icons::Icon>,
     update: Option<String>,
 }
@@ -59,6 +71,7 @@ struct View {
     problem: Option<String>,
     qr: Option<String>,
     notifications: Vec<Entry>,
+    calls: Vec<CallView>,
     icons: HashMap<String, String>,
     update: Option<String>,
 }
@@ -87,6 +100,7 @@ fn view_of(app: &AppHandle) -> View {
             .filter(|pairing| pairing.phone.is_none())
             .and_then(qr),
         notifications: inner.notifications.iter().cloned().collect(),
+        calls: inner.calls.clone(),
         icons: inner
             .icons
             .iter()
@@ -151,6 +165,19 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 if inner.icons.len() < KEPT || inner.icons.contains_key(&name) {
                     inner.icons.insert(name, icons::keep(app, &png));
                 }
+            }
+            Update::Call(call) => {
+                inner.calls.retain(|entry| entry.key != call.key);
+                inner.calls.push(CallView {
+                    key: call.key,
+                    number: call.number,
+                    name: call.name,
+                    kind: call.kind,
+                    time: call.time,
+                    duration: call.duration,
+                });
+                inner.calls.sort_by_key(|entry| Reverse(entry.time));
+                inner.calls.truncate(MAX_CALLS);
             }
         }
     }
@@ -286,6 +313,7 @@ fn main() {
             view,
             set_up,
             unpair,
+            updates::check_for_updates,
             updates::install_update
         ])
         .setup(|app| {

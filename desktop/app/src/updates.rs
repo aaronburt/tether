@@ -30,14 +30,14 @@ pub fn watch(app: &AppHandle) {
     spawn(async move {
         loop {
             if let Ok(Some(update)) = find(&app).await {
-                announce(&app, update.version);
+                announce(&app, update.version, true);
             }
             tokio::time::sleep(EVERY).await;
         }
     });
 }
 
-fn announce(app: &AppHandle, version: String) {
+fn announce(app: &AppHandle, version: String, notify: bool) {
     let version = crate::short(&version).to_string();
     let previous = app
         .state::<Shared>()
@@ -46,7 +46,7 @@ fn announce(app: &AppHandle, version: String) {
         .expect("state lock")
         .update
         .replace(version.clone());
-    if previous.as_ref() != Some(&version) {
+    if notify && previous.as_ref() != Some(&version) {
         let _ = app
             .notification()
             .builder()
@@ -55,6 +55,32 @@ fn announce(app: &AppHandle, version: String) {
             .show();
     }
     publish(app);
+}
+
+#[tauri::command]
+pub async fn check_for_updates(app: AppHandle) -> Result<Option<String>, String> {
+    if !enabled(&app) {
+        return Err("Update checks are not enabled in this build".into());
+    }
+    let failed =
+        |error: tauri_plugin_updater::Error| format!("Could not check for updates: {error}");
+    let Some(update) = find(&app).await.map_err(failed)? else {
+        let had_update = app
+            .state::<Shared>()
+            .0
+            .lock()
+            .expect("state lock")
+            .update
+            .take()
+            .is_some();
+        if had_update {
+            publish(&app);
+        }
+        return Ok(None);
+    };
+    let version = crate::short(&update.version).to_string();
+    announce(&app, update.version, false);
+    Ok(Some(version))
 }
 
 #[tauri::command]

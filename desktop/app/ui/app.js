@@ -11,8 +11,29 @@ const STATUS = {
   refused: "Refused",
 };
 
+const CALL_KIND = {
+  incoming: "Incoming",
+  outgoing: "Outgoing",
+  missed: "Missed",
+  rejected: "Rejected",
+  blocked: "Blocked",
+  voicemail: "Voicemail",
+  other: "Other",
+};
+
+const CALL_ICON = {
+  incoming: "#i-call-incoming",
+  outgoing: "#i-call-outgoing",
+  missed: "#i-call-missed",
+  rejected: "#i-close",
+  blocked: "#i-call-blocked",
+  voicemail: "#i-call-voicemail",
+  other: "#i-call",
+};
+
 let view = null;
 let section = "home";
+let lastSection = "home";
 let failure = "";
 let dismissed = "";
 
@@ -42,11 +63,33 @@ function when(milliseconds) {
   return `${date.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}`;
 }
 
+function callDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const pad = (value) => String(value).padStart(2, "0");
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(secs)}` : `${minutes}:${pad(secs)}`;
+}
+
 function element(name, className, text) {
   const node = document.createElement(name);
   node.className = className;
   node.textContent = text;
   return node;
+}
+
+function svgIcon(href, size) {
+  const namespace = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(namespace, "svg");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(namespace, "use");
+  use.setAttribute("href", href);
+  svg.append(use);
+  return svg;
 }
 
 function picture(app) {
@@ -74,6 +117,27 @@ function item(notification) {
   return row;
 }
 
+function callItem(call) {
+  const row = document.createElement("li");
+  const kind = Object.hasOwn(CALL_KIND, call.kind) ? call.kind : "other";
+  const badge = element("span", `call-badge kind-${kind}`, "");
+  badge.setAttribute("aria-hidden", "true");
+  badge.append(svgIcon(CALL_ICON[kind], 18));
+  const meta = element("div", "meta", "");
+  meta.append(
+    element("strong", "", call.name || call.number || "Unknown number"),
+    element("span", `app${kind === "missed" ? " missed" : ""}`, CALL_KIND[kind]),
+    element("time", "", when(call.time)),
+  );
+  const length = callDuration(call.duration);
+  if (length) meta.append(element("span", "duration", length));
+  const body = document.createElement("div");
+  body.append(meta);
+  if (call.name && call.number) body.append(element("div", "call-number", call.number));
+  row.append(badge, body);
+  return row;
+}
+
 function detail() {
   if (view.link === "secured") return "End-to-end encrypted";
   if (view.link === "waiting") return view.paired ? "Your phone isn't connected" : "No phone paired yet";
@@ -89,21 +153,49 @@ function relayState() {
 }
 
 function show() {
-  const screen = !view.set_up ? "setup" : section === "settings" ? "settings" : view.qr ? "pairing" : "notifications-view";
-  for (const id of ["setup", "notifications-view", "pairing", "settings"]) byId(id).hidden = id !== screen;
+  const onCalls = section === "calls" && !view.qr;
+  const onSettings = section === "settings";
+  const screen = !view.set_up
+    ? "setup"
+    : onSettings
+      ? "settings"
+      : view.qr
+        ? "pairing"
+        : onCalls
+          ? "calls-view"
+          : "notifications-view";
+  for (const id of ["setup", "notifications-view", "calls-view", "pairing", "settings"]) {
+    byId(id).hidden = id !== screen;
+  }
   byId("sidebar").hidden = !view.set_up;
-  for (const [id, current] of [["nav-home", section === "home"], ["nav-settings", section === "settings"]]) {
+  byId("nav-calls").hidden = Boolean(view.qr);
+  for (const [id, current] of [
+    ["nav-home", !onSettings && !onCalls],
+    ["nav-calls", onCalls],
+    ["avatar", onSettings],
+  ]) {
     if (current) byId(id).setAttribute("aria-current", "page");
     else byId(id).removeAttribute("aria-current");
   }
+  byId("avatar").parentElement.classList.toggle("current", onSettings);
 }
 
 function render(next) {
   view = next;
-  if (!view.set_up) section = "home";
+  if (!view.set_up) {
+    section = "home";
+    lastSection = "home";
+  } else if (view.qr && (section === "calls" || lastSection === "calls")) {
+    if (section === "calls") section = "home";
+    lastSection = "home";
+  }
   showProblem();
   byId("update").hidden = !view.update;
   byId("update-text").textContent = view.update ? `Tether ${view.update} is available.` : "";
+  if (view.update && byId("update-status").textContent === "You're up to date.") {
+    byId("update-status").hidden = true;
+    byId("update-status").textContent = "";
+  }
 
   byId("nav-home-label").textContent = view.qr ? "Pair your phone" : "Notifications";
   byId("nav-home-icon").setAttribute("href", view.qr ? "#i-phone" : "#i-bell");
@@ -118,6 +210,9 @@ function render(next) {
 
   byId("empty").hidden = view.notifications.length > 0;
   byId("notifications").replaceChildren(...view.notifications.map(item));
+
+  byId("calls-empty").hidden = view.calls.length > 0;
+  byId("calls").replaceChildren(...view.calls.map(callItem));
 
   byId("phone-title").textContent = view.paired ? "Your phone is paired" : "No phone paired yet";
   byId("phone-text").textContent = view.paired
@@ -177,15 +272,32 @@ async function unpair() {
   });
 }
 
+async function checkForUpdates() {
+  const status = byId("update-status");
+  status.hidden = true;
+  status.textContent = "";
+  await busy(byId("check-updates"), "Checking", async () => {
+    const version = await invoke("check_for_updates");
+    status.textContent = version
+      ? `Tether ${version} is available.`
+      : "You're up to date.";
+    status.hidden = false;
+  });
+}
+
 function open(next) {
+  if (next === "home" || next === "calls") lastSection = next;
   section = next;
   show();
 }
 
 byId("nav-home").addEventListener("click", () => open("home"));
-byId("nav-settings").addEventListener("click", () => open("settings"));
-byId("avatar").addEventListener("click", () => open("settings"));
+byId("nav-calls").addEventListener("click", () => open("calls"));
+byId("avatar").addEventListener("click", () => {
+  open(section === "settings" ? (view?.qr ? "home" : lastSection) : "settings");
+});
 byId("unpair").addEventListener("click", unpair);
+byId("check-updates").addEventListener("click", checkForUpdates);
 
 byId("problem-dismiss").addEventListener("click", () => {
   dismissed = byId("problem-text").textContent;

@@ -13,6 +13,8 @@
   --onact: #ffffff;
   --cord: #e5622e;
   --danger: #b23a17;
+  --missed-bg: #f4e6e2;
+  --missed-ink: var(--danger);
   --warning: #8a5a00;
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   font-size: 14px;
@@ -33,6 +35,8 @@
     --act: #ff8a57;
     --onact: #17212b;
     --cord: #ff8a57;
+    --missed-bg: #3c2c2d;
+    --missed-ink: #ff8a7a;
     --warning: #f3d779;
   }
 }
@@ -194,6 +198,14 @@ textarea:focus-visible {
   background: var(--panel);
 }
 
+.me.current {
+  background: var(--sel);
+}
+
+.me.current #dot {
+  border-color: var(--sel);
+}
+
 .me > div {
   min-width: 0;
 }
@@ -320,13 +332,15 @@ header h1 {
   height: min(256px, 48vh);
 }
 
-#notifications {
+#notifications,
+#calls {
   list-style: none;
   margin: 0;
   padding: 8px 0;
 }
 
-#notifications:empty {
+#notifications:empty,
+#calls:empty {
   display: none;
 }
 
@@ -347,7 +361,8 @@ li > div {
   user-select: text;
 }
 
-.initial {
+.initial,
+.call-badge {
   flex: none;
   display: flex;
   align-items: center;
@@ -355,8 +370,21 @@ li > div {
   width: 40px;
   height: 40px;
   border-radius: 50%;
+}
+
+.initial {
   color: #12263a;
   font-weight: 700;
+}
+
+.call-badge {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.call-badge.kind-missed {
+  background: var(--missed-bg);
+  color: var(--missed-ink);
 }
 
 .logo {
@@ -400,9 +428,24 @@ li > div {
   font-weight: 600;
 }
 
-time {
+.app.missed {
+  background: var(--missed-bg);
+  color: var(--missed-ink);
+}
+
+time,
+.duration {
   color: var(--soft);
   font-size: 11px;
+}
+
+.duration {
+  font-variant-numeric: tabular-nums;
+}
+
+.call-number {
+  color: var(--soft);
+  font-size: 13px;
 }
 
 .text {
