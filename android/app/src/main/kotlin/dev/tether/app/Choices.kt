@@ -31,6 +31,14 @@ class Choices(context: Context) {
         get() = preferences.getBoolean("allow_dnd", false)
         set(value) = preferences.edit().putBoolean("allow_dnd", value).apply()
 
+    var allowScreen: Boolean
+        get() = preferences.getBoolean("allow_screen", false)
+        set(value) = preferences.edit().putBoolean("allow_screen", value).apply()
+
+    var allowScreenControl: Boolean
+        get() = preferences.getBoolean("allow_screen_control", false)
+        set(value) = preferences.edit().putBoolean("allow_screen_control", value).apply()
+
     fun forwards(app: String) =
         app != own && app != "com.android.systemui" && (allApps || app in chosen)
 

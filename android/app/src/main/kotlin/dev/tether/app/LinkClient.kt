@@ -14,6 +14,8 @@ import uniffi.tether_core.LinkState
 import uniffi.tether_core.LocationFix
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
+import uniffi.tether_core.ScreenControl
+import uniffi.tether_core.ScreenState
 import uniffi.tether_core.Step
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
@@ -35,8 +37,12 @@ class LinkClient(
     private val ring: (Boolean) -> Unit = {},
     private val locate: ((LocationFix?) -> Unit) -> Unit = { reply -> reply(null) },
     private val dnd: (Boolean) -> Unit = {},
+    private val screenStart: () -> Unit = {},
+    private val screenStop: () -> Unit = {},
+    private val screenControl: (ScreenControl) -> Unit = {},
     private val changed: (Status) -> Unit,
 ) {
+    @Volatile
     private var socket: WebSocket? = null
     private var retry: ScheduledFuture<*>? = null
     private var wait = FIRST_RETRY
@@ -64,6 +70,19 @@ class LinkClient(
     fun setFind(find: FindState) = run { perform(channel.setFind(find)) }
 
     fun setDnd(state: DndState) = run { perform(channel.setDnd(state)) }
+
+    fun setScreen(state: ScreenState) = run { perform(channel.setScreen(state)) }
+
+    fun sendScreenFrame(frameId: UInt, width: UShort, height: UShort, jpeg: ByteArray): Boolean {
+        val activeSocket = socket ?: return false
+        if (activeSocket.queueSize() > ScreenStream.MAX_WS_QUEUE_BYTES) return false
+        run {
+            val currentSocket = socket ?: return@run
+            if (currentSocket.queueSize() > ScreenStream.MAX_WS_QUEUE_BYTES) return@run
+            perform(channel.sendScreenFrame(frameId, width, height, jpeg))
+        }
+        return true
+    }
 
     fun networkChanged() = run {
         wait = FIRST_RETRY
@@ -100,7 +119,8 @@ class LinkClient(
         for (step in steps) {
             when (step) {
                 is Step.Send -> {
-                    if (socket?.send(step.frame.toByteString()) != true) return backOff()
+                    val activeSocket = socket ?: return backOff()
+                    if (!activeSocket.send(step.frame.toByteString())) return backOff()
                 }
 
                 is Step.Changed -> when (step.state) {
@@ -145,7 +165,11 @@ class LinkClient(
 
                 is Step.SetDnd -> dnd(step.on)
 
-                Step.StartScreen, Step.StopScreen, is Step.ScreenControl -> Unit
+                Step.StartScreen -> screenStart()
+
+                Step.StopScreen -> screenStop()
+
+                is Step.ScreenControl -> screenControl(step.control)
 
                 Step.Reconnect -> return backOff()
             }

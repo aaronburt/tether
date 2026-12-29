@@ -30,6 +30,8 @@ data class Access(
     val askLocation: () -> Unit,
     val dndAccess: Boolean,
     val openDndAccess: () -> Unit,
+    val screenControlAccess: Boolean,
+    val openAccessibilitySettings: () -> Unit,
 )
 
 @Composable

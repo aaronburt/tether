@@ -32,6 +32,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -106,6 +107,38 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
     }
     val dndEnabled = allowDnd && access.dndAccess
     val dndDenied = askedDndAt >= 0 && resumed > askedDndAt && !access.dndAccess
+    var allowScreen by remember { mutableStateOf(app.choices.allowScreen) }
+    var sharingLive by remember { mutableStateOf(ScreenShareService.active) }
+    LaunchedEffect(resumed) {
+        allowScreen = app.choices.allowScreen
+        sharingLive = ScreenShareService.active
+    }
+    DisposableEffect(Unit) {
+        val listener = {
+            context.mainExecutor.execute { sharingLive = ScreenShareService.active }
+        }
+        ScreenShareService.onStateChange = listener
+        onDispose {
+            if (ScreenShareService.onStateChange === listener) {
+                ScreenShareService.onStateChange = null
+            }
+        }
+    }
+    var allowScreenControl by remember { mutableStateOf(app.choices.allowScreenControl) }
+    var askedScreenControlAt by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(resumed, access.screenControlAccess) {
+        if (askedScreenControlAt >= 0 && access.screenControlAccess) {
+            app.choices.allowScreenControl = true
+            askedScreenControlAt = -1
+            if (pairings.orEmpty().isNotEmpty() || app.links.hasActiveClients()) {
+                LinkService.refresh(context)
+            }
+        }
+        allowScreenControl = app.choices.allowScreenControl
+    }
+    val screenControlEnabled = allowScreenControl && access.screenControlAccess
+    val screenControlDenied =
+        askedScreenControlAt >= 0 && resumed > askedScreenControlAt && !access.screenControlAccess
     val callsEnabled = shareCalls && access.callLogAccess
     val callLogDenied = askedCallLogAt >= 0 && resumed > askedCallLogAt && !access.callLogAccess
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
@@ -295,6 +328,60 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                         app.choices.allowDnd = enabled
                         allowDnd = enabled
                         askedDndAt = -1
+                        LinkService.refresh(context)
+                    }
+                },
+            )
+            SwitchRow(
+                title = "Allow screen sharing",
+                summary = when {
+                    sharingLive -> "Sharing your screen right now"
+                    allowScreen -> "A PC can ask to view your screen. Android asks every time"
+                    else -> "Off. A PC cannot ask to view your screen"
+                },
+                enabled = allowScreen,
+                onToggle = { enabled ->
+                    app.choices.allowScreen = enabled
+                    allowScreen = enabled
+                    if (enabled) access.askNotifications()
+                    else {
+                        ScreenShareService.stop(context)
+                        sharingLive = false
+                    }
+                    LinkService.refresh(context)
+                },
+            )
+            if (sharingLive) {
+                SecondaryButton("Stop sharing screen") {
+                    ScreenShareService.stop(context)
+                    sharingLive = false
+                }
+            }
+            SwitchRow(
+                title = "Allow screen control",
+                summary = when {
+                    screenControlEnabled && !allowScreen ->
+                        "Turn on Allow screen sharing to use control"
+
+                    screenControlEnabled ->
+                        "Works only while sharing is live. Never reads screen contents"
+
+                    !access.screenControlAccess ->
+                        "Needs Accessibility gesture access in Android settings"
+
+                    else -> "Off. Watching is view only"
+                },
+                enabled = screenControlEnabled,
+                denied = screenControlDenied,
+                openAppInfo = access.openAppInfo,
+                onToggle = { enabled ->
+                    if (enabled && !access.screenControlAccess) {
+                        askedScreenControlAt = resumed
+                        access.openAccessibilitySettings()
+                    } else {
+                        app.choices.allowScreenControl = enabled
+                        allowScreenControl = enabled
+                        askedScreenControlAt = -1
                         LinkService.refresh(context)
                     }
                 },
