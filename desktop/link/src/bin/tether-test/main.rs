@@ -84,6 +84,8 @@ async fn command(arguments: &[String]) -> Outcome {
             tokio::spawn(run(load(file)?, updates, Timing::default()));
             let mut finder: Option<mpsc::Sender<FindCommand>> = None;
             let (mut located, mut rung, mut stopped) = (false, false, false);
+            let mut dnd_control: Option<mpsc::Sender<bool>> = None;
+            let (mut dnd_on_sent, mut dnd_off_sent) = (false, false);
             while let Some(update) = received.recv().await {
                 match update {
                     Update::Paired(pairing) => {
@@ -129,6 +131,25 @@ async fn command(arguments: &[String]) -> Outcome {
                             stopped = true;
                             tokio::time::sleep(Duration::from_secs(1)).await;
                             finder.send(FindCommand::Ring(false)).await?;
+                        }
+                    }
+                    Update::DndControl(sender) => dnd_control = Some(sender),
+                    Update::Dnd(state) => {
+                        println!(
+                            "dnd available={} on={} can_turn_off={}",
+                            state.available, state.on, state.can_turn_off
+                        );
+                        let Some(dnd) = &dnd_control else {
+                            continue;
+                        };
+                        if state.available && !state.on && !dnd_on_sent {
+                            dnd_on_sent = true;
+                            dnd.send(true).await?;
+                        }
+                        if state.on && state.can_turn_off && dnd_on_sent && !dnd_off_sent {
+                            dnd_off_sent = true;
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                            dnd.send(false).await?;
                         }
                     }
                     Update::Location(Some(fix)) => println!(

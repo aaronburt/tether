@@ -42,7 +42,7 @@ then it keeps the action colour.
 | Connection block | 34px round avatar, 13px dot, state and up to two lines of detail | Clicking the phone avatar opens or leaves Settings; gets selected fill while Settings is open |
 | Notification row | 40px app icon, or initial in a tinted circle; title, app chip, time, text | Hover fill; text can be selected; no gap when there is no title |
 | Call row | 40px circular direction badge (tinted `--danger` for missed); name or number (or "Unknown number"), direction chip (tinted `--danger` for missed), time, optional duration, secondary number when a name is shown | Hover fill; text can be selected; duration omitted when `0` |
-| Settings row | Side fill, 8px corners, text at left, action at right (Relay row warns on `ws://`; Pop-ups row toggles Mute pop-ups; Startup row toggles Start with Windows; About row includes Check for updates with inline status) | |
+| Settings row | Side fill, 8px corners, text at left, action at right (Relay row warns on `ws://`; Pop-ups row toggles Mute pop-ups; Do not disturb row shows live phone state and disables when offline, unavailable, or turned on manually on the phone; Startup row toggles Start with Windows; About row includes Check for updates with inline status) | |
 | Toggle switch | 40px by 22px pill checkbox (`switch` attribute with `role="switch"` fallback); secondary border and knob when off, action fill when on | Disabled at 60% opacity while saving; no slide motion when reduced motion is requested |
 | Confirm dialog | Title, one sentence, actions at the right on a side-colour strip | Cancel has focus |
 | Banner | Full width, centred | Update is navy with a white button; problem is red with a close button |
