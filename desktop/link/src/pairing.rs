@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use tether_core::{
-    ChannelId, ClientRequest, KeyPair, PROTOCOL_VERSION, PairingCode, PublicKey, RelayEvent,
-    Secret, SetupString,
+    AgentCode, ChannelId, ClientRequest, KeyPair, PROTOCOL_VERSION, PairingCode, PublicKey,
+    RelayEvent, Secret, SetupString,
 };
 
 use crate::{LinkError, socket::Socket};
@@ -9,7 +9,7 @@ use crate::{LinkError, socket::Socket};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pairing {
     pub relay: String,
-    pub relay_key: Secret,
+    pub relay_key: Option<Secret>,
     pub channel: ChannelId,
     pub token: Secret,
     pub private_key: Secret,
@@ -28,10 +28,28 @@ impl Pairing {
         let RelayEvent::Registered { channel, token } = socket.event().await? else {
             return Err(LinkError::Protocol);
         };
+        Self::on_channel(
+            setup.relay.clone(),
+            Some(setup.relay_key.clone()),
+            channel,
+            token,
+        )
+    }
+
+    pub fn from_agent_code(code: &AgentCode) -> Result<Self, LinkError> {
+        Self::on_channel(code.relay.clone(), None, code.channel, code.token.clone())
+    }
+
+    fn on_channel(
+        relay: String,
+        relay_key: Option<Secret>,
+        channel: ChannelId,
+        token: Secret,
+    ) -> Result<Self, LinkError> {
         let keys = KeyPair::generate()?;
         Ok(Self {
-            relay: setup.relay.clone(),
-            relay_key: setup.relay_key.clone(),
+            relay,
+            relay_key,
             channel,
             token,
             private_key: keys.private().clone(),
@@ -56,9 +74,12 @@ impl Pairing {
     }
 
     pub async fn revoke(&self) -> Result<(), LinkError> {
+        let Some(relay_key) = self.relay_key.clone() else {
+            return Err(LinkError::NoRelayKey);
+        };
         let request = ClientRequest::Revoke {
             version: PROTOCOL_VERSION,
-            relay_key: self.relay_key.clone(),
+            relay_key,
             channel: self.channel,
         };
         let mut socket = Socket::open(&self.relay, &request).await?;

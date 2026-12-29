@@ -18,7 +18,7 @@ pub use message::{
     MessageId, NOTIFICATION_PULL, Notification, NotificationRef, RING, SCREEN, SCREEN_CONTROL,
     ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus,
 };
-pub use pairing::{PairingCode, SetupString};
+pub use pairing::{AgentCode, PairingCode, SetupString};
 pub use phone::{
     DesktopSummary, LinkState, PhoneChannel, PhoneKeys, Step, generate_phone_keys,
     read_pairing_code,
