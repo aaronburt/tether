@@ -34,8 +34,8 @@ class LinkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(1, notice(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        links.sync()
-        if (links.store.load().isEmpty()) {
+        val hasPairings = links.sync().getOrElse { links.hasActiveClients() }
+        if (!hasPairings) {
             stopWatchingCalls()
             stopWatchingColors()
             stopSelf()

@@ -8,6 +8,7 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileNotFoundException
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -26,34 +27,37 @@ class PairingStore(context: Context) {
     private val file = AtomicFile(File(context.filesDir, "pairings"))
 
     @Synchronized
-    fun load(): List<Pairing> {
-        if (!file.baseFile.exists()) return emptyList()
-        return runCatching {
-            val sealed = file.readFully()
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, IV))
-            val list = JSONArray(String(cipher.doFinal(sealed, IV, sealed.size - IV)))
-            (0 until list.length()).map { index ->
-                val item = list.getJSONObject(index)
-                Pairing(
-                    item.getString("id"),
-                    item.getString("code"),
-                    decode(item.getString("private")),
-                    decode(item.getString("public")),
-                )
-            }
-        }.getOrDefault(emptyList())
+    fun load(): Result<List<Pairing>> = runCatching {
+        val sealed = try {
+            file.readFully()
+        } catch (missing: FileNotFoundException) {
+            if (!file.baseFile.exists()) return Result.success(emptyList())
+            throw missing
+        }
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, IV))
+        val list = JSONArray(String(cipher.doFinal(sealed, IV, sealed.size - IV)))
+        (0 until list.length()).map { index ->
+            val item = list.getJSONObject(index)
+            Pairing(
+                item.getString("id"),
+                item.getString("code"),
+                decode(item.getString("private")),
+                decode(item.getString("public")),
+            )
+        }
     }
 
     @Synchronized
     fun add(code: String, privateKey: ByteArray, publicKey: ByteArray): Pairing {
+        val current = load().getOrThrow()
         val pairing = Pairing(UUID.randomUUID().toString(), code, privateKey, publicKey)
-        save(load().filter { it.code != code } + pairing)
+        save(current.filter { it.code != code } + pairing)
         return pairing
     }
 
     @Synchronized
-    fun remove(id: String) = save(load().filter { it.id != id })
+    fun remove(id: String) = save(load().getOrThrow().filter { it.id != id })
 
     private fun save(pairings: List<Pairing>) {
         val list = JSONArray()

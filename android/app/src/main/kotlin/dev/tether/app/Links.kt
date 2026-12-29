@@ -37,8 +37,8 @@ class Links(context: Context) {
     }
 
     @Synchronized
-    fun sync() {
-        val pairings = store.load().associateBy { it.id }
+    fun sync(): Result<Boolean> {
+        val pairings = store.load().getOrElse { return Result.failure(it) }.associateBy { it.id }
         for (id in clients.keys - pairings.keys) {
             clients.remove(id)?.second?.stop()
             statuses.update { it - id }
@@ -67,7 +67,11 @@ class Links(context: Context) {
             colors?.let(client::setColors)
             client.start()
         }
+        return Result.success(pairings.isNotEmpty())
     }
+
+    @Synchronized
+    fun hasActiveClients(): Boolean = clients.isNotEmpty()
 
     @Synchronized
     fun stop() {

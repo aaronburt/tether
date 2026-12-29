@@ -15,7 +15,7 @@ class NotificationForwarder : NotificationListenerService() {
 
     override fun onListenerConnected() {
         app.links.notificationForwarder = this
-        if (app.links.store.load().isNotEmpty()) LinkService.refresh(this)
+        if (app.links.store.load().getOrNull()?.isNotEmpty() == true) LinkService.refresh(this)
     }
 
     override fun onListenerDisconnected() {

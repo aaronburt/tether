@@ -63,7 +63,7 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
     var changes by remember { mutableStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<Pairing?>(null) }
-    val pairings = remember(changes, resumed) { app.links.store.load() }
+    val pairings = remember(changes, resumed) { app.links.store.load().getOrNull() }
     val statuses by app.links.statuses.collectAsState()
     val scope = rememberCoroutineScope()
     var testing by remember { mutableStateOf(false) }
@@ -81,8 +81,11 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
 
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         val code = result.contents ?: return@rememberLauncherForActivityResult
+        if (runCatching { readPairingCode(code) }.isFailure) {
+            problem = "That is not a Tether pairing code."
+            return@rememberLauncherForActivityResult
+        }
         runCatching {
-            readPairingCode(code)
             val keys = generatePhoneKeys()
             app.links.store.add(code, keys.privateKey, keys.publicKey)
         }.onSuccess {
@@ -91,7 +94,7 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
             access.askNotifications()
             LinkService.refresh(context)
         }.onFailure {
-            problem = "That is not a Tether pairing code."
+            problem = "Could not save this pairing. Try again."
         }
     }
     val scan = {
@@ -113,7 +116,7 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                 .padding(24.dp),
         ) {
             Text("Tether", color = extras.onDeck, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            Text(summary(pairings.size), color = extras.dim)
+            Text(summary(pairings), color = extras.dim)
         }
         Column(
             Modifier
@@ -134,7 +137,25 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                     }
                 }
             }
-            if (pairings.isEmpty()) {
+            if (pairings == null) {
+                Surface(color = extras.side, shape = Corner) {
+                    Column(
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "Could not read your saved pairings right now. Your paired PCs have " +
+                                "not been removed.",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        SecondaryButton("Try again") {
+                            problem = null
+                            changes++
+                            LinkService.refresh(context)
+                        }
+                    }
+                }
+            } else if (pairings.isEmpty()) {
                 Text("Open Tether on Windows to show its code, then scan it here.", color = soft)
                 PrimaryButton("Scan the code on your PC", onClick = scan)
             } else {
@@ -189,19 +210,27 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
             name = name(pairing),
             keep = { removing = null },
             unpair = {
-                app.links.store.remove(pairing.id)
-                removing = null
-                tested = null
-                changes++
-                LinkService.refresh(context)
+                runCatching { app.links.store.remove(pairing.id) }
+                    .onSuccess {
+                        removing = null
+                        tested = null
+                        problem = null
+                        changes++
+                        LinkService.refresh(context)
+                    }
+                    .onFailure {
+                        removing = null
+                        problem = "Could not update saved pairings. Try again."
+                    }
             },
         )
     }
 }
 
-private fun summary(paired: Int) = when (paired) {
-    0 -> "No PC paired yet"
-    1 -> "Sending notifications to your PC"
+private fun summary(pairings: List<Pairing>?) = when {
+    pairings == null -> "Saved pairings could not be read"
+    pairings.isEmpty() -> "No PC paired yet"
+    pairings.size == 1 -> "Sending notifications to your PC"
     else -> "Sending notifications to your PCs"
 }
 
