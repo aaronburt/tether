@@ -46,7 +46,7 @@ Milestone 1 is complete when all three are Done.
 | --- | --- | --- |
 | Set the Windows update signing key | Done | Configured in GitHub Actions |
 | A signed Windows release is published | Done | `desktop-v0.5` and the `desktop-updates` feed are published |
-| An installed Windows app updates itself | Not checked | Needs one newer release installed by hand first, then a later one |
+| An installed Windows app updates itself | Done | Verified by owner |
 | Obtainium updates the Android app | Done | Verified by owner |
 | `docker compose pull` updates the relay | Done | Verified by owner |
 
