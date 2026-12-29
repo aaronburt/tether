@@ -251,6 +251,8 @@ function render(next) {
     : "Unpair to start again with a new setup string.";
   byId("relay-state").textContent = relayState();
   byId("relay").textContent = view.relay ?? "";
+  byId("relay-warning").hidden = !(view.relay ?? "").toLowerCase().startsWith("ws://");
+  byId("mute-popups").checked = Boolean(view.muted);
   byId("version").textContent = `Tether ${view.version}`;
   show();
 }
@@ -337,6 +339,23 @@ byId("clear-notifications").addEventListener("click", async () => {
 });
 byId("unpair").addEventListener("click", unpair);
 byId("check-updates").addEventListener("click", checkForUpdates);
+for (const control of document.querySelectorAll('input[type="checkbox"][switch]')) {
+  if (!("switch" in HTMLInputElement.prototype)) control.setAttribute("role", "switch");
+}
+byId("mute-popups").addEventListener("change", async (event) => {
+  const toggle = event.currentTarget;
+  const next = toggle.checked;
+  toggle.disabled = true;
+  report();
+  try {
+    await invoke("set_muted", { muted: next });
+  } catch (error) {
+    toggle.checked = Boolean(view?.muted);
+    report(String(error));
+  } finally {
+    toggle.disabled = false;
+  }
+});
 
 byId("problem-dismiss").addEventListener("click", () => {
   dismissed = byId("problem-text").textContent;

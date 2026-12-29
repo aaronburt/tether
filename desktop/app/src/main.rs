@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod icons;
+mod preferences;
 mod store;
 mod toast;
 mod updates;
@@ -14,9 +15,9 @@ use std::{
 use qrcode::{QrCode, render::svg};
 use serde::Serialize;
 use tauri::{
-    AppHandle, Emitter, Manager, WindowEvent,
+    AppHandle, Emitter, Manager, WindowEvent, Wry,
     async_runtime::{JoinHandle, spawn},
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 use tether_core::{
@@ -51,6 +52,8 @@ struct Inner {
     colors: Vec<u32>,
     icons: HashMap<String, icons::Icon>,
     update: Option<String>,
+    muted: bool,
+    mute_item: Option<CheckMenuItem<Wry>>,
 }
 
 #[derive(Default)]
@@ -67,6 +70,7 @@ struct View {
     problem: Option<String>,
     qr: Option<String>,
     can_clear: bool,
+    muted: bool,
     notifications: Vec<Notification>,
     calls: Vec<CallView>,
     colors: Vec<String>,
@@ -98,6 +102,7 @@ fn view_of(app: &AppHandle) -> View {
             .filter(|pairing| pairing.phone.is_none())
             .and_then(qr),
         can_clear: inner.dismissals.is_some() && link == "secured",
+        muted: inner.muted,
         notifications: inner.notifications.iter().cloned().collect(),
         calls: inner.calls.clone(),
         colors: inner
@@ -159,13 +164,15 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             }
             Update::Posted(n) => {
                 inner.notifications.retain(|entry| entry.key != n.key);
-                let heading = if n.title.is_empty() {
-                    n.app.clone()
-                } else {
-                    format!("{}: {}", n.app, n.title)
-                };
-                let logo = inner.icons.get(&n.app).and_then(|icon| icon.file.clone());
-                toast = Some((heading, n.text.clone(), logo));
+                if !inner.muted {
+                    let heading = if n.title.is_empty() {
+                        n.app.clone()
+                    } else {
+                        format!("{}: {}", n.app, n.title)
+                    };
+                    let logo = inner.icons.get(&n.app).and_then(|icon| icon.file.clone());
+                    toast = Some((heading, n.text.clone(), logo));
+                }
                 inner.notifications.push_front(n);
                 inner.notifications.truncate(MAX_NOTIFICATIONS);
             }
@@ -261,6 +268,26 @@ fn view(app: AppHandle) -> View {
     view_of(&app)
 }
 
+fn update_muted(app: &AppHandle, muted: bool) -> Result<(), String> {
+    preferences::save(app, preferences::Preferences { muted })?;
+    let item = {
+        let shared = app.state::<Shared>();
+        let mut inner = shared.0.lock().expect("state lock");
+        inner.muted = muted;
+        inner.mute_item.clone()
+    };
+    if let Some(item) = item {
+        let _ = item.set_checked(muted);
+    }
+    publish(app);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_muted(app: AppHandle, muted: bool) -> Result<(), String> {
+    update_muted(&app, muted)
+}
+
 #[tauri::command]
 fn refresh_notifications(app: AppHandle) {
     let shared = app.state::<Shared>();
@@ -313,6 +340,8 @@ async fn unpair(app: AppHandle, without_relay: bool) -> Result<(), String> {
         *inner = Inner {
             generation,
             update: inner.update.take(),
+            muted: inner.muted,
+            mute_item: inner.mute_item.take(),
             ..Inner::default()
         };
     }
@@ -328,16 +357,32 @@ fn show(app: &AppHandle) {
     }
 }
 
-fn tray(app: &AppHandle) -> tauri::Result<()> {
+fn tray(app: &AppHandle, muted: bool) -> tauri::Result<CheckMenuItem<Wry>> {
     let open = MenuItem::with_id(app, "open", "Open Tether", true, None::<&str>)?;
+    let mute = CheckMenuItem::with_id(app, "mute", "Mute pop-ups", true, muted, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &mute, &quit])?;
     let mut builder = TrayIconBuilder::new()
         .tooltip("Tether")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show(app),
+            "mute" => {
+                let next = !app.state::<Shared>().0.lock().expect("state lock").muted;
+                if let Err(problem) = update_muted(app, next) {
+                    let (current, item) = {
+                        let shared = app.state::<Shared>();
+                        let mut inner = shared.0.lock().expect("state lock");
+                        inner.problem = Some(problem);
+                        (inner.muted, inner.mute_item.clone())
+                    };
+                    if let Some(item) = item {
+                        let _ = item.set_checked(current);
+                    }
+                    publish(app);
+                }
+            }
             "quit" => app.exit(0),
             _ => {}
         })
@@ -355,7 +400,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         builder = builder.icon(icon.clone());
     }
     builder.build(app)?;
-    Ok(())
+    Ok(mute)
 }
 
 fn main() {
@@ -368,16 +413,20 @@ fn main() {
             view,
             clear_notifications,
             refresh_notifications,
+            set_muted,
             set_up,
             unpair,
             updates::check_for_updates,
             updates::install_update
         ])
         .setup(|app| {
-            tray(app.handle())?;
+            let muted = preferences::load(app.handle()).muted;
+            let mute_item = tray(app.handle(), muted)?;
             updates::watch(app.handle());
             let shared = app.state::<Shared>();
             let mut inner = shared.0.lock().expect("state lock");
+            inner.muted = muted;
+            inner.mute_item = Some(mute_item);
             match store::load() {
                 Ok(Some(pairing)) => connect(app.handle(), &mut inner, pairing),
                 Ok(None) => {}
