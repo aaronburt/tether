@@ -253,6 +253,7 @@ function render(next) {
   byId("relay").textContent = view.relay ?? "";
   byId("relay-warning").hidden = !(view.relay ?? "").toLowerCase().startsWith("ws://");
   byId("mute-popups").checked = Boolean(view.muted);
+  byId("autostart").checked = Boolean(view.autostart);
   byId("version").textContent = `Tether ${view.version}`;
   show();
 }
@@ -351,6 +352,20 @@ byId("mute-popups").addEventListener("change", async (event) => {
     await invoke("set_muted", { muted: next });
   } catch (error) {
     toggle.checked = Boolean(view?.muted);
+    report(String(error));
+  } finally {
+    toggle.disabled = false;
+  }
+});
+byId("autostart").addEventListener("change", async (event) => {
+  const toggle = event.currentTarget;
+  const next = toggle.checked;
+  toggle.disabled = true;
+  report();
+  try {
+    await invoke("set_autostart", { enabled: next });
+  } catch (error) {
+    toggle.checked = Boolean(view?.autostart);
     report(String(error));
   } finally {
     toggle.disabled = false;

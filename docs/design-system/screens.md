@@ -32,7 +32,7 @@ placeholder.
 | Pair your phone | Show the code for the phone to scan |
 | Notifications | What arrived, newest first |
 | Calls | Recent calls from the phone, newest first |
-| Settings | Check for updates, mute pop-ups, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from the phone avatar in the sidebar foot) |
+| Settings | Check for updates, mute pop-ups, toggle Start with Windows, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from the phone avatar in the sidebar foot) |
 
 ### Setup
 ![Setup](screens/windows/setup.png)
