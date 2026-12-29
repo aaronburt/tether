@@ -169,6 +169,18 @@ async fn command(arguments: &[String]) -> Outcome {
                         );
                         println!("call_hash {}", call_hash(&call));
                     }
+                    Update::ScreenCommands(_) => {}
+                    Update::ScreenState(state) => println!(
+                        "screen allowed={} status={:?} can_control={} size={}x{}",
+                        state.allowed, state.status, state.can_control, state.width, state.height
+                    ),
+                    Update::ScreenFrame(frame) => println!(
+                        "screen_frame {} {}x{} {} bytes",
+                        frame.frame_id,
+                        frame.width,
+                        frame.height,
+                        frame.jpeg.len()
+                    ),
                 }
             }
         }

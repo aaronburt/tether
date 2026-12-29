@@ -748,3 +748,78 @@ dialog::backdrop {
   padding: 16px;
   background: var(--side);
 }
+
+.nav-pill {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--cord);
+  color: #17212b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.screen-meta {
+  margin-left: auto;
+  color: var(--soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+#screen-toggle {
+  min-height: 30px;
+  padding: 0 14px;
+}
+
+.screen-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 16px;
+  background: var(--chrome);
+}
+
+#screen-image {
+  max-width: 100%;
+  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  touch-action: none;
+  border-radius: 6px;
+}
+
+#screen-image.controllable {
+  cursor: pointer;
+}
+
+.screen-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 16px;
+  background: var(--side);
+}
+
+#screen-control-hint {
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.screen-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.screen-nav .quiet {
+  min-height: 30px;
+  padding: 0 14px;
+  background: var(--sel);
+}

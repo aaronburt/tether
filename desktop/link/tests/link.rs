@@ -7,10 +7,13 @@ use std::{
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
     CALLS, COLORS, CallEntry, CallKind, ClientRequest, DND, DndState, FindState, ICONS, Initiator,
-    KeyPair, LOCATION, LinkState, LocationFix, Message, Notification, PROTOCOL_VERSION,
-    PhoneChannel, Refusal, RelayEvent, Role, Secret, SetupString, Step, generate_phone_keys,
+    KeyPair, LOCATION, LinkState, LocationFix, MAX_SCREEN_CHUNK, Message, Notification,
+    PROTOCOL_VERSION, PhoneChannel, Refusal, RelayEvent, Role, SCREEN, ScreenControl,
+    ScreenFrameChunk, ScreenState, ScreenStatus, Secret, SetupString, Step, generate_phone_keys,
 };
-use tether_link::{FindCommand, LinkError, Pairing, Status, TestPhone, Timing, Update, run};
+use tether_link::{
+    FindCommand, LinkError, Pairing, ScreenCommand, Status, TestPhone, Timing, Update, run,
+};
 use tether_relay::{Limits, app};
 use tokio::{
     io::copy_bidirectional,
@@ -312,7 +315,7 @@ impl Handset {
                     }
                 };
                 assert!(
-                    welcomed.len() == 2
+                    welcomed.len() == 3
                         && welcomed
                             .iter()
                             .all(|step| matches!(step, Step::Send { .. }))
@@ -909,6 +912,193 @@ async fn dnd_ignores_unnegotiated_state_and_refuses_manual_dnd_off() {
     }
     dnd.send(false).await.unwrap();
     let colors = Message::phone_colors(vec![0x0044_5566]).unwrap();
+    let sealed = phone.session.send(&colors).unwrap();
+    phone.socket.send(Frame::binary(sealed)).await.unwrap();
+    let reply = loop {
+        if let Frame::Binary(frame) = timeout(WAIT, phone.socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap()
+        {
+            break phone.session.receive(&frame).unwrap();
+        }
+    };
+    assert!(matches!(reply, Message::Ack { of, .. } if of == *colors.id()));
+}
+
+#[tokio::test]
+async fn a_desktop_negotiates_watches_and_controls_screen() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    let allowed_idle = ScreenState {
+        allowed: true,
+        status: ScreenStatus::Idle,
+        can_control: false,
+        width: 0,
+        height: 0,
+    };
+    channel.set_screen(allowed_idle);
+    let mut handset = Handset::connect(channel.clone()).await;
+    let screen = loop {
+        if let Update::ScreenCommands(sender) = desktop.next().await {
+            break sender;
+        }
+    };
+    loop {
+        if let Update::ScreenState(state) = desktop.next().await {
+            assert_eq!(state, allowed_idle);
+            break;
+        }
+    }
+    handset.answer_pull(None).await;
+
+    screen.send(ScreenCommand::Start).await.unwrap();
+    while handset.turn().await != vec![Step::StartScreen] {}
+
+    let live_read_only = ScreenState {
+        allowed: true,
+        status: ScreenStatus::Live,
+        can_control: false,
+        width: 486,
+        height: 1080,
+    };
+    handset.perform(&channel.set_screen(live_read_only)).await;
+    loop {
+        if let Update::ScreenState(state) = desktop.next().await {
+            assert_eq!(state, live_read_only);
+            break;
+        }
+    }
+
+    let mut jpeg = vec![0x33u8; MAX_SCREEN_CHUNK + 40];
+    jpeg[0] = 0xff;
+    jpeg[1] = 0xd8;
+    handset
+        .perform(&channel.send_screen_frame(5, 486, 1080, jpeg.clone()))
+        .await;
+    loop {
+        if let Update::ScreenFrame(frame) = desktop.next().await {
+            assert_eq!(frame.frame_id, 5);
+            assert_eq!((frame.width, frame.height), (486, 1080));
+            assert_eq!(frame.jpeg, jpeg);
+            break;
+        }
+    }
+
+    let live_control = ScreenState {
+        can_control: true,
+        ..live_read_only
+    };
+    handset.perform(&channel.set_screen(live_control)).await;
+    loop {
+        if let Update::ScreenState(state) = desktop.next().await {
+            assert_eq!(state, live_control);
+            break;
+        }
+    }
+
+    let tap = ScreenControl::Tap { x: 0.4, y: 0.6 };
+    screen
+        .send(ScreenCommand::Control(tap.clone()))
+        .await
+        .unwrap();
+    while handset.turn().await
+        != vec![Step::ScreenControl {
+            control: tap.clone(),
+        }]
+    {}
+
+    screen.send(ScreenCommand::Stop).await.unwrap();
+    while handset.turn().await != vec![Step::StopScreen] {}
+}
+
+#[tokio::test]
+async fn screen_ignores_unnegotiated_and_non_live_messages() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![COLORS.into()]).await;
+    assert!(
+        matches!(welcome, Message::Welcome { features, .. } if features == vec![COLORS.to_string()])
+    );
+
+    let state = Message::screen_state(ScreenState {
+        allowed: true,
+        status: ScreenStatus::Live,
+        can_control: true,
+        width: 320,
+        height: 640,
+    })
+    .unwrap();
+    let frame = Message::screen_frame(ScreenFrameChunk {
+        frame_id: 1,
+        chunk: 0,
+        total: 1,
+        width: 320,
+        height: 640,
+        data: b"\xff\xd8\xff\xe0".to_vec(),
+    })
+    .unwrap();
+    for message in [state, frame] {
+        let sealed = phone.session.send(&message).unwrap();
+        phone.socket.send(Frame::binary(sealed)).await.unwrap();
+    }
+    let colors = vec![0x00aa_bbcc];
+    phone
+        .deliver(&Message::phone_colors(colors.clone()).unwrap())
+        .await;
+    loop {
+        match desktop.next().await {
+            Update::ScreenCommands(_) | Update::ScreenState(_) | Update::ScreenFrame(_) => {
+                panic!("accepted unnegotiated screen message")
+            }
+            Update::Colors(received) => {
+                assert_eq!(received, colors);
+                break;
+            }
+            _ => {}
+        }
+    }
+    drop(phone);
+
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![SCREEN.into()]).await;
+    assert!(
+        matches!(welcome, Message::Welcome { features, .. } if features == vec![SCREEN.to_string()])
+    );
+    let screen = loop {
+        if let Update::ScreenCommands(sender) = desktop.next().await {
+            break sender;
+        }
+    };
+    let sealed = phone
+        .session
+        .send(
+            &Message::screen_state(ScreenState {
+                allowed: true,
+                status: ScreenStatus::Live,
+                can_control: true,
+                width: 320,
+                height: 640,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    phone.socket.send(Frame::binary(sealed)).await.unwrap();
+    loop {
+        if let Update::ScreenState(state) = desktop.next().await {
+            assert!(!state.can_control);
+            break;
+        }
+    }
+    screen
+        .send(ScreenCommand::Control(ScreenControl::Back))
+        .await
+        .unwrap();
+    let colors = Message::phone_colors(vec![0x0011_2233]).unwrap();
     let sealed = phone.session.send(&colors).unwrap();
     phone.socket.send(Frame::binary(sealed)).await.unwrap();
     let reply = loop {
