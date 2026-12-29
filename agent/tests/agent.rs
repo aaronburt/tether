@@ -268,8 +268,18 @@ async fn a_setup_string_leads_to_a_device_that_works_both_ways() {
         json!({"latitude": 51.5, "longitude": -0.125, "gps_accuracy": 12, "time": 9})
     );
 
+    let shared = agent.overview().shared.unwrap();
+    assert_eq!(
+        base,
+        format!("tether/{}", &shared.device["tether_".len()..])
+    );
+    assert!(shared.connected && shared.ring && shared.location && shared.dnd);
+    assert_eq!(shared.apps, ["Example"]);
+    assert_eq!(shared.calls, 2);
+
     drop(phone);
     assert_eq!(published(&mut queued, "/phone").await.payload, "offline");
+    assert!(!agent.overview().shared.unwrap().connected);
 
     agent.forget(false).await.unwrap();
     let removal = published(&mut queued, "/config").await;

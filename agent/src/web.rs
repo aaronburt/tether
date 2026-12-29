@@ -15,7 +15,7 @@ use qrcode::{QrCode, render::svg};
 use serde::{Deserialize, Serialize};
 use tether_core::ChannelId;
 
-use crate::agent::{Agent, Stage};
+use crate::agent::{Agent, Shared, Stage};
 
 const INGRESS_PROXY: IpAddr = IpAddr::V4(Ipv4Addr::new(172, 30, 32, 2));
 
@@ -30,6 +30,7 @@ struct View {
     stage: &'static str,
     qr: Option<String>,
     link: String,
+    shared: Option<Shared>,
 }
 
 #[derive(Deserialize)]
@@ -117,6 +118,7 @@ async fn state(State(agent): State<Arc<Agent>>) -> Response {
         stage,
         qr,
         link: overview.link,
+        shared: overview.shared,
     })
     .into_response()
 }

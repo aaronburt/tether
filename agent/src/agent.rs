@@ -1,4 +1,5 @@
 use std::{
+    collections::{BTreeSet, HashSet},
     io,
     sync::{Arc, Mutex, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
@@ -29,10 +30,22 @@ pub enum Stage {
     Paired,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct Shared {
+    pub device: String,
+    pub connected: bool,
+    pub ring: bool,
+    pub location: bool,
+    pub dnd: bool,
+    pub apps: Vec<String>,
+    pub calls: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct Overview {
     pub stage: Stage,
     pub link: String,
+    pub shared: Option<Shared>,
 }
 
 #[derive(Debug, Serialize)]
@@ -58,6 +71,8 @@ struct Inner {
     task: Option<AbortHandle>,
     find: FindState,
     dnd: DndState,
+    apps: BTreeSet<String>,
+    calls: HashSet<String>,
     finder: Option<mpsc::Sender<FindCommand>>,
     dnd_control: Option<mpsc::Sender<bool>>,
 }
@@ -202,7 +217,20 @@ impl Agent {
             },
             Some(_) => Stage::Paired,
         };
+        let shared = inner
+            .device()
+            .filter(|_| stage == Stage::Paired)
+            .map(|device| Shared {
+                device: device.identifier(),
+                connected: inner.status == Some(Status::Secured),
+                ring: inner.find.ring,
+                location: inner.find.location,
+                dnd: inner.dnd.available,
+                apps: inner.apps.iter().cloned().collect(),
+                calls: inner.calls.len(),
+            });
         Overview {
+            shared,
             stage,
             link: words(inner.status.as_ref()),
         }
@@ -324,9 +352,13 @@ impl Agent {
                 self.publish(device.dnd(dnd));
             }
             Update::Location(Some(fix)) => self.publish([device.location(fix)]),
-            Update::Posted(notification) => self.publish([device.posted(&notification)]),
+            Update::Posted(notification) => {
+                inner.apps.insert(notification.app.clone());
+                self.publish([device.posted(&notification)]);
+            }
             Update::Removed { key } => self.publish([device.removed(&key)]),
             Update::Call(call) => {
+                inner.calls.insert(call.key.clone());
                 if let Some(saved) = &mut inner.saved
                     && saved.is_new_call(&call.key, u64::try_from(call.time).unwrap_or(0))
                 {
