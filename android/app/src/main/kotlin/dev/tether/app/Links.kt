@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.OkHttpClient
 import uniffi.tether_core.CallEntry
+import uniffi.tether_core.DndState
 import uniffi.tether_core.FindState
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
@@ -29,8 +30,11 @@ class Links(context: Context) {
     private var locationAllowed = false
     private val ringer = Ringer(context) { shareFind() }
     private val locator = Locator(context)
+    private val dnd = DndController(context) { shareDnd(it) }
 
     val ringing: Boolean get() = ringer.ringing
+
+    fun dndState(): DndState = dnd.state()
 
     init {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -70,6 +74,7 @@ class Links(context: Context) {
                     main.execute { if (on) ringer.start() else ringer.stop() }
                 },
                 locate = { reply -> main.execute { locator.locate(reply) } },
+                dnd = { on -> main.execute { dnd.set(on) } },
             ) { status ->
                 statuses.update { it + (id to status) }
             }
@@ -77,6 +82,7 @@ class Links(context: Context) {
             if (calls.isNotEmpty()) client.setCalls(calls)
             colors?.let(client::setColors)
             client.setFind(find())
+            client.setDnd(dnd.state())
             client.start()
         }
         return Result.success(pairings.isNotEmpty())
@@ -103,9 +109,18 @@ class Links(context: Context) {
         shareFind()
     }
 
+    fun allowDnd(allow: Boolean) = dnd.setAllowed(allow)
+
+    fun refreshDnd() = dnd.publish()
+
     @Synchronized
     private fun shareFind() {
         clients.values.forEach { it.second.setFind(find()) }
+    }
+
+    @Synchronized
+    private fun shareDnd(state: DndState) {
+        clients.values.forEach { it.second.setDnd(state) }
     }
 
     private fun find() = FindState(ringAllowed, ringer.ringing, locationAllowed)

@@ -92,6 +92,20 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
     val locationEnabled = shareLocation && access.locationAccess
     val locationDenied =
         askedLocationAt >= 0 && resumed > askedLocationAt && !access.locationAccess
+    var allowDnd by remember { mutableStateOf(app.choices.allowDnd) }
+    var askedDndAt by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(resumed, access.dndAccess) {
+        if (askedDndAt >= 0 && access.dndAccess) {
+            app.choices.allowDnd = true
+            askedDndAt = -1
+            if (pairings.orEmpty().isNotEmpty() || app.links.hasActiveClients()) {
+                LinkService.refresh(context)
+            }
+        }
+        allowDnd = app.choices.allowDnd
+    }
+    val dndEnabled = allowDnd && access.dndAccess
+    val dndDenied = askedDndAt >= 0 && resumed > askedDndAt && !access.dndAccess
     val callsEnabled = shareCalls && access.callLogAccess
     val callLogDenied = askedCallLogAt >= 0 && resumed > askedCallLogAt && !access.callLogAccess
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
@@ -259,6 +273,28 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                         app.choices.shareCalls = enabled
                         shareCalls = enabled
                         askedCallLogAt = -1
+                        LinkService.refresh(context)
+                    }
+                },
+            )
+            SwitchRow(
+                title = "Allow Do not disturb control",
+                summary = when {
+                    dndEnabled -> "PCs can turn Do not disturb on and off"
+                    !access.dndAccess -> "Needs Do not disturb access in Android settings"
+                    else -> "Off. A PC cannot change Do not disturb"
+                },
+                enabled = dndEnabled,
+                denied = dndDenied,
+                openAppInfo = access.openAppInfo,
+                onToggle = { enabled ->
+                    if (enabled && !access.dndAccess) {
+                        askedDndAt = resumed
+                        access.openDndAccess()
+                    } else {
+                        app.choices.allowDnd = enabled
+                        allowDnd = enabled
+                        askedDndAt = -1
                         LinkService.refresh(context)
                     }
                 },

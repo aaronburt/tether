@@ -27,6 +27,10 @@ class Choices(context: Context) {
         get() = preferences.getBoolean("share_location", false)
         set(value) = preferences.edit().putBoolean("share_location", value).apply()
 
+    var allowDnd: Boolean
+        get() = preferences.getBoolean("allow_dnd", false)
+        set(value) = preferences.edit().putBoolean("allow_dnd", value).apply()
+
     fun forwards(app: String) =
         app != own && app != "com.android.systemui" && (allApps || app in chosen)
 

@@ -8,11 +8,14 @@ import android.app.PendingIntent
 import android.app.Service
 import android.app.WallpaperColors
 import android.app.WallpaperManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.database.ContentObserver
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -28,6 +31,7 @@ class LinkService : Service() {
     private val callVersion = AtomicInteger()
     private var callObserver: ContentObserver? = null
     private var colorListener: WallpaperManager.OnColorsChangedListener? = null
+    private var dndReceiver: BroadcastReceiver? = null
     private val wallpaper get() = getSystemService(WallpaperManager::class.java)
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -39,11 +43,14 @@ class LinkService : Service() {
         if (!hasPairings) {
             stopWatchingCalls()
             stopWatchingColors()
+            stopWatchingDnd()
             stopSelf()
             return START_NOT_STICKY
         }
         syncCalls()
         links.allowFinding(choices.ringPhone, choices.shareLocation && hasLocationAccess(this))
+        links.allowDnd(choices.allowDnd)
+        watchDnd()
         watchColors()
         return START_STICKY
     }
@@ -51,6 +58,7 @@ class LinkService : Service() {
     override fun onDestroy() {
         stopWatchingCalls()
         stopWatchingColors()
+        stopWatchingDnd()
         worker.shutdown()
         links.stop()
         super.onDestroy()
@@ -136,6 +144,35 @@ class LinkService : Service() {
     private fun stopWatchingColors() {
         colorListener?.let(wallpaper::removeOnColorsChangedListener)
         colorListener = null
+    }
+
+    private fun watchDnd() {
+        if (dndReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                links.refreshDnd()
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+            addAction(NotificationManager.ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                addAction(NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+        dndReceiver = receiver
+    }
+
+    private fun stopWatchingDnd() {
+        dndReceiver?.let {
+            runCatching { unregisterReceiver(it) }
+            dndReceiver = null
+        }
     }
 
     private fun rgb(colors: WallpaperColors?): List<UInt> =

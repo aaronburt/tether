@@ -28,6 +28,8 @@ data class Access(
     val askCallLog: () -> Unit,
     val locationAccess: Boolean,
     val askLocation: () -> Unit,
+    val dndAccess: Boolean,
+    val openDndAccess: () -> Unit,
 )
 
 @Composable
