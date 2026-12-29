@@ -12,8 +12,8 @@ pub use error::Error;
 pub use handshake::{Initiator, MAX_FRAME, MAX_PLAINTEXT, PendingPeer, Responder, Role, Session};
 pub use keys::{ChannelId, KeyPair, PublicKey, Secret};
 pub use message::{
-    CALLS, COLORS, CallEntry, CallKind, ICONS, MAX_CALLS, MAX_COLORS, MAX_ICON, Message, MessageId,
-    Notification,
+    CALLS, COLORS, CallEntry, CallKind, DISMISS, ICONS, MAX_CALLS, MAX_COLORS, MAX_DISMISS,
+    MAX_ICON, Message, MessageId, Notification, NotificationRef,
 };
 pub use pairing::{PairingCode, SetupString};
 pub use phone::{

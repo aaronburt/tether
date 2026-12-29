@@ -27,6 +27,7 @@ class LinkClient(
     private val channel: PhoneChannel,
     private val http: OkHttpClient,
     private val executor: ScheduledExecutorService,
+    private val dismiss: (List<uniffi.tether_core.NotificationRef>) -> Unit = {},
     private val changed: (Status) -> Unit,
 ) {
     private var socket: WebSocket? = null
@@ -105,6 +106,7 @@ class LinkClient(
                     }
                 }
 
+                is Step.Dismiss -> dismiss(step.items)
                 Step.Reconnect -> return backOff()
             }
         }

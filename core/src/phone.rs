@@ -4,9 +4,9 @@ use std::{
 };
 
 use crate::{
-    CALLS, COLORS, CallEntry, ClientRequest, Error, ICONS, Initiator, KeyPair, MAX_CALLS,
-    MAX_COLORS, MAX_ICON, Message, Notification, PROTOCOL_VERSION, PairingCode, PublicKey, Refusal,
-    RelayEvent, Role, Secret, Session, message::MAX_KEY,
+    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, Error, ICONS, Initiator, KeyPair, MAX_CALLS,
+    MAX_COLORS, MAX_ICON, Message, Notification, NotificationRef, PROTOCOL_VERSION, PairingCode,
+    PublicKey, Refusal, RelayEvent, Role, Secret, Session, message::MAX_KEY,
 };
 
 const UNACKNOWLEDGED: usize = 100;
@@ -34,6 +34,7 @@ pub enum LinkState {
 pub enum Step {
     Send { frame: Vec<u8> },
     Changed { state: LinkState },
+    Dismiss { items: Vec<NotificationRef> },
     Reconnect,
 }
 
@@ -68,6 +69,7 @@ struct State {
     link: Link,
     unacknowledged: VecDeque<Message>,
     icons: HashMap<String, Vec<u8>>,
+    can_dismiss: bool,
     desktop_shows_icons: bool,
     icons_sent: HashSet<String>,
     calls: Vec<CallEntry>,
@@ -124,6 +126,7 @@ fn secure(
         ICONS.into(),
         CALLS.into(),
         COLORS.into(),
+        DISMISS.into(),
     ])?;
     let mut steps = vec![Step::Send {
         frame: session.send(&hello)?,
@@ -174,6 +177,7 @@ impl PhoneChannel {
                 link: Link::Idle,
                 unacknowledged: VecDeque::new(),
                 icons: HashMap::new(),
+                can_dismiss: false,
                 desktop_shows_icons: false,
                 icons_sent: HashSet::new(),
                 calls: Vec::new(),
@@ -229,6 +233,7 @@ impl PhoneChannel {
             Link::Idle => vec![Step::Reconnect],
             Link::Greeting(initiator) => match secure(*initiator, &frame, &state.unacknowledged) {
                 Ok((session, steps)) => {
+                    state.can_dismiss = false;
                     state.desktop_shows_icons = false;
                     state.icons_sent.clear();
                     state.desktop_shows_calls = false;
@@ -245,7 +250,12 @@ impl PhoneChannel {
                     state.link = Link::Secured(session);
                     Vec::new()
                 }
+                Ok(Message::NotificationDismiss { items, .. }) if state.can_dismiss => {
+                    state.link = Link::Secured(session);
+                    vec![Step::Dismiss { items }]
+                }
                 Ok(Message::Welcome { features, .. }) => {
+                    state.can_dismiss = features.iter().any(|feature| feature == DISMISS);
                     let State {
                         unacknowledged,
                         icons,

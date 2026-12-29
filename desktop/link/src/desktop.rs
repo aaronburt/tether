@@ -5,8 +5,9 @@ use std::{
 };
 
 use tether_core::{
-    CALLS, COLORS, CallEntry, ClientRequest, ICONS, Message, MessageId, Notification,
-    PROTOCOL_VERSION, PendingPeer, Refusal, RelayEvent, Responder, Role, Session,
+    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, ICONS, MAX_DISMISS, Message, MessageId,
+    Notification, NotificationRef, PROTOCOL_VERSION, PendingPeer, Refusal, RelayEvent, Responder,
+    Role, Session,
 };
 use tokio::sync::mpsc;
 
@@ -30,6 +31,8 @@ pub enum Status {
 pub enum Update {
     Status(Status),
     Paired(Box<Pairing>),
+    Dismissals(mpsc::Sender<Vec<NotificationRef>>),
+    Cleared(Vec<NotificationRef>),
     Posted(Notification),
     Removed { key: String },
     Icon { app: String, png: Vec<u8> },
@@ -78,7 +81,10 @@ impl Seen {
 enum Phone {
     Absent,
     Pending(Box<PendingPeer>),
-    Secured(Box<Session>),
+    Secured {
+        session: Box<Session>,
+        dismissals: mpsc::Receiver<Vec<NotificationRef>>,
+    },
 }
 
 struct Desktop {
@@ -141,7 +147,24 @@ impl Desktop {
 
         let mut phone = Phone::Absent;
         loop {
-            match socket.next(self.timing.silence).await? {
+            let incoming = match &mut phone {
+                Phone::Secured {
+                    session,
+                    dismissals,
+                } => tokio::select! {
+                    incoming = socket.next(self.timing.silence) => incoming?,
+                    Some(items) = dismissals.recv() => {
+                        for batch in items.chunks(MAX_DISMISS) {
+                            let message = Message::dismiss(batch.to_vec())?;
+                            socket.send(session.send(&message)?).await?;
+                        }
+                        self.tell(Update::Cleared(items)).await;
+                        continue;
+                    }
+                },
+                _ => socket.next(self.timing.silence).await?,
+            };
+            match incoming {
                 Incoming::Event(RelayEvent::Peer { .. }) => {
                     phone = Phone::Absent;
                     self.tell(Update::Status(Status::WaitingForPhone)).await;
@@ -178,15 +201,20 @@ impl Desktop {
             }
             Phone::Pending(pending) => {
                 let (mut session, key, hello) = pending.confirm(frame)?;
+                let (sender, dismissals) = mpsc::channel(1);
                 if let Message::Hello { features, .. } = hello {
-                    let supported: Vec<String> = [ICONS, CALLS, COLORS]
+                    let supported: Vec<String> = [ICONS, CALLS, COLORS, DISMISS]
                         .into_iter()
                         .filter(|feature| features.iter().any(|offered| offered == feature))
                         .map(String::from)
                         .collect();
                     if !supported.is_empty() {
+                        let can_dismiss = supported.iter().any(|feature| feature == DISMISS);
                         let welcome = Message::welcome(supported)?;
                         socket.send(session.send(&welcome)?).await?;
+                        if can_dismiss {
+                            self.tell(Update::Dismissals(sender)).await;
+                        }
                     }
                 }
                 if self.pairing.phone.is_none() {
@@ -195,9 +223,15 @@ impl Desktop {
                         .await;
                 }
                 self.tell(Update::Status(Status::Secured)).await;
-                Ok(Phone::Secured(Box::new(session)))
+                Ok(Phone::Secured {
+                    session: Box::new(session),
+                    dismissals,
+                })
             }
-            Phone::Secured(mut session) => {
+            Phone::Secured {
+                mut session,
+                dismissals,
+            } => {
                 let message = session.receive(frame)?;
                 let id = message.id().clone();
                 let fresh = self.seen.insert(&id);
@@ -252,7 +286,10 @@ impl Desktop {
                     _ => {}
                 }
                 socket.send(session.send(&Message::ack(id)?)?).await?;
-                Ok(Phone::Secured(session))
+                Ok(Phone::Secured {
+                    session,
+                    dismissals,
+                })
             }
         }
     }

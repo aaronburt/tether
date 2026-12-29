@@ -319,7 +319,7 @@ impl Handset {
                     .send(Frame::binary(frame.clone()))
                     .await
                     .unwrap(),
-                Step::Changed { .. } => {}
+                Step::Changed { .. } | Step::Dismiss { .. } => {}
                 Step::Reconnect => panic!("asked to reconnect"),
             }
         }
@@ -350,6 +350,40 @@ impl Handset {
 fn channel_for(pairing: &Pairing) -> Arc<PhoneChannel> {
     let keys = generate_phone_keys().unwrap();
     PhoneChannel::new(pairing.code().encode(), keys.private_key, keys.public_key).unwrap()
+}
+
+#[tokio::test]
+async fn clear_all_reaches_the_phone_in_order_and_expires_on_disconnect() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let mut handset = Handset::connect(channel_for(&pairing)).await;
+    let sender = loop {
+        if let Update::Dismissals(sender) = desktop.next().await {
+            break sender;
+        }
+    };
+    desktop.until(Status::Secured).await;
+    let items: Vec<_> = (0..200)
+        .map(|time| tether_core::NotificationRef {
+            key: format!("key-{time}"),
+            time,
+        })
+        .collect();
+    sender.send(items.clone()).await.unwrap();
+    let mut received = Vec::new();
+    while received.len() < items.len() {
+        let steps = handset.turn().await;
+        let [Step::Dismiss { items }] = steps.as_slice() else {
+            panic!("expected a dismissal, got {steps:?}");
+        };
+        received.extend_from_slice(items);
+    }
+    assert_eq!(received, items);
+    assert!(matches!(desktop.next().await, Update::Cleared(cleared) if cleared == items));
+    drop(handset);
+    desktop.until(Status::WaitingForPhone).await;
+    assert!(sender.is_closed());
 }
 
 #[tokio::test]

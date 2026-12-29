@@ -234,6 +234,11 @@ function render(next) {
   if (byId("qr").getAttribute("src") !== source) byId("qr").setAttribute("src", source);
   byId("pairing-waits").hidden = view.link === "waiting" || view.link === "secured";
 
+  const clear = byId("clear-notifications");
+  clear.disabled = !view.can_clear || !view.notifications.length;
+  clear.title = view.can_clear
+    ? "Clear mirrored notifications on this PC and your phone"
+    : "Connect a phone with an updated version of Tether to clear notifications";
   byId("empty").hidden = view.notifications.length > 0;
   byId("notifications").replaceChildren(...view.notifications.map(item));
 
@@ -321,6 +326,14 @@ byId("nav-home").addEventListener("click", () => open("home"));
 byId("nav-calls").addEventListener("click", () => open("calls"));
 byId("avatar").addEventListener("click", () => {
   open(section === "settings" ? (view?.qr ? "home" : lastSection) : "settings");
+});
+byId("clear-notifications").addEventListener("click", async () => {
+  report();
+  try {
+    await invoke("clear_notifications");
+  } catch (error) {
+    report(String(error));
+  }
 });
 byId("unpair").addEventListener("click", unpair);
 byId("check-updates").addEventListener("click", checkForUpdates);

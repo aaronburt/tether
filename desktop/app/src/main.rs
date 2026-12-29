@@ -19,7 +19,7 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
-use tether_core::{CallKind, MAX_CALLS, SetupString};
+use tether_core::{CallKind, MAX_CALLS, NotificationRef, SetupString};
 use tether_link::{Pairing, Status, Timing, Update, describe, run};
 use tokio::sync::mpsc;
 
@@ -51,6 +51,7 @@ struct Inner {
     generation: u64,
     status: Option<Status>,
     problem: Option<String>,
+    dismissals: Option<mpsc::Sender<Vec<NotificationRef>>>,
     notifications: VecDeque<Entry>,
     calls: Vec<CallView>,
     colors: Vec<u32>,
@@ -71,6 +72,7 @@ struct View {
     version: String,
     problem: Option<String>,
     qr: Option<String>,
+    can_clear: bool,
     notifications: Vec<Entry>,
     calls: Vec<CallView>,
     colors: Vec<String>,
@@ -101,6 +103,7 @@ fn view_of(app: &AppHandle) -> View {
             .as_ref()
             .filter(|pairing| pairing.phone.is_none())
             .and_then(qr),
+        can_clear: inner.dismissals.is_some() && link == "secured",
         notifications: inner.notifications.iter().cloned().collect(),
         calls: inner.calls.clone(),
         colors: inner
@@ -144,7 +147,20 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             return;
         }
         match update {
-            Update::Status(status) => inner.status = Some(status),
+            Update::Status(status) => {
+                if status != Status::Secured {
+                    inner.dismissals = None;
+                }
+                inner.status = Some(status);
+            }
+            Update::Dismissals(sender) => inner.dismissals = Some(sender),
+            Update::Cleared(items) => {
+                inner.notifications.retain(|entry| {
+                    !items
+                        .iter()
+                        .any(|item| item.key == entry.key && item.time == entry.time)
+                });
+            }
             Update::Paired(pairing) => {
                 inner.problem = store::save(&pairing).err();
                 inner.pairing = Some(*pairing);
@@ -216,6 +232,27 @@ impl<T> Drop for StopOnDrop<T> {
     fn drop(&mut self) {
         self.0.abort();
     }
+}
+
+#[tauri::command]
+fn clear_notifications(app: AppHandle) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let inner = shared.0.lock().expect("state lock");
+    let sender = inner
+        .dismissals
+        .as_ref()
+        .ok_or("Connect your phone to clear notifications.")?;
+    let items = inner
+        .notifications
+        .iter()
+        .map(|entry| NotificationRef {
+            key: entry.key.clone(),
+            time: entry.time,
+        })
+        .collect();
+    sender
+        .try_send(items)
+        .map_err(|_| "Could not clear notifications. Try again.".to_string())
 }
 
 #[tauri::command]
@@ -319,6 +356,7 @@ fn main() {
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
             view,
+            clear_notifications,
             set_up,
             unpair,
             updates::check_for_updates,
