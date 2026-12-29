@@ -20,6 +20,7 @@ use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tether_core::{
     CallKind, MAX_CALLS, MAX_NOTIFICATIONS, Notification, NotificationRef, SetupString,
 };
@@ -71,6 +72,7 @@ struct View {
     qr: Option<String>,
     can_clear: bool,
     muted: bool,
+    autostart: bool,
     notifications: Vec<Notification>,
     calls: Vec<CallView>,
     colors: Vec<String>,
@@ -85,6 +87,7 @@ fn qr(pairing: &Pairing) -> Option<String> {
 
 fn view_of(app: &AppHandle) -> View {
     let version = app.package_info().version.to_string();
+    let autostart = app.autolaunch().is_enabled().unwrap_or(false);
     let shared = app.state::<Shared>();
     let inner = shared.0.lock().expect("state lock");
     let (link, detail) = link(inner.status.as_ref());
@@ -103,6 +106,7 @@ fn view_of(app: &AppHandle) -> View {
             .and_then(qr),
         can_clear: inner.dismissals.is_some() && link == "secured",
         muted: inner.muted,
+        autostart,
         notifications: inner.notifications.iter().cloned().collect(),
         calls: inner.calls.clone(),
         colors: inner
@@ -289,6 +293,19 @@ fn set_muted(app: AppHandle, muted: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let manager = app.autolaunch();
+    let result = if enabled {
+        manager.enable()
+    } else {
+        manager.disable()
+    };
+    result.map_err(|error| format!("Could not update startup setting: {error}"))?;
+    publish(&app);
+    Ok(())
+}
+
+#[tauri::command]
 fn refresh_notifications(app: AppHandle) {
     let shared = app.state::<Shared>();
     let inner = shared.0.lock().expect("state lock");
@@ -406,6 +423,10 @@ fn tray(app: &AppHandle, muted: bool) -> tauri::Result<CheckMenuItem<Wry>> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Shared::default())
@@ -414,6 +435,7 @@ fn main() {
             clear_notifications,
             refresh_notifications,
             set_muted,
+            set_autostart,
             set_up,
             unpair,
             updates::check_for_updates,
@@ -423,6 +445,11 @@ fn main() {
             let muted = preferences::load(app.handle()).muted;
             let mute_item = tray(app.handle(), muted)?;
             updates::watch(app.handle());
+            if std::env::args().any(|arg| arg == "--minimized")
+                && let Some(window) = app.get_webview_window("main")
+            {
+                let _ = window.hide();
+            }
             let shared = app.state::<Shared>();
             let mut inner = shared.0.lock().expect("state lock");
             inner.muted = muted;
