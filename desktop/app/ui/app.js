@@ -180,11 +180,13 @@ function showFind() {
   const locate = byId("locate");
   locate.textContent = find.locating ? "Locating" : "Update location";
   locate.disabled = !linked || !find.can_locate || find.locating;
+  byId("center").disabled = !find.fix;
 
-  let note = "Rings at full alarm volume, even on silent.";
+  let note = "";
   if (find.ringing) note = "Ringing. It stops by itself after a minute.";
   else if (linked && !find.can_ring) note = "Turn on Ring this phone on your phone to ring it from here.";
   byId("ring-note").textContent = note;
+  byId("ring-note").hidden = !note;
 }
 
 async function command(name, args) {
@@ -384,6 +386,7 @@ byId("nav-find").addEventListener("click", () => {
 });
 byId("ring").addEventListener("click", () => command("ring_phone", { ring: !view.find.ringing }));
 byId("locate").addEventListener("click", () => command("locate_phone"));
+byId("center").addEventListener("click", () => map?.recenter());
 byId("zoom-in").addEventListener("click", () => map?.zoomBy(1));
 byId("zoom-out").addEventListener("click", () => map?.zoomBy(-1));
 byId("avatar").addEventListener("click", () => {
