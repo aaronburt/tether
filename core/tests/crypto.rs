@@ -228,6 +228,8 @@ fn each_side_may_only_send_its_own_message_types() {
     let mut link = connect(&KeyPair::generate().unwrap(), &Desktop::new());
     assert_eq!(link.desktop.send(&note("x")), Err(Error::InvalidMessage));
     assert_eq!(link.desktop.send(&call("1")), Err(Error::InvalidMessage));
+    let colors = Message::phone_colors(vec![1]).unwrap();
+    assert_eq!(link.desktop.send(&colors), Err(Error::InvalidMessage));
     let ack = Message::ack(note("x").id().clone()).unwrap();
     assert_eq!(link.phone.send(&ack), Err(Error::InvalidMessage));
 }

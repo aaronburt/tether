@@ -26,6 +26,10 @@ gear and close, at 14 to 18px, in the colour of their text.
 
 The Windows app shows the same state with the dot on the phone avatar.
 
+Once the phone has sent its wallpaper colours, the avatar is filled with a
+gradient of them and the phone glyph turns light or dark to stay readable. Until
+then it keeps the action colour.
+
 ## Windows
 
 | Component | Look | States |

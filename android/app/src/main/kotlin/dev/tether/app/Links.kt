@@ -21,6 +21,7 @@ class Links(context: Context) {
     private val executor = Executors.newSingleThreadScheduledExecutor()
     private val clients = mutableMapOf<String, Pair<PhoneChannel, LinkClient>>()
     private var calls: List<CallEntry> = emptyList()
+    private var colors: List<UInt>? = null
 
     init {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -49,6 +50,7 @@ class Links(context: Context) {
             }
             clients[id] = channel to client
             if (calls.isNotEmpty()) client.setCalls(calls)
+            colors?.let(client::setColors)
             client.start()
         }
     }
@@ -70,6 +72,12 @@ class Links(context: Context) {
     fun setCalls(calls: List<CallEntry>) {
         this.calls = calls
         clients.values.forEach { it.second.setCalls(calls) }
+    }
+
+    @Synchronized
+    fun setColors(colors: List<UInt>) {
+        this.colors = colors
+        clients.values.forEach { it.second.setColors(colors) }
     }
 
     @Synchronized

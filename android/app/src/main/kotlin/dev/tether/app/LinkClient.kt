@@ -51,6 +51,8 @@ class LinkClient(
 
     fun setCalls(calls: List<CallEntry>) = run { perform(channel.setCalls(calls)) }
 
+    fun setColors(colors: List<UInt>) = run { perform(channel.setColors(colors)) }
+
     fun networkChanged() = run {
         wait = FIRST_RETRY
         reconnect(0)

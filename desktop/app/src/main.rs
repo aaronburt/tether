@@ -53,6 +53,7 @@ struct Inner {
     problem: Option<String>,
     notifications: VecDeque<Entry>,
     calls: Vec<CallView>,
+    colors: Vec<u32>,
     icons: HashMap<String, icons::Icon>,
     update: Option<String>,
 }
@@ -72,6 +73,7 @@ struct View {
     qr: Option<String>,
     notifications: Vec<Entry>,
     calls: Vec<CallView>,
+    colors: Vec<String>,
     icons: HashMap<String, String>,
     update: Option<String>,
 }
@@ -101,6 +103,11 @@ fn view_of(app: &AppHandle) -> View {
             .and_then(qr),
         notifications: inner.notifications.iter().cloned().collect(),
         calls: inner.calls.clone(),
+        colors: inner
+            .colors
+            .iter()
+            .map(|color| format!("#{color:06x}"))
+            .collect(),
         icons: inner
             .icons
             .iter()
@@ -166,6 +173,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     inner.icons.insert(name, icons::keep(app, &png));
                 }
             }
+            Update::Colors(colors) => inner.colors = colors,
             Update::Call(call) => {
                 inner.calls.retain(|entry| entry.key != call.key);
                 inner.calls.push(CallView {

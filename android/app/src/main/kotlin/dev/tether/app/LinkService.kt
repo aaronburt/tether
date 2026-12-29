@@ -6,6 +6,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.WallpaperColors
+import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -22,9 +24,11 @@ class LinkService : Service() {
     private val links get() = (application as TetherApp).links
     private val choices get() = (application as TetherApp).choices
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val callWorker = Executors.newSingleThreadExecutor()
+    private val worker = Executors.newSingleThreadExecutor()
     private val callVersion = AtomicInteger()
     private var callObserver: ContentObserver? = null
+    private var colorListener: WallpaperManager.OnColorsChangedListener? = null
+    private val wallpaper get() = getSystemService(WallpaperManager::class.java)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -33,16 +37,19 @@ class LinkService : Service() {
         links.sync()
         if (links.store.load().isEmpty()) {
             stopWatchingCalls()
+            stopWatchingColors()
             stopSelf()
             return START_NOT_STICKY
         }
         syncCalls()
+        watchColors()
         return START_STICKY
     }
 
     override fun onDestroy() {
         stopWatchingCalls()
-        callWorker.shutdown()
+        stopWatchingColors()
+        worker.shutdown()
         links.stop()
         super.onDestroy()
     }
@@ -70,9 +77,9 @@ class LinkService : Service() {
     }
 
     private fun refreshCalls() {
-        if (callWorker.isShutdown) return
+        if (worker.isShutdown) return
         val version = callVersion.get()
-        callWorker.execute {
+        worker.execute {
             if (!choices.shareCalls || !hasPermission(Manifest.permission.READ_CALL_LOG)) {
                 if (callVersion.get() == version) {
                     links.setCalls(emptyList())
@@ -103,6 +110,35 @@ class LinkService : Service() {
         }
         links.setCalls(emptyList())
     }
+
+    private fun watchColors() {
+        if (colorListener != null) return
+        var changed = false
+        val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
+            if (which and WallpaperManager.FLAG_SYSTEM != 0) {
+                changed = true
+                links.setColors(rgb(colors))
+            }
+        }
+        wallpaper.addOnColorsChangedListener(listener, mainHandler)
+        colorListener = listener
+        worker.execute {
+            val current = wallpaper.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+                ?: return@execute
+            mainHandler.post {
+                if (!changed && colorListener === listener) links.setColors(rgb(current))
+            }
+        }
+    }
+
+    private fun stopWatchingColors() {
+        colorListener?.let(wallpaper::removeOnColorsChangedListener)
+        colorListener = null
+    }
+
+    private fun rgb(colors: WallpaperColors?): List<UInt> =
+        listOfNotNull(colors?.primaryColor, colors?.secondaryColor, colors?.tertiaryColor)
+            .map { it.toArgb().toUInt() and 0xFFFFFFu }
 
     private fun hasPermission(permission: String) =
         checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED

@@ -180,6 +180,31 @@ function show() {
   byId("avatar").parentElement.classList.toggle("current", onSettings);
 }
 
+function luminance(color) {
+  const [red, green, blue] = [1, 3, 5].map((start) => {
+    const part = parseInt(color.slice(start, start + 2), 16) / 255;
+    return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function paint(colors) {
+  const avatar = byId("avatar");
+  if (colors.length === 0) {
+    avatar.style.background = "";
+    delete avatar.dataset.glyph;
+    return;
+  }
+  const stops =
+    colors.length === 1 ? [colors[0], `color-mix(in srgb, ${colors[0]} 65%, black)`] : colors;
+  avatar.style.background = `linear-gradient(135deg, ${stops.join(", ")})`;
+  const middle =
+    colors.length === 2
+      ? (luminance(colors[0]) + luminance(colors[1])) / 2
+      : luminance(colors[colors.length === 3 ? 1 : 0]);
+  avatar.dataset.glyph = middle > 0.18 ? "dark" : "light";
+}
+
 function render(next) {
   view = next;
   if (!view.set_up) {
@@ -201,6 +226,7 @@ function render(next) {
   byId("nav-home-icon").setAttribute("href", view.qr ? "#i-phone" : "#i-bell");
   byId("dot").dataset.link = view.link;
   byId("status").textContent = STATUS[view.link];
+  paint(view.colors);
   byId("detail").textContent = detail();
   byId("detail").title = detail();
 
