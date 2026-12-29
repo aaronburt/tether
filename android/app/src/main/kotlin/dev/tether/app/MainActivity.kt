@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -28,6 +29,15 @@ class MainActivity : ComponentActivity() {
             val notifications = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission(),
             ) { resumed.intValue++ }
+            val callLog = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions(),
+            ) { results ->
+                val granted = results[Manifest.permission.READ_CALL_LOG] == true ||
+                    hasPermission(Manifest.permission.READ_CALL_LOG)
+                app.choices.shareCalls = granted
+                if (app.links.store.load().isNotEmpty()) LinkService.refresh(this)
+                resumed.intValue++
+            }
             TetherScreen(
                 app = app,
                 resumed = resumed.intValue,
@@ -35,6 +45,8 @@ class MainActivity : ComponentActivity() {
                     notificationAccess = hasNotificationAccess(),
                     unrestricted = getSystemService(PowerManager::class.java)
                         .isIgnoringBatteryOptimizations(packageName),
+                    callLogAccess = hasPermission(Manifest.permission.READ_CALL_LOG),
+                    contactsAccess = hasPermission(Manifest.permission.READ_CONTACTS),
                     openNotificationAccess = {
                         open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     },
@@ -52,6 +64,14 @@ class MainActivity : ComponentActivity() {
                             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     },
+                    askCallLog = {
+                        callLog.launch(
+                            arrayOf(
+                                Manifest.permission.READ_CALL_LOG,
+                                Manifest.permission.READ_CONTACTS,
+                            ),
+                        )
+                    },
                 ),
             )
         }
@@ -67,6 +87,9 @@ class MainActivity : ComponentActivity() {
         getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(
             ComponentName(this, NotificationForwarder::class.java),
         )
+
+    private fun hasPermission(permission: String) =
+        checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     @SuppressLint("BatteryLife")
     private fun askBattery() = open(

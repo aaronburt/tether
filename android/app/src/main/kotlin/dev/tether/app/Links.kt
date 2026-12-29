@@ -6,6 +6,7 @@ import android.net.Network
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.OkHttpClient
+import uniffi.tether_core.CallEntry
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
 import java.util.concurrent.Callable
@@ -19,6 +20,7 @@ class Links(context: Context) {
     private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
     private val executor = Executors.newSingleThreadScheduledExecutor()
     private val clients = mutableMapOf<String, Pair<PhoneChannel, LinkClient>>()
+    private var calls: List<CallEntry> = emptyList()
 
     init {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -46,6 +48,7 @@ class Links(context: Context) {
                 statuses.update { it + (id to status) }
             }
             clients[id] = channel to client
+            if (calls.isNotEmpty()) client.setCalls(calls)
             client.start()
         }
     }
@@ -62,6 +65,12 @@ class Links(context: Context) {
     fun notify(notification: Notification) = each { it.notify(notification) }
 
     fun remove(key: String) = each { it.remove(key) }
+
+    @Synchronized
+    fun setCalls(calls: List<CallEntry>) {
+        this.calls = calls
+        clients.values.forEach { it.second.setCalls(calls) }
+    }
 
     @Synchronized
     fun unacknowledged(): Int = executor.submit(

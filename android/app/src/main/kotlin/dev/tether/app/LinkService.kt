@@ -1,5 +1,6 @@
 package dev.tether.app
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,11 +8,23 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.database.ContentObserver
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.provider.CallLog
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 class LinkService : Service() {
     private val links get() = (application as TetherApp).links
+    private val choices get() = (application as TetherApp).choices
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val callWorker = Executors.newSingleThreadExecutor()
+    private val callVersion = AtomicInteger()
+    private var callObserver: ContentObserver? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -19,16 +32,80 @@ class LinkService : Service() {
         startForeground(1, notice(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         links.sync()
         if (links.store.load().isEmpty()) {
+            stopWatchingCalls()
             stopSelf()
             return START_NOT_STICKY
         }
+        syncCalls()
         return START_STICKY
     }
 
     override fun onDestroy() {
+        stopWatchingCalls()
+        callWorker.shutdown()
         links.stop()
         super.onDestroy()
     }
+
+    private fun syncCalls() {
+        if (!choices.shareCalls || !hasPermission(Manifest.permission.READ_CALL_LOG)) {
+            stopWatchingCalls()
+            return
+        }
+        if (callObserver == null) {
+            val observer = object : ContentObserver(mainHandler) {
+                override fun onChange(selfChange: Boolean) {
+                    if (callObserver === this) refreshCalls()
+                }
+            }
+            try {
+                contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, observer)
+                callObserver = observer
+            } catch (denied: SecurityException) {
+                stopWatchingCalls()
+                return
+            }
+        }
+        refreshCalls()
+    }
+
+    private fun refreshCalls() {
+        if (callWorker.isShutdown) return
+        val version = callVersion.get()
+        callWorker.execute {
+            if (!choices.shareCalls || !hasPermission(Manifest.permission.READ_CALL_LOG)) {
+                if (callVersion.get() == version) {
+                    links.setCalls(emptyList())
+                    mainHandler.post {
+                        if (callVersion.get() == version) stopWatchingCalls()
+                    }
+                }
+                return@execute
+            }
+            val calls = readRecentCalls(this, hasPermission(Manifest.permission.READ_CONTACTS))
+            if (callVersion.get() != version) return@execute
+            if (choices.shareCalls && hasPermission(Manifest.permission.READ_CALL_LOG)) {
+                links.setCalls(calls)
+            } else {
+                links.setCalls(emptyList())
+                mainHandler.post {
+                    if (callVersion.get() == version) stopWatchingCalls()
+                }
+            }
+        }
+    }
+
+    private fun stopWatchingCalls() {
+        callVersion.incrementAndGet()
+        callObserver?.let {
+            contentResolver.unregisterContentObserver(it)
+            callObserver = null
+        }
+        links.setCalls(emptyList())
+    }
+
+    private fun hasPermission(permission: String) =
+        checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     private fun notice(): Notification {
         val manager = getSystemService(NotificationManager::class.java)

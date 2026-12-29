@@ -19,10 +19,13 @@ import androidx.core.view.WindowCompat
 data class Access(
     val notificationAccess: Boolean,
     val unrestricted: Boolean,
+    val callLogAccess: Boolean,
+    val contactsAccess: Boolean,
     val openNotificationAccess: () -> Unit,
     val openAppInfo: () -> Unit,
     val askBattery: () -> Unit,
     val askNotifications: () -> Unit,
+    val askCallLog: () -> Unit,
 )
 
 @Composable

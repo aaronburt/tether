@@ -14,5 +14,9 @@ class Choices(context: Context) {
         get() = preferences.getStringSet("chosen", emptySet()).orEmpty().toSet()
         set(value) = preferences.edit().putStringSet("chosen", value).apply()
 
+    var shareCalls: Boolean
+        get() = preferences.getBoolean("share_calls", false)
+        set(value) = preferences.edit().putBoolean("share_calls", value).apply()
+
     fun forwards(app: String) = app != own && (allApps || app in chosen)
 }
