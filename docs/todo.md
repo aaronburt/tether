@@ -31,6 +31,13 @@ several items on an emulator and with test clients, which does not replace one.
 | The agent pairs from the setup string and publishes the phone over MQTT | Partly | CI tests it against a relay and the phone's core. Also tried once against Home Assistant 2026.12.4 and Mosquitto with a simulated phone |
 | On Home Assistant OS with Mosquitto, the app installs, pairs with a real phone and its entities work | Open | Requires a real Home Assistant and phone. The image must be public on GitHub |
 
+## Managing devices from the web
+
+| Item | State | Notes |
+| --- | --- | --- |
+| Relay `list` and `label` requests, the password-protected `/admin` page and the device list on the Home Assistant page, with tests and [design.md](design.md) update | Partly | Built and tested; the pages still need to match the reviewed mockups |
+| The owner adds and removes devices from both pages without SSH | Open | Requires the owner's relay and Home Assistant |
+
 ## Milestone 5 checklist
 
 See [milestone-5.md](milestone-5.md) for scope, relay limits, Android 15+/16

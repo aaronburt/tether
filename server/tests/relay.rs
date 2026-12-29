@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use support::*;
 use tether_core::{
-    ChannelId, ClientRequest, MAX_FRAME, PROTOCOL_VERSION, Refusal, RelayEvent, Role, Secret,
-    SetupString,
+    ChannelId, ChannelSummary, ClientRequest, MAX_FRAME, MAX_LABEL, PROTOCOL_VERSION, Refusal,
+    RelayEvent, Role, Secret, SetupString,
 };
 use tether_relay::Limits;
 
@@ -297,4 +297,88 @@ async fn the_program_survives_a_restart_and_logs_no_secrets() {
     ] {
         assert!(!logs.contains(&secret), "{logs}");
     }
+}
+
+async fn answer(url: &str, request: ClientRequest) -> Received {
+    let mut client = Client::open(url).await;
+    client.request(&request).await;
+    client.next().await
+}
+
+fn list_request(key: &Secret) -> ClientRequest {
+    ClientRequest::List {
+        version: PROTOCOL_VERSION,
+        relay_key: key.clone(),
+    }
+}
+
+fn label_request(key: &Secret, channel: ChannelId, label: &str) -> ClientRequest {
+    ClientRequest::Label {
+        version: PROTOCOL_VERSION,
+        relay_key: key.clone(),
+        channel,
+        label: label.into(),
+    }
+}
+
+async fn channels(url: &str, key: &Secret) -> Vec<ChannelSummary> {
+    match answer(url, list_request(key)).await {
+        Received::Event(RelayEvent::Channels { channels }) => channels,
+        other => panic!("not listed: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn the_relay_key_holder_can_list_and_name_channels() {
+    let relay = relay().await;
+    let (first, token) = register(&relay.url, &relay.key).await;
+    let (second, _) = register(&relay.url, &relay.key).await;
+    let (_desktop, _) = join(&relay.url, Role::Desktop, first, &token).await;
+
+    let labelled = answer(&relay.url, label_request(&relay.key, first, "  Study PC ")).await;
+    assert_eq!(labelled, Received::Event(RelayEvent::Labelled));
+
+    let listed = channels(&relay.url, &relay.key).await;
+    assert_eq!(listed.len(), 2);
+    assert_eq!(
+        (listed[0].channel, listed[0].label.as_str()),
+        (first, "Study PC")
+    );
+    assert!(listed[0].desktop && !listed[0].phone && listed[0].added > 0);
+    assert_eq!((listed[1].channel, listed[1].label.as_str()), (second, ""));
+    assert!(!listed[1].desktop && !listed[1].phone);
+
+    let restarted = start(relay.data.path(), &relay.key, Limits::default()).await;
+    assert_eq!(channels(&restarted, &relay.key).await[0].label, "Study PC");
+}
+
+#[tokio::test]
+async fn listing_and_naming_are_refused_without_the_key_or_with_bad_input() {
+    let relay = relay().await;
+    let (channel, token) = register(&relay.url, &relay.key).await;
+    let stranger = Secret::generate().unwrap();
+
+    for (request, reason) in [
+        (list_request(&stranger), Refusal::Refused),
+        (list_request(&token), Refusal::Refused),
+        (label_request(&stranger, channel, "x"), Refusal::Refused),
+        (
+            label_request(&relay.key, ChannelId::generate().unwrap(), "x"),
+            Refusal::Refused,
+        ),
+        (
+            label_request(&relay.key, channel, &"x".repeat(MAX_LABEL + 1)),
+            Refusal::BadRequest,
+        ),
+        (
+            label_request(&relay.key, channel, "a\nb"),
+            Refusal::BadRequest,
+        ),
+    ] {
+        assert_eq!(
+            answer(&relay.url, request).await,
+            Received::Event(RelayEvent::Error { reason })
+        );
+    }
+    assert_eq!(channels(&relay.url, &relay.key).await[0].label, "");
 }

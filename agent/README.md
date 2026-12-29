@@ -35,6 +35,12 @@ it and read its notifications.
 
 Screen sharing is not available in Home Assistant.
 
+## Managing devices
+
+The web page lists every device on your relay, lets you rename or remove them,
+and shows the setup string for adding a new one. This needs an up-to-date relay.
+Anyone who can open the page can do all of this.
+
 ## Forgetting the pairing
 
 Choose **Forget this pairing** on the web page before removing the app. It

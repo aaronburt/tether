@@ -11,6 +11,9 @@ textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, monos
 button { padding: .5rem 1rem; margin-top: .5rem; }
 #qr svg { width: 100%; height: auto; }
 .quiet { opacity: .7; font-size: .9rem; overflow-wrap: anywhere; }
+ul { list-style: none; padding: 0; }
+li { border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); padding: .75rem 0; }
+li button { margin-right: .5rem; }
 [hidden] { display: none; }
 </style>
 </head>
@@ -32,6 +35,16 @@ button { padding: .5rem 1rem; margin-top: .5rem; }
 </section>
 <p id="link"></p>
 <p id="problem" role="alert"></p>
+<section id="relay" hidden>
+  <h2>Devices on your relay</h2>
+  <button id="manage" type="button">Show devices</button>
+  <div id="manager" hidden>
+    <ul id="devices"></ul>
+    <h3>Add a device</h3>
+    <p>Paste this setup string into the new PC. Treat it like a password.</p>
+    <textarea id="code" rows="5" readonly></textarea>
+  </div>
+</section>
 <section id="remove" hidden>
   <button id="forget" type="button">Forget this pairing</button>
   <button id="force" type="button" hidden>Forget without the relay</button>
@@ -62,7 +75,64 @@ const refresh = async () => {
   }
   $('link').textContent = view.link
   $('remove').hidden = view.stage === 'setup'
+  $('relay').hidden = view.stage === 'setup'
+  if (view.stage === 'setup') {
+    $('manager').hidden = true
+    $('code').value = ''
+    $('devices').replaceChildren()
+  }
 }
+const element = (tag, text, className) => {
+  const node = document.createElement(tag)
+  if (text) node.textContent = text
+  if (className) node.className = className
+  return node
+}
+const button = (text, action) => {
+  const node = element('button', text)
+  node.type = 'button'
+  node.addEventListener('click', action)
+  return node
+}
+const ask = async (path, body) => {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-tether': '1' },
+    body: JSON.stringify(body),
+  })
+  $('problem').textContent = response.ok ? '' : await response.text()
+  return response
+}
+const row = (device, own) => {
+  const name = device.label || 'Unnamed ' + device.channel.slice(0, 6)
+  const online = [device.phone && 'phone', device.desktop && 'PC or service'].filter(Boolean)
+  const item = element('li')
+  item.append(
+    element('strong', own ? name + ' (this one)' : name),
+    element('div', online.length ? 'Connected now: ' + online.join(' and ') : 'Not connected', 'quiet'),
+    button('Rename', async () => {
+      const label = prompt('Name for this device', device.label)
+      if (label === null) return
+      if ((await ask('devices/rename', { channel: device.channel, label })).ok) await load()
+    }),
+  )
+  if (!own) {
+    item.append(button('Remove', async () => {
+      if (!confirm('Remove ' + name + '? It will have to be paired again.')) return
+      if ((await ask('devices/remove', { channel: device.channel })).ok) await load()
+    }))
+  }
+  return item
+}
+const load = async () => {
+  const response = await ask('devices', {})
+  if (!response.ok) return
+  const view = await response.json()
+  $('code').value = view.setup
+  $('devices').replaceChildren(...view.channels.map((device) => row(device, device.channel === view.this)))
+  $('manager').hidden = false
+}
+$('manage').addEventListener('click', load)
 $('form').addEventListener('submit', (event) => {
   event.preventDefault()
   send('setup', { setup: $('input').value })

@@ -4,8 +4,12 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use tether_core::{DndState, FindState, SetupString};
-use tether_link::{FindCommand, Pairing, Status, Timing, Update, describe, run_service};
+use serde::Serialize;
+use tether_core::{ChannelId, ChannelSummary, DndState, FindState, Refusal, SetupString};
+use tether_link::{
+    FindCommand, LinkError, Pairing, Status, Timing, Update, describe, label_channel,
+    list_channels, revoke_channel, run_service,
+};
 use tokio::{
     sync::mpsc,
     task::{AbortHandle, JoinSet},
@@ -29,6 +33,22 @@ pub enum Stage {
 pub struct Overview {
     pub stage: Stage,
     pub link: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Devices {
+    pub setup: String,
+    pub this: ChannelId,
+    pub channels: Vec<ChannelSummary>,
+}
+
+fn explain(error: LinkError) -> String {
+    match error {
+        LinkError::Refused(Refusal::BadRequest) => {
+            "Your relay did not understand that. Update the relay, then try again.".into()
+        }
+        other => other.to_string(),
+    }
 }
 
 #[derive(Default)]
@@ -107,10 +127,46 @@ impl Agent {
             .map_err(|error| error.to_string())?;
         let saved = Saved::new(pairing.clone(), now());
         self.store.save(&saved).map_err(|error| error.to_string())?;
+        if let Err(error) = label_channel(&setup, pairing.channel, SERVICE).await {
+            tracing::warn!(%error, "could not name this pairing on the relay");
+        }
         let mut inner = self.inner();
         inner.saved = Some(saved);
         self.start(&mut inner, pairing);
         Ok(())
+    }
+
+    pub async fn devices(&self) -> Result<Devices, String> {
+        let pairing = self.pairing()?;
+        let setup = pairing.setup();
+        Ok(Devices {
+            this: pairing.channel,
+            channels: list_channels(&setup).await.map_err(explain)?,
+            setup: setup.encode(),
+        })
+    }
+
+    pub async fn rename_device(&self, channel: ChannelId, label: &str) -> Result<(), String> {
+        let setup = self.pairing()?.setup();
+        label_channel(&setup, channel, label).await.map_err(explain)
+    }
+
+    pub async fn remove_device(&self, channel: ChannelId) -> Result<(), String> {
+        let pairing = self.pairing()?;
+        if channel == pairing.channel {
+            return Err("Use Forget this pairing to remove Home Assistant.".into());
+        }
+        revoke_channel(&pairing.setup(), channel)
+            .await
+            .map_err(explain)
+    }
+
+    fn pairing(&self) -> Result<Pairing, String> {
+        self.inner()
+            .saved
+            .as_ref()
+            .map(|saved| saved.pairing.clone())
+            .ok_or_else(|| "Set up Home Assistant first.".into())
     }
 
     pub async fn forget(&self, without_relay: bool) -> Result<(), String> {

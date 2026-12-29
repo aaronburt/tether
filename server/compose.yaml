@@ -8,6 +8,7 @@ services:
     environment:
       TETHER_PUBLIC_URL: ${TETHER_PUBLIC_URL:?set it to the wss:// address your devices will use}
       TETHER_RELAY_KEY: ${TETHER_RELAY_KEY:-}
+      TETHER_ADMIN_PASSWORD: ${TETHER_ADMIN_PASSWORD:-}
     ports:
       - "127.0.0.1:${TETHER_PORT:-8080}:8080"
     volumes:

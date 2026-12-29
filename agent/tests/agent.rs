@@ -324,3 +324,30 @@ async fn the_setup_page_is_closed_to_strangers() {
     let ingress = serve(app(agent, Access::Ingress)).await;
     assert_eq!(status(ingress, get("localhost")).await, 403);
 }
+
+#[tokio::test]
+async fn the_agent_lists_names_and_removes_other_devices_but_not_itself() {
+    let (relay_data, agent_data) = (Scratch::new(), Scratch::new());
+    let setup = relay(&relay_data).await;
+    let (agent, _queued) = open(&agent_data);
+    assert!(agent.devices().await.is_err());
+    agent.set_up(&setup).await.unwrap();
+
+    let other = tether_link::Pairing::create(&SetupString::parse(&setup).unwrap())
+        .await
+        .unwrap();
+    agent
+        .rename_device(other.channel, "Old laptop")
+        .await
+        .unwrap();
+
+    let devices = agent.devices().await.unwrap();
+    assert_eq!(devices.setup, setup);
+    let labels: Vec<_> = devices.channels.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, ["Home Assistant", "Old laptop"]);
+    assert_eq!(devices.channels[0].channel, devices.this);
+
+    assert!(agent.remove_device(devices.this).await.is_err());
+    agent.remove_device(other.channel).await.unwrap();
+    assert_eq!(agent.devices().await.unwrap().channels.len(), 1);
+}

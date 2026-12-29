@@ -1,3 +1,4 @@
+mod admin;
 mod hub;
 mod store;
 
@@ -22,13 +23,15 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
-    ChannelId, ClientRequest, MAX_FRAME, PROTOCOL_VERSION, Refusal, RelayEvent, Role, Secret,
+    ChannelId, ChannelSummary, ClientRequest, MAX_FRAME, PROTOCOL_VERSION, Refusal, RelayEvent,
+    Role, Secret, valid_label,
 };
 use tokio::{
     sync::{Semaphore, mpsc, oneshot},
     time::{Instant, interval, timeout},
 };
 
+pub use admin::{Admin, MIN_ADMIN_PASSWORD};
 pub use store::load_or_create_relay_key;
 
 use hub::{Hub, Member, Outbound, QUEUE};
@@ -66,6 +69,15 @@ struct Relay {
 }
 
 pub fn app(data_dir: &Path, relay_key: &Secret, limits: Limits) -> io::Result<Router> {
+    app_with_admin(data_dir, relay_key, limits, None)
+}
+
+pub fn app_with_admin(
+    data_dir: &Path,
+    relay_key: &Secret,
+    limits: Limits,
+    admin: Option<Admin>,
+) -> io::Result<Router> {
     let relay = Arc::new(Relay {
         key_hash: store::hash(relay_key),
         channels: Mutex::new(store::Channels::open(data_dir)?),
@@ -74,10 +86,14 @@ pub fn app(data_dir: &Path, relay_key: &Secret, limits: Limits) -> io::Result<Ro
         next_id: AtomicU64::new(0),
         limits,
     });
-    Ok(Router::new()
+    let router = Router::new()
         .route("/", get(upgrade))
         .route("/health", get(|| async { "ok" }))
-        .with_state(relay))
+        .with_state(relay.clone());
+    Ok(match admin {
+        Some(admin) => router.merge(admin::routes(relay, relay_key, admin)),
+        None => router,
+    })
 }
 
 async fn upgrade(State(relay): State<Arc<Relay>>, socket: WebSocketUpgrade) -> Response {
@@ -134,6 +150,25 @@ async fn serve(relay: Arc<Relay>, mut socket: WebSocket) {
             }
             Err(reason) => refuse(&mut socket, reason).await,
         },
+        ClientRequest::List { relay_key, .. } => match relay.list(&relay_key) {
+            Ok(channels) => {
+                send_event(&mut socket, &RelayEvent::Channels { channels }).await;
+                let _ = socket.send(Message::Close(None)).await;
+            }
+            Err(reason) => refuse(&mut socket, reason).await,
+        },
+        ClientRequest::Label {
+            relay_key,
+            channel,
+            label,
+            ..
+        } => match relay.label(&relay_key, channel, &label) {
+            Ok(()) => {
+                send_event(&mut socket, &RelayEvent::Labelled).await;
+                let _ = socket.send(Message::Close(None)).await;
+            }
+            Err(reason) => refuse(&mut socket, reason).await,
+        },
         ClientRequest::Join {
             role,
             channel,
@@ -168,6 +203,58 @@ impl Relay {
 
     fn revoke(&self, key: &Secret, channel: ChannelId) -> Result<(), Refusal> {
         self.check_key(key)?;
+        self.remove(channel)
+    }
+
+    fn list(&self, key: &Secret) -> Result<Vec<ChannelSummary>, Refusal> {
+        self.check_key(key)?;
+        Ok(self.summaries())
+    }
+
+    fn label(&self, key: &Secret, channel: ChannelId, label: &str) -> Result<(), Refusal> {
+        self.check_key(key)?;
+        self.rename(channel, label)
+    }
+
+    fn summaries(&self) -> Vec<ChannelSummary> {
+        let channels = self.channels.lock().expect("channels lock");
+        let hub = self.hub.lock().expect("hub lock");
+        channels
+            .list()
+            .map(|(channel, details)| {
+                let (phone, desktop) = hub.presence(channel);
+                ChannelSummary {
+                    channel,
+                    label: details.label,
+                    added: details.added,
+                    phone,
+                    desktop,
+                }
+            })
+            .collect()
+    }
+
+    fn rename(&self, channel: ChannelId, label: &str) -> Result<(), Refusal> {
+        let label = label.trim();
+        if !valid_label(label) {
+            return Err(Refusal::BadRequest);
+        }
+        match self
+            .channels
+            .lock()
+            .expect("channels lock")
+            .label(&channel, label)
+        {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Refusal::Refused),
+            Err(error) => {
+                tracing::error!(%error, "could not save the channel's name");
+                Err(Refusal::Refused)
+            }
+        }
+    }
+
+    fn remove(&self, channel: ChannelId) -> Result<(), Refusal> {
         let mut channels = self.channels.lock().expect("channels lock");
         channels.revoke(&channel).map_err(|error| {
             tracing::error!(%error, "could not save channels");

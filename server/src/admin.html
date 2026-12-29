@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tether relay</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { max-width: 36rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+input, textarea { width: 100%; box-sizing: border-box; padding: .5rem; font: inherit; }
+textarea { font-family: ui-monospace, monospace; }
+button { padding: .4rem .9rem; margin: .5rem .5rem 0 0; }
+ul { list-style: none; padding: 0; }
+li { border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); padding: .75rem 0; }
+.quiet { opacity: .7; font-size: .9rem; }
+[hidden] { display: none; }
+</style>
+</head>
+<body>
+<h1>Tether relay</h1>
+<form id="form">
+  <label>Admin password <input id="password" type="password" autocomplete="current-password" required></label>
+  <button>Sign in</button>
+</form>
+<p id="problem" role="alert"></p>
+<main id="main" hidden>
+  <h2>Add a device</h2>
+  <p>Paste this setup string into the new PC or into Home Assistant. Treat it like a password.</p>
+  <textarea id="setup" rows="5" readonly hidden></textarea>
+  <button id="reveal" type="button">Show setup string</button>
+  <button id="copy" type="button">Copy setup string</button>
+  <h2>Devices</h2>
+  <ul id="devices"></ul>
+  <p id="none" class="quiet" hidden>No devices yet.</p>
+  <button id="again" type="button">Refresh</button>
+  <button id="out" type="button">Sign out</button>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+let password = ''
+
+const element = (tag, text, className) => {
+  const node = document.createElement(tag)
+  if (text) node.textContent = text
+  if (className) node.className = className
+  return node
+}
+
+const button = (text, action) => {
+  const node = element('button', text)
+  node.type = 'button'
+  node.addEventListener('click', action)
+  return node
+}
+
+const call = async (path, body) => {
+  const response = await fetch('admin/api/' + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password, ...body }),
+  })
+  if (response.status === 401) throw new Error('That password is not right.')
+  if (!response.ok) throw new Error('The relay could not do that.')
+  return response.status === 204 ? null : response.json()
+}
+
+const run = async (action) => {
+  $('problem').textContent = ''
+  try {
+    await action()
+  } catch (error) {
+    $('problem').textContent = error.message
+  }
+}
+
+const describe = (device) => {
+  const online = [device.phone && 'phone', device.desktop && 'PC or service'].filter(Boolean)
+  const added = device.added ? 'Added ' + new Date(device.added * 1000).toLocaleDateString() : 'Added before names were kept'
+  return [added, online.length ? 'connected now: ' + online.join(' and ') : 'not connected'].join(', ')
+}
+
+const row = (device) => {
+  const name = device.label || 'Unnamed ' + device.channel.slice(0, 6)
+  const item = element('li')
+  item.append(
+    element('strong', name),
+    element('div', describe(device), 'quiet'),
+    button('Rename', () => {
+      const label = prompt('Name for this device', device.label)
+      if (label === null) return
+      run(async () => {
+        await call('rename', { channel: device.channel, label })
+        await load()
+      })
+    }),
+    button('Remove', () => {
+      if (!confirm('Remove ' + name + '? It will have to be paired again.')) return
+      run(async () => {
+        await call('remove', { channel: device.channel })
+        await load()
+      })
+    }),
+  )
+  return item
+}
+
+const load = async () => {
+  const view = await call('list', {})
+  $('setup').value = view.setup || 'Set TETHER_PUBLIC_URL to a wss:// or ws:// address to see it here.'
+  $('devices').replaceChildren(...view.channels.map(row))
+  $('none').hidden = view.channels.length > 0
+  $('form').hidden = true
+  $('main').hidden = false
+}
+
+$('form').addEventListener('submit', (event) => {
+  event.preventDefault()
+  password = $('password').value
+  run(async () => {
+    await load()
+    $('password').value = ''
+  })
+})
+$('reveal').addEventListener('click', () => {
+  $('setup').hidden = !$('setup').hidden
+  $('reveal').textContent = $('setup').hidden ? 'Show setup string' : 'Hide setup string'
+})
+$('copy').addEventListener('click', () => run(() => navigator.clipboard.writeText($('setup').value)))
+$('again').addEventListener('click', () => run(load))
+$('out').addEventListener('click', () => location.reload())
+</script>
+</body>
+</html>
