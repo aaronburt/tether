@@ -18,5 +18,6 @@ class Choices(context: Context) {
         get() = preferences.getBoolean("share_calls", false)
         set(value) = preferences.edit().putBoolean("share_calls", value).apply()
 
-    fun forwards(app: String) = app != own && (allApps || app in chosen)
+    fun forwards(app: String) =
+        app != own && app != "com.android.systemui" && (allApps || app in chosen)
 }

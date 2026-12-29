@@ -113,7 +113,8 @@ the retry queue. An empty list means the wallpaper reports no colours.
 Peers that negotiate `"notification-pull"` can restore the desktop list on
 connect or when the desktop view reloads. Android reads notifications that are
 currently active and applies the same app choices and notification filters as
-live mirroring. It sends up to 200, newest first, only to the requesting PC.
+live mirroring. Both paths exclude Android System UI (`com.android.systemui`).
+Android sends up to 200, newest first, only to the requesting PC.
 Each item and the completion refer to the request's ID in `of`. The desktop
 replaces its list only on a matching, available completion, with no pop-ups.
 A successful empty response clears the list. A pending response skips entries
