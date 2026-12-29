@@ -7,6 +7,9 @@ import uniffi.tether_core.Notification as Forwarded
 import uniffi.tether_core.NotificationRef
 import uniffi.tether_core.notificationSnapshotLimit
 
+fun isMediaPlayer(notification: Notification) =
+    notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
+
 class NotificationForwarder : NotificationListenerService() {
     private val app get() = application as TetherApp
     private val shown = mutableMapOf<String, Forwarded>()
@@ -45,7 +48,9 @@ class NotificationForwarder : NotificationListenerService() {
         val skipped = Notification.FLAG_ONGOING_EVENT or
             Notification.FLAG_FOREGROUND_SERVICE or
             Notification.FLAG_GROUP_SUMMARY
-        return posted.notification.flags and skipped == 0 && app.choices.forwards(posted.packageName)
+        return posted.notification.flags and skipped == 0 &&
+            !isMediaPlayer(posted.notification) &&
+            app.choices.forwards(posted.packageName)
     }
 
     fun activeForMirroring(): List<Forwarded>? {
