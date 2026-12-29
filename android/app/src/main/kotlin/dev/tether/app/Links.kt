@@ -200,8 +200,14 @@ class Links(context: Context) {
 
     @Synchronized
     fun screenLive(pcId: String?, width: Int, height: Int) {
-        if (!screenAllowed) return
-        if (pcId != null) activeScreenPcId = pcId
+        val target = pcId ?: activeScreenPcId
+        if (!screenAllowed || target == null || statuses.value[target] != Status.Connected) {
+            ScreenShareService.stop(appContext)
+            clearScreenSession()
+            shareScreen()
+            return
+        }
+        activeScreenPcId = target
         screenStatus = ScreenStatus.LIVE
         screenWidth = width
         screenHeight = height

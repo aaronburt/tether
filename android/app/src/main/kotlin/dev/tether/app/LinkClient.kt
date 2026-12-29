@@ -42,12 +42,11 @@ class LinkClient(
     private val screenControl: (ScreenControl) -> Unit = {},
     private val changed: (Status) -> Unit,
 ) {
+    @Volatile
     private var socket: WebSocket? = null
     private var retry: ScheduledFuture<*>? = null
     private var wait = FIRST_RETRY
     private var stopped = false
-    @Volatile
-    private var queuedBytes = 0L
 
     fun start() = run { open() }
 
@@ -56,7 +55,6 @@ class LinkClient(
         retry?.cancel(false)
         socket?.close(1000, null)
         socket = null
-        queuedBytes = 0L
     }
 
     fun icon(app: String, png: ByteArray) = run { channel.setIcon(app, png) }
@@ -76,15 +74,12 @@ class LinkClient(
     fun setScreen(state: ScreenState) = run { perform(channel.setScreen(state)) }
 
     fun sendScreenFrame(frameId: UInt, width: UShort, height: UShort, jpeg: ByteArray): Boolean {
-        if (queuedBytes > ScreenStream.MAX_WS_QUEUE_BYTES) return false
+        val activeSocket = socket ?: return false
+        if (activeSocket.queueSize() > ScreenStream.MAX_WS_QUEUE_BYTES) return false
         run {
-            val activeSocket = socket ?: return@run
-            if (activeSocket.queueSize() > ScreenStream.MAX_WS_QUEUE_BYTES) {
-                queuedBytes = activeSocket.queueSize()
-                return@run
-            }
+            val currentSocket = socket ?: return@run
+            if (currentSocket.queueSize() > ScreenStream.MAX_WS_QUEUE_BYTES) return@run
             perform(channel.sendScreenFrame(frameId, width, height, jpeg))
-            queuedBytes = socket?.queueSize() ?: 0L
         }
         return true
     }
@@ -126,7 +121,6 @@ class LinkClient(
                 is Step.Send -> {
                     val activeSocket = socket ?: return backOff()
                     if (!activeSocket.send(step.frame.toByteString())) return backOff()
-                    queuedBytes = activeSocket.queueSize()
                 }
 
                 is Step.Changed -> when (step.state) {
