@@ -5,10 +5,10 @@ use std::{
 };
 
 use tether_core::{
-    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, FindState, ICONS, LOCATION, LocationFix,
-    MAX_DISMISS, MAX_NOTIFICATIONS, Message, MessageId, NOTIFICATION_PULL, Notification,
-    NotificationRef, PROTOCOL_VERSION, PendingPeer, RING, Refusal, RelayEvent, Responder, Role,
-    Session,
+    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, FindState, ICONS, LOCATION,
+    LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, Message, MessageId, NOTIFICATION_PULL,
+    Notification, NotificationRef, PROTOCOL_VERSION, PendingPeer, RING, Refusal, RelayEvent,
+    Responder, Role, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
@@ -45,6 +45,8 @@ pub enum Update {
     Finder(mpsc::Sender<FindCommand>),
     Find(FindState),
     Location(Option<LocationFix>),
+    DndControl(mpsc::Sender<bool>),
+    Dnd(DndState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +116,9 @@ struct SecuredPhone {
     can_locate: bool,
     find: FindState,
     locating: Option<(MessageId, Instant)>,
+    dnd_commands: mpsc::Receiver<bool>,
+    can_dnd: bool,
+    dnd: DndState,
 }
 
 impl SecuredPhone {
@@ -150,6 +155,14 @@ impl SecuredPhone {
             }
             _ => return Ok(()),
         };
+        socket.send(self.session.send(&message)?).await
+    }
+
+    async fn set_dnd(&mut self, socket: &mut Socket, on: bool) -> Result<(), LinkError> {
+        if !self.can_dnd || !self.dnd.available || (!on && self.dnd.on && !self.dnd.can_turn_off) {
+            return Ok(());
+        }
+        let message = Message::dnd_set(on)?;
         socket.send(self.session.send(&message)?).await
     }
 
@@ -262,6 +275,10 @@ impl Desktop {
                         phone.command(&mut socket, command).await?;
                         continue;
                     }
+                    Some(on) = phone.dnd_commands.recv() => {
+                        phone.set_dnd(&mut socket, on).await?;
+                        continue;
+                    }
                     () = expiry(&phone.locating) => {
                         phone.locating = None;
                         self.tell(Update::Location(None)).await;
@@ -309,9 +326,11 @@ impl Desktop {
                 let (mut session, key, hello) = pending.confirm(frame)?;
                 let (sender, dismissals) = mpsc::channel(1);
                 let (commander, commands) = mpsc::channel(8);
+                let (dnd_sender, dnd_commands) = mpsc::channel(8);
                 let mut supports_pull = false;
                 let mut can_ring = false;
                 let mut can_locate = false;
+                let mut can_dnd = false;
                 if let Message::Hello { features, .. } = hello {
                     let known = [
                         ICONS,
@@ -321,6 +340,7 @@ impl Desktop {
                         NOTIFICATION_PULL,
                         RING,
                         LOCATION,
+                        DND,
                     ];
                     let supported: Vec<String> = known
                         .into_iter()
@@ -330,6 +350,7 @@ impl Desktop {
                     supports_pull = supported.iter().any(|feature| feature == NOTIFICATION_PULL);
                     can_ring = supported.iter().any(|feature| feature == RING);
                     can_locate = supported.iter().any(|feature| feature == LOCATION);
+                    can_dnd = supported.iter().any(|feature| feature == DND);
                     if !supported.is_empty() {
                         let can_dismiss = supported.iter().any(|feature| feature == DISMISS);
                         let welcome = Message::welcome(supported)?;
@@ -339,6 +360,9 @@ impl Desktop {
                         }
                         if can_ring || can_locate {
                             self.tell(Update::Finder(commander)).await;
+                        }
+                        if can_dnd {
+                            self.tell(Update::DndControl(dnd_sender)).await;
                         }
                     }
                 }
@@ -357,6 +381,9 @@ impl Desktop {
                     can_locate,
                     find: FindState::default(),
                     locating: None,
+                    dnd_commands,
+                    can_dnd,
+                    dnd: DndState::default(),
                 });
                 phone.pull_notifications(socket).await?;
                 self.tell(Update::Status(Status::Secured)).await;
@@ -411,6 +438,23 @@ impl Desktop {
                         if phone.find != found {
                             phone.find = found;
                             self.tell(Update::Find(found)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::DndState {
+                        available,
+                        on,
+                        can_turn_off,
+                        ..
+                    } => {
+                        let state = DndState {
+                            available: available && phone.can_dnd,
+                            on: on && phone.can_dnd,
+                            can_turn_off: can_turn_off && phone.can_dnd,
+                        };
+                        if phone.dnd != state {
+                            phone.dnd = state;
+                            self.tell(Update::Dnd(state)).await;
                         }
                         return Ok(Phone::Secured(phone));
                     }

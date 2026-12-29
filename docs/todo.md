@@ -31,7 +31,7 @@ See [milestone-4.md](milestone-4.md) for scope and Android 15+ design decisions.
 | Item | State | Notes |
 | --- | --- | --- |
 | `dnd.set` and `dnd.state` messages, `"dnd"` feature negotiation, `PhoneChannel::set_dnd`, tests, fuzz seeds and [design.md](design.md) update | Partly | Built in `core/`; waiting for CI |
-| Desktop link negotiates `"dnd"`, forwards `dnd.set` and exposes `dnd.state` in **Settings** | Open | |
+| Desktop link negotiates `"dnd"`, forwards `dnd.set` and exposes `dnd.state` in **Settings** | Partly | Built in `desktop/link/` and `desktop/app/`; waiting for CI |
 | Android requests `ACCESS_NOTIFICATION_POLICY` behind an opt-in **Allow Do not disturb control** card (off by default) using `AutomaticZenRule` on API 35+ and `setInterruptionFilter` on API < 35 | Open | |
 | End-to-end test verifies `"dnd"` negotiation, refusal cases and relay plaintext absence | Open | |
 | On a real phone (including Android 15+) and Windows PC, turning DND on and off works, and manual DND on Android 15+ cannot be turned off from the PC | Open | Requires real hardware |

@@ -6,9 +6,9 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
-    CALLS, COLORS, CallEntry, CallKind, ClientRequest, FindState, ICONS, Initiator, KeyPair,
-    LOCATION, LinkState, LocationFix, Message, Notification, PROTOCOL_VERSION, PhoneChannel,
-    Refusal, RelayEvent, Role, Secret, SetupString, Step, generate_phone_keys,
+    CALLS, COLORS, CallEntry, CallKind, ClientRequest, DND, DndState, FindState, ICONS, Initiator,
+    KeyPair, LOCATION, LinkState, LocationFix, Message, Notification, PROTOCOL_VERSION,
+    PhoneChannel, Refusal, RelayEvent, Role, Secret, SetupString, Step, generate_phone_keys,
 };
 use tether_link::{FindCommand, LinkError, Pairing, Status, TestPhone, Timing, Update, run};
 use tether_relay::{Limits, app};
@@ -311,7 +311,12 @@ impl Handset {
                         break steps;
                     }
                 };
-                assert!(matches!(welcomed.as_slice(), [Step::Send { .. }]));
+                assert!(
+                    welcomed.len() == 2
+                        && welcomed
+                            .iter()
+                            .all(|step| matches!(step, Step::Send { .. }))
+                );
                 return handset;
             }
         }
@@ -790,4 +795,128 @@ async fn an_unasked_location_is_ignored_and_an_older_phone_gets_no_commands() {
             _ => {}
         }
     }
+}
+
+#[tokio::test]
+async fn a_desktop_negotiates_and_toggles_dnd() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    channel.set_dnd(DndState {
+        available: true,
+        on: false,
+        can_turn_off: false,
+    });
+    let mut handset = Handset::connect(channel.clone()).await;
+    let dnd = loop {
+        if let Update::DndControl(dnd) = desktop.next().await {
+            break dnd;
+        }
+    };
+    loop {
+        if let Update::Dnd(state) = desktop.next().await {
+            assert!(state.available && !state.on && !state.can_turn_off);
+            break;
+        }
+    }
+    handset.answer_pull(None).await;
+
+    dnd.send(true).await.unwrap();
+    while handset.turn().await != vec![Step::SetDnd { on: true }] {}
+    let steps = channel.set_dnd(DndState {
+        available: true,
+        on: true,
+        can_turn_off: true,
+    });
+    handset.perform(&steps).await;
+    loop {
+        if let Update::Dnd(state) = desktop.next().await {
+            assert!(state.available && state.on && state.can_turn_off);
+            break;
+        }
+    }
+
+    dnd.send(false).await.unwrap();
+    while handset.turn().await != vec![Step::SetDnd { on: false }] {}
+}
+
+#[tokio::test]
+async fn dnd_ignores_unnegotiated_state_and_refuses_manual_dnd_off() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![COLORS.into()]).await;
+    assert!(
+        matches!(welcome, Message::Welcome { features, .. } if features == vec![COLORS.to_string()])
+    );
+
+    let unsolicited = Message::dnd_state(DndState {
+        available: true,
+        on: true,
+        can_turn_off: true,
+    })
+    .unwrap();
+    phone
+        .socket
+        .send(Frame::binary(phone.session.send(&unsolicited).unwrap()))
+        .await
+        .unwrap();
+    let colors = vec![0x0011_2233];
+    phone
+        .deliver(&Message::phone_colors(colors.clone()).unwrap())
+        .await;
+    loop {
+        match desktop.next().await {
+            Update::Dnd(_) | Update::DndControl(_) => panic!("accepted unnegotiated dnd"),
+            Update::Colors(received) => {
+                assert_eq!(received, colors);
+                break;
+            }
+            _ => {}
+        }
+    }
+    drop(phone);
+
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![DND.into()]).await;
+    assert!(
+        matches!(welcome, Message::Welcome { features, .. } if features == vec![DND.to_string()])
+    );
+    let dnd = loop {
+        if let Update::DndControl(dnd) = desktop.next().await {
+            break dnd;
+        }
+    };
+    let manual = DndState {
+        available: true,
+        on: true,
+        can_turn_off: false,
+    };
+    let sealed = phone
+        .session
+        .send(&Message::dnd_state(manual).unwrap())
+        .unwrap();
+    phone.socket.send(Frame::binary(sealed)).await.unwrap();
+    loop {
+        if let Update::Dnd(state) = desktop.next().await {
+            assert_eq!(state, manual);
+            break;
+        }
+    }
+    dnd.send(false).await.unwrap();
+    let colors = Message::phone_colors(vec![0x0044_5566]).unwrap();
+    let sealed = phone.session.send(&colors).unwrap();
+    phone.socket.send(Frame::binary(sealed)).await.unwrap();
+    let reply = loop {
+        if let Frame::Binary(frame) = timeout(WAIT, phone.socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap()
+        {
+            break phone.session.receive(&frame).unwrap();
+        }
+    };
+    assert!(matches!(reply, Message::Ack { of, .. } if of == *colors.id()));
 }

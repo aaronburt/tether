@@ -22,8 +22,8 @@ use tauri::{
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tether_core::{
-    CallKind, FindState, LocationFix, MAX_CALLS, MAX_NOTIFICATIONS, Notification, NotificationRef,
-    SetupString,
+    CallKind, DndState, FindState, LocationFix, MAX_CALLS, MAX_NOTIFICATIONS, Notification,
+    NotificationRef, SetupString,
 };
 use tether_link::{
     FindCommand, Pairing, Status, Timing, Update, describe, run_with_notification_refresh,
@@ -108,6 +108,53 @@ impl Finding {
     }
 }
 
+#[derive(Clone, Serialize)]
+struct DndView {
+    available: bool,
+    on: bool,
+    can_turn_off: bool,
+}
+
+#[derive(Default)]
+struct DndControl {
+    commands: Option<mpsc::Sender<bool>>,
+    state: DndState,
+}
+
+impl DndControl {
+    fn disconnected(&mut self) {
+        self.commands = None;
+        self.state = DndState::default();
+    }
+
+    fn send(&self, on: bool) -> Result<(), String> {
+        let sender = self
+            .commands
+            .as_ref()
+            .ok_or("Connect your phone to control Do not disturb.")?;
+        if !self.state.available {
+            return Err("Turn on Do not disturb access on your phone.".to_string());
+        }
+        if !on && self.state.on && !self.state.can_turn_off {
+            return Err(
+                "Do not disturb was turned on on your phone and can't be turned off from here."
+                    .to_string(),
+            );
+        }
+        sender
+            .try_send(on)
+            .map_err(|_| "Could not reach your phone. Try again.".to_string())
+    }
+
+    fn view(&self) -> DndView {
+        DndView {
+            available: self.state.available,
+            on: self.state.on,
+            can_turn_off: self.state.can_turn_off,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Inner {
     pairing: Option<Pairing>,
@@ -120,6 +167,7 @@ struct Inner {
     notifications: VecDeque<Notification>,
     calls: Vec<CallView>,
     finding: Finding,
+    dnd: DndControl,
     colors: Vec<u32>,
     icons: HashMap<String, icons::Icon>,
     update: Option<String>,
@@ -146,6 +194,7 @@ struct View {
     notifications: Vec<Notification>,
     calls: Vec<CallView>,
     find: FindView,
+    dnd: DndView,
     colors: Vec<String>,
     icons: HashMap<String, String>,
     update: Option<String>,
@@ -181,6 +230,7 @@ fn view_of(app: &AppHandle) -> View {
         notifications: inner.notifications.iter().cloned().collect(),
         calls: inner.calls.clone(),
         find: inner.finding.view(),
+        dnd: inner.dnd.view(),
         colors: inner
             .colors
             .iter()
@@ -226,6 +276,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 if status != Status::Secured {
                     inner.dismissals = None;
                     inner.finding.disconnected();
+                    inner.dnd.disconnected();
                 }
                 inner.status = Some(status);
             }
@@ -281,6 +332,8 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 inner.finding.failed = fix.is_none();
                 inner.finding.fix = fix.or(inner.finding.fix);
             }
+            Update::DndControl(sender) => inner.dnd.commands = Some(sender),
+            Update::Dnd(state) => inner.dnd.state = state,
             Update::Call(call) => {
                 inner.calls.retain(|entry| entry.key != call.key);
                 inner.calls.push(CallView {
@@ -371,6 +424,13 @@ fn locate_phone(app: AppHandle) -> Result<(), String> {
     }
     publish(&app);
     Ok(())
+}
+
+#[tauri::command]
+fn set_dnd(app: AppHandle, on: bool) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let inner = shared.0.lock().expect("state lock");
+    inner.dnd.send(on)
 }
 
 #[tauri::command]
@@ -542,6 +602,7 @@ fn main() {
             refresh_notifications,
             ring_phone,
             locate_phone,
+            set_dnd,
             set_muted,
             set_autostart,
             set_up,

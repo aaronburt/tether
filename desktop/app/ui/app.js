@@ -306,8 +306,23 @@ function render(next) {
   byId("relay-warning").hidden = !(view.relay ?? "").toLowerCase().startsWith("ws://");
   byId("mute-popups").checked = Boolean(view.muted);
   byId("autostart").checked = Boolean(view.autostart);
+  showDnd();
   byId("version").textContent = `Tether ${view.version}`;
   show();
+}
+
+function showDnd() {
+  const { dnd } = view;
+  const linked = view.link === "secured";
+  const toggle = byId("dnd-toggle");
+  const status = byId("dnd-status");
+  toggle.checked = Boolean(dnd.on);
+  toggle.disabled = !linked || !dnd.available || (dnd.on && !dnd.can_turn_off);
+  if (!linked) status.textContent = "Connect your phone to control Do not disturb.";
+  else if (!dnd.available) status.textContent = "Turn on Do not disturb access on your phone";
+  else if (dnd.on && !dnd.can_turn_off) {
+    status.textContent = "On (turned on on your phone — can't be turned off from here)";
+  } else status.textContent = dnd.on ? "On" : "Off";
 }
 
 function ask(title, text, action) {
@@ -417,6 +432,20 @@ byId("mute-popups").addEventListener("change", async (event) => {
     report(String(error));
   } finally {
     toggle.disabled = false;
+  }
+});
+byId("dnd-toggle").addEventListener("change", async (event) => {
+  const toggle = event.currentTarget;
+  const next = toggle.checked;
+  toggle.disabled = true;
+  report();
+  try {
+    await invoke("set_dnd", { on: next });
+  } catch (error) {
+    toggle.checked = Boolean(view?.dnd?.on);
+    report(String(error));
+  } finally {
+    if (view) showDnd();
   }
 });
 byId("autostart").addEventListener("change", async (event) => {
