@@ -94,6 +94,11 @@ async fn command(arguments: &[String]) -> Outcome {
                         println!("{}: {} | {}", n.app, n.title, n.text);
                         println!("hash {}", hash(&n));
                     }
+                    Update::ActiveNotifications(notifications) => {
+                        for notification in notifications {
+                            println!("active {} | {}", notification.title, notification.text);
+                        }
+                    }
                     Update::Removed { key } => println!("removed {key}"),
                     Update::Icon { app, png } => println!("icon {app} {} bytes", png.len()),
                     Update::Colors(colors) => {

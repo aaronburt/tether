@@ -13,7 +13,8 @@ pub use handshake::{Initiator, MAX_FRAME, MAX_PLAINTEXT, PendingPeer, Responder,
 pub use keys::{ChannelId, KeyPair, PublicKey, Secret};
 pub use message::{
     CALLS, COLORS, CallEntry, CallKind, DISMISS, ICONS, MAX_CALLS, MAX_COLORS, MAX_DISMISS,
-    MAX_ICON, Message, MessageId, Notification, NotificationRef,
+    MAX_ICON, MAX_NOTIFICATIONS, Message, MessageId, NOTIFICATION_PULL, Notification,
+    NotificationRef,
 };
 pub use pairing::{PairingCode, SetupString};
 pub use phone::{

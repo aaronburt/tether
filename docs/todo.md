@@ -22,6 +22,7 @@ several items on an emulator and with test clients, which does not replace one.
 | Item | State | Notes |
 | --- | --- | --- |
 | Clear mirrored notifications on the PC and phone together | Partly | Test **Clear all** on a Windows PC and a paired phone with notification access. Check that new alerts and excluded apps stay on the phone. |
+| Reloading the desktop restores active mirrored notifications | Partly | Relay tests cover the pull and replacement. Verify on a paired Windows PC and phone. |
 
 ## Milestone 1 checklist
 

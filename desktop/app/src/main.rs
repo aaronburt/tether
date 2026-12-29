@@ -7,7 +7,7 @@ mod updates;
 
 use std::{
     cmp::Reverse,
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     sync::Mutex,
 };
 
@@ -19,20 +19,13 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
-use tether_core::{CallKind, MAX_CALLS, NotificationRef, SetupString};
-use tether_link::{Pairing, Status, Timing, Update, describe, run};
+use tether_core::{
+    CallKind, MAX_CALLS, MAX_NOTIFICATIONS, Notification, NotificationRef, SetupString,
+};
+use tether_link::{Pairing, Status, Timing, Update, describe, run_with_notification_refresh};
 use tokio::sync::mpsc;
 
-const KEPT: usize = 200;
-
-#[derive(Clone, Serialize)]
-struct Entry {
-    key: String,
-    app: String,
-    title: String,
-    text: String,
-    time: i64,
-}
+const MAX_ICONS: usize = 200;
 
 #[derive(Clone, Serialize)]
 struct CallView {
@@ -48,11 +41,12 @@ struct CallView {
 struct Inner {
     pairing: Option<Pairing>,
     link: Option<JoinHandle<()>>,
+    notification_refresh: Option<mpsc::Sender<()>>,
     generation: u64,
     status: Option<Status>,
     problem: Option<String>,
     dismissals: Option<mpsc::Sender<Vec<NotificationRef>>>,
-    notifications: VecDeque<Entry>,
+    notifications: VecDeque<Notification>,
     calls: Vec<CallView>,
     colors: Vec<u32>,
     icons: HashMap<String, icons::Icon>,
@@ -73,7 +67,7 @@ struct View {
     problem: Option<String>,
     qr: Option<String>,
     can_clear: bool,
-    notifications: Vec<Entry>,
+    notifications: Vec<Notification>,
     calls: Vec<CallView>,
     colors: Vec<String>,
     icons: HashMap<String, String>,
@@ -155,11 +149,9 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             }
             Update::Dismissals(sender) => inner.dismissals = Some(sender),
             Update::Cleared(items) => {
-                inner.notifications.retain(|entry| {
-                    !items
-                        .iter()
-                        .any(|item| item.key == entry.key && item.time == entry.time)
-                });
+                inner
+                    .notifications
+                    .retain(|entry| !items.iter().any(|item| item.matches(entry)));
             }
             Update::Paired(pairing) => {
                 inner.problem = store::save(&pairing).err();
@@ -167,25 +159,27 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             }
             Update::Posted(n) => {
                 inner.notifications.retain(|entry| entry.key != n.key);
-                inner.notifications.push_front(Entry {
-                    key: n.key,
-                    app: n.app.clone(),
-                    title: n.title.clone(),
-                    text: n.text.clone(),
-                    time: n.time,
-                });
-                inner.notifications.truncate(KEPT);
                 let heading = if n.title.is_empty() {
                     n.app.clone()
                 } else {
                     format!("{}: {}", n.app, n.title)
                 };
                 let logo = inner.icons.get(&n.app).and_then(|icon| icon.file.clone());
-                toast = Some((heading, n.text, logo));
+                toast = Some((heading, n.text.clone(), logo));
+                inner.notifications.push_front(n);
+                inner.notifications.truncate(MAX_NOTIFICATIONS);
+            }
+            Update::ActiveNotifications(mut notifications) => {
+                notifications.sort_by_key(|notification| Reverse(notification.time));
+                let mut seen = HashSet::new();
+                inner.notifications = notifications
+                    .into_iter()
+                    .filter(|notification| seen.insert(notification.key.clone()))
+                    .collect();
             }
             Update::Removed { key } => inner.notifications.retain(|entry| entry.key != key),
             Update::Icon { app: name, png } => {
-                if inner.icons.len() < KEPT || inner.icons.contains_key(&name) {
+                if inner.icons.len() < MAX_ICONS || inner.icons.contains_key(&name) {
                     inner.icons.insert(name, icons::keep(app, &png));
                 }
             }
@@ -216,9 +210,16 @@ fn connect(app: &AppHandle, inner: &mut Inner, pairing: Pairing) {
     let generation = inner.generation;
     inner.pairing = Some(pairing.clone());
     let (updates, mut received) = mpsc::channel(64);
+    let (refresh, requests) = mpsc::channel(1);
+    inner.notification_refresh = Some(refresh);
     let app = app.clone();
     inner.link = Some(spawn(async move {
-        let link = spawn(run(pairing, updates, Timing::default()));
+        let link = spawn(run_with_notification_refresh(
+            pairing,
+            updates,
+            Timing::default(),
+            requests,
+        ));
         let _stop = StopOnDrop(link);
         while let Some(update) = received.recv().await {
             apply(&app, generation, update);
@@ -258,6 +259,15 @@ fn clear_notifications(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn view(app: AppHandle) -> View {
     view_of(&app)
+}
+
+#[tauri::command]
+fn refresh_notifications(app: AppHandle) {
+    let shared = app.state::<Shared>();
+    let inner = shared.0.lock().expect("state lock");
+    if let Some(refresh) = &inner.notification_refresh {
+        let _ = refresh.try_send(());
+    }
 }
 
 #[tauri::command]
@@ -357,6 +367,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             view,
             clear_notifications,
+            refresh_notifications,
             set_up,
             unpair,
             updates::check_for_updates,
