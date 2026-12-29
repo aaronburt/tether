@@ -127,6 +127,7 @@ async fn command(arguments: &[String]) -> Outcome {
                         }
                         if state.ringing && rung && !stopped {
                             stopped = true;
+                            tokio::time::sleep(Duration::from_secs(1)).await;
                             finder.send(FindCommand::Ring(false)).await?;
                         }
                     }
