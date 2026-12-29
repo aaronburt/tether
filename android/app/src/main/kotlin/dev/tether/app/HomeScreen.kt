@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -24,18 +25,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,6 +68,14 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
     val scope = rememberCoroutineScope()
     var testing by remember { mutableStateOf(false) }
     var tested by remember { mutableStateOf<String?>(null) }
+    var shareCalls by remember { mutableStateOf(app.choices.shareCalls) }
+    var askedCallLogAt by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(resumed, access.callLogAccess) {
+        shareCalls = app.choices.shareCalls
+        if (access.callLogAccess) askedCallLogAt = -1
+    }
+    val callsEnabled = shareCalls && access.callLogAccess
+    val callLogDenied = askedCallLogAt >= 0 && resumed > askedCallLogAt && !access.callLogAccess
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     val extras = LocalExtras.current
 
@@ -142,7 +157,31 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                 tested?.let { Text(it, color = soft) }
             }
         }
-        AppsRow(app, resumed, chooseApps)
+        Column(
+            Modifier
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CallLogRow(
+                enabled = callsEnabled,
+                contactsAccess = access.contactsAccess,
+                denied = callLogDenied,
+                onToggle = { enabled ->
+                    if (enabled && !access.callLogAccess) {
+                        askedCallLogAt = resumed
+                        access.askCallLog()
+                    } else {
+                        app.choices.shareCalls = enabled
+                        shareCalls = enabled
+                        askedCallLogAt = -1
+                        LinkService.refresh(context)
+                    }
+                },
+                openAppInfo = access.openAppInfo,
+            )
+            AppsRow(app, resumed, chooseApps)
+        }
     }
 
     removing?.let { pairing ->
@@ -203,6 +242,63 @@ private fun PcRow(pairing: Pairing, status: Status?, unpair: () -> Unit) {
 }
 
 @Composable
+private fun CallLogRow(
+    enabled: Boolean,
+    contactsAccess: Boolean,
+    denied: Boolean,
+    onToggle: (Boolean) -> Unit,
+    openAppInfo: () -> Unit,
+) {
+    val extras = LocalExtras.current
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    val summary = when {
+        enabled && !contactsAccess -> "Sharing phone numbers only — Contacts access is off"
+        enabled -> "Sharing your latest 50 calls"
+        else -> "Send your latest 50 calls to your PCs"
+    }
+    Surface(color = extras.side, shape = Corner) {
+        Column {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = enabled, role = Role.Switch, onValueChange = onToggle)
+                    .heightIn(min = 72.dp)
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Share call log", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(summary, color = soft, fontSize = 13.sp)
+                }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = null,
+                    colors = SwitchDefaults.colors(
+                        checkedTrackColor = Brand,
+                        checkedThumbColor = extras.deck,
+                    ),
+                )
+            }
+            if (denied) {
+                Column(
+                    Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "If Android blocks it, open the app's info page, choose \"Allow " +
+                            "restricted settings\" from the menu and try again.",
+                        color = soft,
+                        fontSize = 13.sp,
+                    )
+                    SecondaryButton("Open app info", onClick = openAppInfo)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AppsRow(app: TetherApp, resumed: Int, open: () -> Unit) {
     val extras = LocalExtras.current
     val summary = remember(resumed) {
@@ -214,13 +310,7 @@ private fun AppsRow(app: TetherApp, resumed: Int, open: () -> Unit) {
             else -> "$count apps chosen"
         }
     }
-    Surface(
-        color = extras.side,
-        shape = Corner,
-        modifier = Modifier
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-    ) {
+    Surface(color = extras.side, shape = Corner) {
         Row(
             Modifier
                 .fillMaxWidth()

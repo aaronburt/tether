@@ -7,6 +7,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import uniffi.tether_core.CallEntry
 import uniffi.tether_core.LinkState
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
@@ -47,6 +48,8 @@ class LinkClient(
     fun notify(notification: Notification) = run { perform(channel.notify(notification)) }
 
     fun remove(key: String) = run { perform(channel.remove(key)) }
+
+    fun setCalls(calls: List<CallEntry>) = run { perform(channel.setCalls(calls)) }
 
     fun networkChanged() = run {
         wait = FIRST_RETRY
