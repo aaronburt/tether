@@ -207,6 +207,7 @@ async fn install(app: &AppHandle) -> Result<(), String> {
             let path = store(&app, &offer, &installer)?;
             Command::new(path)
                 .args(["/P", "/R", "/UPDATE"])
+                .current_dir(std::env::temp_dir())
                 .spawn()
                 .map_err(|error| error.to_string())?;
             app.emit(Event::Quit);

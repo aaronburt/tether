@@ -152,17 +152,83 @@ FunctionEnd
 !macroend
 !endif
 
+Function WaitUntilClosed
+  StrCpy $1 0
+  ${DoWhile} ${FileExists} "$INSTDIR\${PROGRAM}"
+    ClearErrors
+    FileOpen $0 "$INSTDIR\${PROGRAM}" a
+    ${IfNot} ${Errors}
+      FileClose $0
+      ${ExitDo}
+    ${EndIf}
+    ${If} $1 == 40
+      nsExec::Exec 'taskkill /F /IM "${PROGRAM}"'
+      Pop $0
+    ${ElseIf} $1 > 60
+      ${ExitDo}
+    ${EndIf}
+    IntOp $1 $1 + 1
+    Sleep 250
+  ${Loop}
+FunctionEnd
+
+Function NextInFolder
+  FindFirst $0 $1 "$3\*"
+  ${Do}
+    ${If} $1 != "."
+    ${AndIf} $1 != ".."
+      ${ExitDo}
+    ${EndIf}
+    FindNext $0 $1
+  ${Loop}
+  FindClose $0
+FunctionEnd
+
+Function MoveContents
+  StrCpy $5 yes
+  StrCpy $2 0
+  CreateDirectory "$4"
+  Call NextInFolder
+  ${DoWhile} $1 != ""
+    ClearErrors
+    Rename "$3\$1" "$4\$1"
+    ${If} ${Errors}
+      IntOp $2 $2 + 1
+      ${If} $2 > 20
+        StrCpy $5 no
+        ${ExitDo}
+      ${EndIf}
+      Sleep 250
+    ${EndIf}
+    Call NextInFolder
+  ${Loop}
+FunctionEnd
+
+Function PutBack
+  StrCpy $3 "$INSTDIR.old"
+  StrCpy $4 "$INSTDIR"
+  Call MoveContents
+  RMDir "$INSTDIR.old"
+  ${If} $Restart == yes
+    Exec '"$INSTDIR\${PROGRAM}"'
+  ${EndIf}
+FunctionEnd
+
 Section
+  SetOutPath "$TEMP"
   !insertmacro CLOSE_RUNNING
   !ifdef REPLACING
     !insertmacro CLOSE_REPLACED
   !endif
+  Call WaitUntilClosed
   RMDir /r "$INSTDIR.old"
   ${If} ${FileExists} "$INSTDIR\*"
-    ClearErrors
-    Rename "$INSTDIR" "$INSTDIR.old"
-    ${If} ${Errors}
-      MessageBox MB_ICONSTOP "${NAME} is still in use. Quit it from the tray and run this again." /SD IDOK
+    StrCpy $3 "$INSTDIR"
+    StrCpy $4 "$INSTDIR.old"
+    Call MoveContents
+    ${If} $5 == no
+      Call PutBack
+      MessageBox MB_ICONSTOP "Windows is still using a file of the version you have, so nothing was changed. Restart the PC and run this again.$\r$\n$\r$\n$INSTDIR" /SD IDOK
       SetErrorLevel 1
       Quit
     ${EndIf}
@@ -175,11 +241,12 @@ Section
   ${If} ${Errors}
     SetOutPath "$TEMP"
     RMDir /r "$INSTDIR"
-    Rename "$INSTDIR.old" "$INSTDIR"
-    MessageBox MB_ICONSTOP "${NAME} could not be copied to $INSTDIR." /SD IDOK
+    Call PutBack
+    MessageBox MB_ICONSTOP "${NAME} could not be copied to $INSTDIR. The version you had is still there." /SD IDOK
     SetErrorLevel 1
     Quit
   ${EndIf}
+  SetOutPath "$PROFILE"
   RMDir /r "$INSTDIR.old"
   !ifdef REPLACING
     !insertmacro REMOVE_REPLACED

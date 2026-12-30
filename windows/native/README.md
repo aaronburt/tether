@@ -38,6 +38,10 @@ only an installer of this app, signed with the project's
 [update key](../../desktop/README.md#update-signing), as the version that was
 signed. Your pairing and settings stay.
 
+In versions 0.2 to 0.4, **Update and restart** can stop with "Tether is still in
+use", most often when the app was opened from the Start menu. Nothing is lost.
+Later updates replace the files even then.
+
 Version 0.1 cannot update itself. Run a newer installer once.
 
 Its own version is under **Settings → About**, with the version of the Windows

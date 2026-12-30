@@ -39,7 +39,7 @@ $server = Start-Process python '-m', 'http.server', '8765', '--bind', '127.0.0.1
 try {
     $setup = Start-Process "$target/installer/tether-native-0.1-setup.exe" '/S' -Wait -PassThru
     Assert ($setup.ExitCode -eq 0) "The installer ended with $($setup.ExitCode)."
-    $old = Start-Process $program -PassThru
+    $old = Start-Process $program -WorkingDirectory (Split-Path $program) -PassThru
     $window = Wait-Window $old
     [void](Find-Part $window 'update-install' 60)
 

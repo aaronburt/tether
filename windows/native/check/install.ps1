@@ -10,6 +10,7 @@ $name = 'Tether'
 $kept = 'Tether Native'
 $folder = "$env:LOCALAPPDATA\Programs\$kept"
 $program = "$folder\tether-native.exe"
+$installer = "$target/installer/tether-native-$Version-setup.exe"
 $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
 $shortcut = "$menu\Tether\Tether.lnk"
 $formerShortcut = "$menu\Tether Native.lnk"
@@ -21,8 +22,20 @@ $current = "$env:LOCALAPPDATA\Tether"
 function Assert($Condition, $Problem) { if (-not $Condition) { throw $Problem } }
 
 function Install {
-    $setup = Start-Process "$target/installer/tether-native-$Version-setup.exe" '/S' -Wait -PassThru
+    $setup = Start-Process $installer '/S' -Wait -PassThru
     Assert ($setup.ExitCode -eq 0) "The $Version installer ended with $($setup.ExitCode)."
+    Assert-Installed
+}
+
+function Update-FromTheAppsFolder {
+    $setup = Start-Process $installer '/P', '/R', '/UPDATE' -WorkingDirectory $folder -PassThru
+    $handle = $setup.Handle
+    Assert ($setup.WaitForExit(120000)) 'The update did not finish.'
+    Assert ($setup.ExitCode -eq 0) "The update ended with $($setup.ExitCode)."
+    Assert-Installed
+}
+
+function Assert-Installed {
     Assert ((Get-ItemProperty $entry).DisplayVersion -eq $Version) "Windows does not list $name $Version."
     Assert ((Get-ItemProperty $entry).DisplayName -eq $name) "Windows lists $((Get-ItemProperty $entry).DisplayName)."
     Assert ((Get-Target $shortcut) -eq $program) 'The Start menu shortcut does not open it.'
@@ -70,7 +83,7 @@ try {
     Assert ($setup.ExitCode -eq 0) "The released installer ended with $($setup.ExitCode)."
     Assert (Test-Path $formerShortcut) 'The released version is not the one called Tether Native.'
     Assert (-not (Get-Startup)) 'The installer turned on Start with Windows.'
-    $old = Start-Process $program -PassThru
+    $old = Start-Process $program -WorkingDirectory $folder -PassThru
     $window = Wait-Window $old
     Start-Sleep -Seconds 3
     Write-Part $window 'setup-key' (Send-Cue 'setup-key')
@@ -83,7 +96,9 @@ try {
 
     $old.EnableRaisingEvents = $true
     $handle = $old.Handle
-    Install
+    $bystander = Start-Process ping '-n', '600', '127.0.0.1' -WorkingDirectory $folder -WindowStyle Hidden -PassThru
+    Update-FromTheAppsFolder
+    Stop-Process -Id $bystander.Id -Force
     Assert ($old.WaitForExit(1000)) 'The old version kept running.'
     Assert ($old.ExitCode -eq 0) "The old version did not close by itself: $($old.ExitCode)."
     Assert (-not (Test-Path "$folder\left-over.txt")) 'A file of the old version is still there.'
@@ -91,13 +106,28 @@ try {
     $built = (Get-Item $program).VersionInfo.ProductVersion
     Assert ($built -eq $Version) "The installed program says it is $built."
 
-    $new = Start-Process $program -PassThru
+    $new = Get-Process tether-native -ErrorAction SilentlyContinue | Select-Object -First 1
+    Assert $new 'The updated app did not start again.'
     $window = Wait-Window $new
     [void](Find-Part $window '=Waiting for phone' 20)
     $title = [Windows.Automation.AutomationElement]::FromHandle($window).Current.Name
     Assert ($title -eq $name) "The window is called $title."
     Press-Part $window 'nav-settings'
     Save-Window $window "$Out/upgraded.png"
+
+    $files = (Get-ChildItem $folder -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Path) $($_.Hash)" }) -join "`n"
+    $locked = [IO.File]::Open("$folder\icons\icon.png", 'Open', 'Read', 'None')
+    $stopped = Start-Process $installer '/S', '/R' -PassThru
+    $handle = $stopped.Handle
+    Assert ($stopped.WaitForExit(120000)) 'The stopped installer did not end.'
+    $locked.Dispose()
+    Assert ($stopped.ExitCode -eq 1) "An installer that cannot replace a file ended with $($stopped.ExitCode)."
+    $after = (Get-ChildItem $folder -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Path) $($_.Hash)" }) -join "`n"
+    Assert ($after -eq $files) 'A stopped install changed the app.'
+    Assert (-not (Test-Path "$folder.old")) 'A stopped install left files behind.'
+    $new = Get-Process tether-native -ErrorAction SilentlyContinue | Select-Object -First 1
+    Assert $new 'The app did not start again after a stopped install.'
+    [void](Find-Part (Wait-Window $new) '=Waiting for phone' 20)
 
     Uninstall
     Assert ($new.WaitForExit(1000)) 'The app kept running after it was removed.'
@@ -120,7 +150,7 @@ try {
     Assert ((Get-Target $currentShortcut) -like "$current\*") 'The current app was not installed again.'
     Assert-Untouched $again 'installing the current app'
     Stop-Process -Id $again.Id -Force
-    'Upgraded Tether Native with its pairing kept, removed it and installed it again, and neither app touched the other.'
+    'Upgraded Tether Native with its pairing kept, gave up on a locked file without a change, removed it and installed it again, and neither app touched the other.'
 }
 catch {
     Save-Screen "$Out/failed.png"
