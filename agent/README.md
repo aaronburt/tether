@@ -24,7 +24,7 @@ A device named **Tether phone**.
 | Notification | An event for each notification posted or removed | The apps you chose to share |
 | Call | An event for each new call | **Share call log** |
 | Connected | Whether the phone is reachable | |
-| Ring phone, Stop ringing, Ringing | Rings the phone | **Ring this phone** |
+| Ring phone, Ringing | A switch that rings the phone. It goes off by itself when the ringing ends | **Ring this phone** |
 | Locate, Location | Asks for one position and shows it on the map | **Share location** |
 | Auto pull location, Location interval | Asks for a new position on a schedule | **Share location** |
 | Do not disturb | Switches it on and off | **Allow Do not disturb control** |
