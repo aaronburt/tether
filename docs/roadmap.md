@@ -31,6 +31,10 @@ switch on the phone.
 The owner also requested two-factor codes and other hidden notification text
 through Shizuku, behind its own switch on the phone.
 
+The owner also requested a native Windows app, released beside the current one
+and meant to replace it once it does everything that one does. What that takes is
+in [native-windows.md](native-windows.md).
+
 Later, not yet ordered: SMS and a Linux desktop build.
 
 A phone may also pair with services. The first is the

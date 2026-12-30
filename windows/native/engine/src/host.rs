@@ -1,0 +1,170 @@
+use std::{
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+};
+
+use rustls::crypto::CryptoProvider;
+use tokio::runtime::Runtime;
+pub use tokio::task::JoinHandle;
+
+use crate::{ReplyEvent, ScreenFrameEvent, Shared};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    State,
+    RelayLatency(u64),
+    ReplyResult(ReplyEvent),
+    ScreenFrame(ScreenFrameEvent),
+    Photos,
+    Tray,
+    Show,
+    Quit,
+}
+
+#[derive(Debug, Clone)]
+pub struct Folders {
+    pub config: PathBuf,
+    pub cache: PathBuf,
+    pub downloads: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Identity {
+    pub name: String,
+    pub id: String,
+    pub vault: String,
+    pub folders: Folders,
+}
+
+impl Identity {
+    pub fn new(profile: Option<&str>) -> Result<Self, String> {
+        let suffix = match profile {
+            None => String::new(),
+            Some(profile)
+                if !profile.is_empty()
+                    && profile.len() <= 32
+                    && profile.bytes().all(|byte| byte.is_ascii_alphanumeric()) =>
+            {
+                format!(".{profile}")
+            }
+            Some(_) => return Err("A profile name can only hold letters and digits.".into()),
+        };
+        let id = format!("dev.tether.native{suffix}");
+        let folder = |base: Option<PathBuf>| {
+            base.map(|base| base.join(&id))
+                .ok_or("Could not find your user folders.")
+        };
+        Ok(Self {
+            name: format!("Tether Native{}", suffix.replace('.', " ")),
+            vault: format!("Tether Native{suffix}"),
+            folders: Folders {
+                config: folder(dirs::config_dir())?,
+                cache: folder(dirs::cache_dir())?,
+                downloads: dirs::download_dir(),
+            },
+            id,
+        })
+    }
+}
+
+struct Host {
+    shared: Shared,
+    identity: Identity,
+    events: Box<dyn Fn(Event) + Send + Sync>,
+}
+
+#[derive(Clone)]
+pub struct AppHandle(Arc<Host>);
+
+impl AppHandle {
+    pub(crate) fn new(identity: Identity, events: impl Fn(Event) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(Host {
+            shared: Shared::default(),
+            identity,
+            events: Box::new(events),
+        }))
+    }
+
+    pub(crate) fn state(&self) -> &Shared {
+        &self.0.shared
+    }
+
+    pub fn identity(&self) -> &Identity {
+        &self.0.identity
+    }
+
+    pub(crate) fn emit(&self, event: Event) {
+        (self.0.events)(event);
+    }
+}
+
+#[expect(deprecated)]
+pub fn encryption_library() -> Arc<CryptoProvider> {
+    CryptoProvider::get_default().cloned().unwrap_or_else(|| {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        CryptoProvider::get_default()
+            .expect("no encryption library")
+            .clone()
+    })
+}
+
+pub fn runtime() -> &'static Runtime {
+    static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        encryption_library();
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("background threads could not start")
+    })
+}
+
+pub fn spawn<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> JoinHandle<T> {
+    runtime().spawn(work)
+}
+
+pub async fn settled(
+    work: impl Future<Output = Result<(), String>> + Send + 'static,
+) -> Result<(), String> {
+    spawn(work)
+        .await
+        .unwrap_or_else(|_| Err("Tether stopped unexpectedly while doing this. Try again.".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_encryption_library_serves_every_secure_address() {
+        let library = encryption_library();
+        assert!(Arc::ptr_eq(&library, &encryption_library()));
+        assert!(CryptoProvider::get_default().is_some());
+    }
+
+    #[test]
+    fn work_that_stops_unexpectedly_still_gives_a_reason() {
+        let stopped = runtime().block_on(settled(async { panic!("a problem") }));
+        assert!(stopped.is_err_and(|reason| !reason.is_empty()));
+        assert_eq!(runtime().block_on(settled(async { Ok(()) })), Ok(()));
+    }
+
+    #[test]
+    fn nothing_is_shared_with_the_installed_app_or_between_profiles() {
+        let plain = Identity::new(None).unwrap();
+        let stage = Identity::new(Some("stage")).unwrap();
+        for (identity, other) in [(&plain, &stage), (&stage, &plain)] {
+            assert_ne!(identity.vault, "Tether");
+            assert_ne!(identity.id, "dev.tether.desktop");
+            assert_ne!(identity.name, "Tether");
+            assert_ne!(identity.vault, other.vault);
+            assert_ne!(identity.id, other.id);
+            assert!(identity.folders.config.ends_with(&identity.id));
+            assert!(identity.folders.cache.ends_with(&identity.id));
+        }
+        for bad in ["", "..", "a/b", "a\\b", "a b"] {
+            assert!(Identity::new(Some(bad)).is_err());
+        }
+    }
+}

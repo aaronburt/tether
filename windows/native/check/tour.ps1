@@ -1,0 +1,192 @@
+param([Parameter(Mandatory)][string]$Out, [string]$App = "$PSScriptRoot/../target/release/tether-native.exe")
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/tools.ps1"
+New-Item $Out -ItemType Directory -Force | Out-Null
+$Out = (Resolve-Path $Out).Path
+$target = (Resolve-Path "$PSScriptRoot/../target").Path
+$App = (Resolve-Path $App).Path
+$failures = @()
+$results = @()
+
+$stage = Start-Stage "$target/debug/tether-native-stage.exe" $Out
+try {
+    foreach ($look in 'dark', 'light') {
+        Set-Dark ($look -eq 'dark')
+        $process = Start-Native $App $Out "tour-$look"
+        try {
+            $window = Wait-Window $process
+            Start-Sleep -Seconds 5
+            $act = {
+                param($name)
+                switch ($name) {
+                    'call' { Send-Cue 'call' }
+                    'reply' {
+                        Send-Cue 'call-ends'
+                        Send-Cue 'notify'
+                        Press-Part $window '=Reply'
+                        Write-Part $window '=Reply to Priya' 'On my way'
+                    }
+                    'reply-sent' { Press-Part $window '=Send' }
+                    'startup' { Show-Part $window 'autostart' }
+                }
+            }
+            $steps = [ordered]@{
+                'notifications' = @()
+                'collapsed' = @('collapse')
+                'call' = @('collapse')
+                'reply' = @()
+                'reply-sent' = @()
+                'privacy' = @('privacy')
+                'calls' = @('privacy', 'nav-calls')
+                'links-and-text' = @('nav-shared')
+                'photos' = @('nav-photos')
+                'find-phone' = @('nav-find')
+                'screen-idle' = @('nav-screen')
+                'screen' = @('screen-toggle')
+                'full-screen' = @('=Full screen')
+                'screen-stopped' = @('=Exit full screen', 'screen-toggle')
+                'settings' = @('nav-settings')
+                'startup' = @()
+                'unpair' = @('unpair')
+            }
+            foreach ($name in $steps.Keys) {
+                try {
+                    foreach ($part in $steps[$name]) { Press-Part $window $part }
+                    & $act $name | Out-Null
+                    if ($name -in 'photos', 'find-phone', 'screen', 'screen-stopped') { Start-Sleep -Seconds 4 }
+                    if ($name -eq 'find-phone' -and -not (Get-ChildItem "$env:LOCALAPPDATA/dev.tether.native.stage/tiles" -ErrorAction SilentlyContinue)) {
+                        $failures += "find-phone-${look}: the map downloaded no tiles"
+                    }
+                    if ($name -eq 'full-screen') {
+                        Start-Sleep -Seconds 2
+                        Save-Screen "$Out/$name-$look.png"
+                        $middle = [int]([Desktop]::GetSystemMetrics(0) / 2)
+                        $last = [Desktop]::GetSystemMetrics(1) - 10
+                        if ([Desktop]::OwnerAt($middle, $last) -ne $process.Id) {
+                            $failures += "full-screen-${look}: something covers the bottom of the screen"
+                        }
+                    }
+                    else { Save-Window $window "$Out/$name-$look.png" }
+                }
+                catch {
+                    $failures += "$name-${look}: $_"
+                    Save-Screen "$Out/$name-$look-failed.png"
+                }
+            }
+            Press-Part $window 'CloseButton'
+            $results += Measure-App 'native' "every screen seen, $look" $process
+            [void][Desktop]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+            Start-Sleep -Seconds 5
+            $results += Measure-App 'native' "then in the tray, $look" $process
+            $second = Start-Native $App $Out "again-$look"
+            $window = Wait-Window $process
+            if (-not $second.WaitForExit(10000)) { throw 'A second copy kept running.' }
+            Start-Sleep -Seconds 2
+            Save-Window $window "$Out/opened-again-$look.png"
+        }
+        catch {
+            $failures += "${look}: $_"
+            Save-Screen "$Out/$look-failed.png"
+            Save-Crashes "$Out/$look-crashes.txt"
+        }
+        finally {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 1
+        }
+    }
+
+    Set-DisplayResolution -Width 1920 -Height 1080 -Force
+    Start-Sleep -Seconds 3
+    $process = Start-Native $App $Out 'wide'
+    try {
+        $window = Wait-Window $process
+        Start-Sleep -Seconds 5
+        [void][Desktop]::SetForegroundWindow($window)
+        [void][Desktop]::ShowWindow($window, 3)
+        Start-Sleep -Seconds 2
+        Save-Screen "$Out/wide-notifications.png"
+        Press-Part $window 'nav-calls'
+        Save-Screen "$Out/wide-calls.png"
+        Press-Part $window 'nav-shared'
+        Write-Part $window 'share-text' 'A note for the phone'
+        Press-Part $window 'share-send'
+        Start-Sleep -Seconds 1
+        Save-Screen "$Out/wide-links-and-text.png"
+        Press-Part $window 'nav-settings'
+        Save-Screen "$Out/wide-settings.png"
+        $sheet = 256 + 24 + 848
+        $right = (Get-Box $window 'unpair').Right
+        if ($right -gt $sheet -or $right -lt $sheet - 40) { $failures += "wide: settings end at $right, not near $sheet" }
+        Press-Part $window 'nav-screen'
+        Press-Part $window 'screen-toggle'
+        Start-Sleep -Seconds 4
+        Press-Part $window '=Full screen'
+        Start-Sleep -Seconds 2
+        Save-Screen "$Out/wide-full-screen.png"
+        if ([Desktop]::OwnerAt(960, 1070) -ne $process.Id) { $failures += 'wide: something covers the bottom of the full screen' }
+        Press-Part $window '=Exit full screen'
+        Start-Sleep -Seconds 1
+        Save-Screen "$Out/wide-after-full-screen.png"
+        Press-Part $window 'screen-toggle'
+    }
+    catch {
+        $failures += "wide: $_"
+        Save-Screen "$Out/wide-failed.png"
+    }
+    finally {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+    }
+
+    $process = Start-Native $App $Out 'untrusted' 'fresh'
+    try {
+        $window = Wait-Window $process
+        Start-Sleep -Seconds 3
+        Save-Window $window "$Out/setup.png"
+        Write-Part $window 'setup-key' (Send-Cue 'setup-key')
+        Press-Part $window 'setup-submit'
+        [void](Find-Part $window 'problem' 20)
+        Save-Window $window "$Out/setup-with-an-untrusted-relay.png"
+    }
+    catch {
+        $failures += "untrusted: $_"
+        Save-Screen "$Out/untrusted-failed.png"
+    }
+    finally {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+    }
+
+    Send-Cue 'certificate' | Set-Content "$target/stage-certificate.pem"
+    $env:SSL_CERT_FILE = "$target/stage-certificate.pem"
+    $process = Start-Native $App $Out 'pairing' 'fresh'
+    try {
+        $window = Wait-Window $process
+        Start-Sleep -Seconds 3
+        Write-Part $window 'setup-key' (Send-Cue 'setup-key')
+        Press-Part $window 'setup-submit'
+        [void](Find-Part $window 'qr' 15)
+        [void](Find-Part $window '=Waiting for phone' 15)
+        Start-Sleep -Seconds 2
+        Save-Window $window "$Out/pairing.png"
+        Press-Part $window 'nav-settings'
+        Press-Part $window 'unpair'
+        Press-Part $window 'PrimaryButton'
+        [void](Find-Part $window 'setup-key' 15)
+        Save-Window $window "$Out/setup-after-unpairing.png"
+    }
+    catch {
+        $failures += "pairing: $_"
+        Save-Screen "$Out/pairing-failed.png"
+        Save-Crashes "$Out/pairing-crashes.txt"
+    }
+    finally {
+        Remove-Item Env:SSL_CERT_FILE
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    }
+}
+finally {
+    Stop-Process -Id $stage.Id -Force -ErrorAction SilentlyContinue
+    $results | Format-Table | Out-String | Tee-Object "$Out/memory.txt"
+}
+if ($failures) { throw ($failures -join "`n") }

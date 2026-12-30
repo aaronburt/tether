@@ -114,6 +114,9 @@ Android 10 or later.
 5. **Pair the phone.** Follow the [steps on the phone](android/README.md#set-up)
    to allow access, scan the code and pick your apps.
 
+There is also a [native Windows app](windows/native/README.md) that uses less
+memory. It is new, runs beside the one above and is paired on its own.
+
 To add a second PC, repeat steps 2, 3 and 5. For Home Assistant, follow its
 [own guide](agent/README.md).
 
@@ -137,6 +140,7 @@ Tether has not had an independent security audit. The
 | Part | How |
 | --- | --- |
 | Windows app | [Updates itself](desktop/README.md#updates) after you confirm |
+| Native Windows app | [Run a newer installer](windows/native/README.md#update) |
 | Android app | [Obtainium](android/README.md#automatic-updates) |
 | Relay | `docker compose pull && docker compose up -d` ([guide](server/README.md#update)) |
 
@@ -146,6 +150,7 @@ Tether has not had an independent security audit. The
 | --- | --- |
 | [Relay](server/README.md) | Installing, adding devices, settings and limits |
 | [Windows app](desktop/README.md) | Notifications, tray, finding the phone and screen sharing |
+| [Native Windows app](windows/native/README.md) | Installing, updating, building and testing it |
 | [Android app](android/README.md) | Setup, permissions and updates |
 | [Home Assistant](agent/README.md) | Setup and entities |
 | [Design](docs/design.md) | Pairing, encryption and messages |
@@ -160,6 +165,7 @@ Start with [AGENTS.md](AGENTS.md), then the build steps in each guide.
 | `core/` | Rust: keys, handshake, messages and pairing strings, shared by every app |
 | `server/` | The relay |
 | `desktop/` | The Windows app and its connection library |
+| `windows/native/` | The native Windows app |
 | `android/` | The phone app |
 | `agent/` | The Home Assistant app |
 
@@ -170,9 +176,9 @@ cargo test --locked
 ### Releases
 
 A merge into `main` builds the Windows `.exe` and `.msi`, the Android `.apk` and
-the relay image. After the tests pass, each is released only if it changed since
+the relay image, and the native Windows installer when it changed. After the tests pass, each is released only if it changed since
 its last release, including changes to `core/`. Each has its own `major.minor`
-number (`desktop-v0.3`, `android-v0.5`, `relay-v0.2`). The minor number goes up by one per
+number (`desktop-v0.3`, `native-v0.1`, `android-v0.5`, `relay-v0.2`). The minor number goes up by one per
 release; the major number is `VERSION_MAJOR` in `.github/workflows/ci.yml`.
 
 The end-to-end test and the Windows update test run on the pull request. The

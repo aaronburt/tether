@@ -13,10 +13,12 @@ changes the code.
 | [docs/roadmap.md](docs/roadmap.md) | What gets built, in what order, and what "done" means |
 | [docs/milestone-2.md](docs/milestone-2.md) | What is in and out of the current milestone |
 | [docs/design.md](docs/design.md) | Pairing, encryption, protocol, relay and Android limits |
+| [docs/native-windows.md](docs/native-windows.md) | What the native Windows app needs before it can replace the current one |
 | [docs/design-system](docs/design-system/README.md) | Colour, type, layout, components and every screen |
 
 Guides for running each part are in [server](server/README.md),
-[desktop](desktop/README.md) and [android](android/README.md).
+[desktop](desktop/README.md), [windows/native](windows/native/README.md) and
+[android](android/README.md).
 
 Where a document and the code disagree about what exists, the code is right.
 Where they disagree about what should exist, ask the owner. Update the document
@@ -71,6 +73,7 @@ Stack a pull request on another one's branch only when it needs that work.
 | `agent/` | Home Assistant agent, packaged in `homeassistant/` | Rust, `rumqttc`, `axum`, Docker |
 | `desktop/link/` | Connection library and the `tether-test` client, no window | Rust, `tokio-tungstenite` |
 | `desktop/app/` | Windows app | Tauri 2, plain HTML, CSS and JavaScript |
+| `windows/native/` | Native Windows app, released beside the one in `desktop/` ([guide](windows/native/README.md)) | Rust, WinUI 3 through `windows-reactor` |
 | `android/` | Phone app | Kotlin, Jetpack Compose, OkHttp |
 | `scripts/` | Release and end-to-end test scripts used by CI | Bash |
 
@@ -83,7 +86,9 @@ cargo test --locked
 ```
 
 These cover `core/`, `server/`, `desktop/link/` and `agent/`. The Windows app builds only
-when named (`cargo build -p tether-desktop`), and CI checks it on Windows.
+when named (`cargo build -p tether-desktop`), and CI checks it on Windows. The
+native Windows app is a workspace of its own, see its
+[build steps](windows/native/README.md#build-and-run).
 
 For Android, see the [build steps](android/README.md#build), then run
 `cd android && ./gradlew assembleDebug lintDebug`.
