@@ -22,9 +22,9 @@ use axum::{
     routing::get,
 };
 use futures_util::{SinkExt, StreamExt};
+use serde::Serialize;
 use tether_core::{
-    ChannelId, ChannelSummary, ClientRequest, MAX_FRAME, PROTOCOL_VERSION, Refusal, RelayEvent,
-    Role, Secret, valid_label,
+    ChannelId, ClientRequest, MAX_FRAME, PROTOCOL_VERSION, Refusal, RelayEvent, Role, Secret,
 };
 use tokio::{
     sync::{Semaphore, mpsc, oneshot},
@@ -32,7 +32,18 @@ use tokio::{
 };
 
 pub use admin::{Admin, MIN_ADMIN_PASSWORD};
-pub use store::load_or_create_relay_key;
+
+pub const MAX_LABEL: usize = 40;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChannelSummary {
+    pub channel: ChannelId,
+    pub label: String,
+    pub added: u64,
+    pub pending: bool,
+    pub phone: bool,
+    pub desktop: bool,
+}
 
 use hub::{Hub, Member, Outbound, QUEUE};
 
@@ -59,8 +70,13 @@ impl Default for Limits {
     }
 }
 
-struct Relay {
-    key_hash: Secret,
+fn checked(label: &str) -> Result<&str, Refusal> {
+    let label = label.trim();
+    let fits = label.chars().count() <= MAX_LABEL && !label.chars().any(char::is_control);
+    fits.then_some(label).ok_or(Refusal::BadRequest)
+}
+
+struct Shared {
     limits: Limits,
     channels: Mutex<store::Channels>,
     hub: Mutex<Hub>,
@@ -68,35 +84,49 @@ struct Relay {
     next_id: AtomicU64,
 }
 
-pub fn app(data_dir: &Path, relay_key: &Secret, limits: Limits) -> io::Result<Router> {
-    app_with_admin(data_dir, relay_key, limits, None)
+#[derive(Clone)]
+pub struct Relay(Arc<Shared>);
+
+impl Relay {
+    pub fn open(data_dir: &Path, limits: Limits) -> io::Result<Self> {
+        Ok(Self(Arc::new(Shared {
+            channels: Mutex::new(store::Channels::open(data_dir)?),
+            hub: Mutex::default(),
+            slots: Arc::new(Semaphore::new(limits.connections)),
+            next_id: AtomicU64::new(0),
+            limits,
+        })))
+    }
+
+    pub fn router(&self, admin: Option<Admin>) -> Router {
+        let router = Router::new()
+            .route("/", get(upgrade))
+            .route("/health", get(|| async { "ok" }))
+            .with_state(self.0.clone());
+        match admin {
+            Some(admin) => router.merge(admin::routes(self.0.clone(), admin)),
+            None => router,
+        }
+    }
+
+    pub fn add(&self, label: &str) -> Result<(ChannelId, Secret), Refusal> {
+        self.0.add(label)
+    }
+
+    pub fn channels(&self) -> Vec<ChannelSummary> {
+        self.0.summaries()
+    }
+
+    pub fn rename(&self, channel: ChannelId, label: &str) -> Result<(), Refusal> {
+        self.0.rename(channel, label)
+    }
+
+    pub fn remove(&self, channel: ChannelId) -> Result<(), Refusal> {
+        self.0.remove(channel)
+    }
 }
 
-pub fn app_with_admin(
-    data_dir: &Path,
-    relay_key: &Secret,
-    limits: Limits,
-    admin: Option<Admin>,
-) -> io::Result<Router> {
-    let relay = Arc::new(Relay {
-        key_hash: store::hash(relay_key),
-        channels: Mutex::new(store::Channels::open(data_dir)?),
-        hub: Mutex::default(),
-        slots: Arc::new(Semaphore::new(limits.connections)),
-        next_id: AtomicU64::new(0),
-        limits,
-    });
-    let router = Router::new()
-        .route("/", get(upgrade))
-        .route("/health", get(|| async { "ok" }))
-        .with_state(relay.clone());
-    Ok(match admin {
-        Some(admin) => router.merge(admin::routes(relay, relay_key, admin)),
-        None => router,
-    })
-}
-
-async fn upgrade(State(relay): State<Arc<Relay>>, socket: WebSocketUpgrade) -> Response {
+async fn upgrade(State(relay): State<Arc<Shared>>, socket: WebSocketUpgrade) -> Response {
     socket
         .max_message_size(MAX_FRAME)
         .max_frame_size(MAX_FRAME)
@@ -115,7 +145,7 @@ async fn refuse(socket: &mut WebSocket, reason: Refusal) {
     let _ = socket.send(Message::Close(None)).await;
 }
 
-async fn serve(relay: Arc<Relay>, mut socket: WebSocket) {
+async fn serve(relay: Arc<Shared>, mut socket: WebSocket) {
     let Ok(_slot) = relay.slots.clone().try_acquire_owned() else {
         return refuse(&mut socket, Refusal::Full).await;
     };
@@ -131,40 +161,16 @@ async fn serve(relay: Arc<Relay>, mut socket: WebSocket) {
         return refuse(&mut socket, Refusal::Version).await;
     }
     match request {
-        ClientRequest::Register { relay_key, .. } => {
-            let outcome = relay.register(&relay_key);
-            match outcome {
-                Ok((channel, token)) => {
-                    send_event(&mut socket, &RelayEvent::Registered { channel, token }).await;
-                    let _ = socket.send(Message::Close(None)).await;
-                }
-                Err(reason) => refuse(&mut socket, reason).await,
-            }
-        }
-        ClientRequest::Revoke {
-            relay_key, channel, ..
-        } => match relay.revoke(&relay_key, channel) {
-            Ok(()) => {
-                send_event(&mut socket, &RelayEvent::Revoked).await;
+        ClientRequest::Claim { channel, token, .. } => match relay.claim(channel, &token) {
+            Ok(token) => {
+                send_event(&mut socket, &RelayEvent::Claimed { token }).await;
                 let _ = socket.send(Message::Close(None)).await;
             }
             Err(reason) => refuse(&mut socket, reason).await,
         },
-        ClientRequest::List { relay_key, .. } => match relay.list(&relay_key) {
-            Ok(channels) => {
-                send_event(&mut socket, &RelayEvent::Channels { channels }).await;
-                let _ = socket.send(Message::Close(None)).await;
-            }
-            Err(reason) => refuse(&mut socket, reason).await,
-        },
-        ClientRequest::Label {
-            relay_key,
-            channel,
-            label,
-            ..
-        } => match relay.label(&relay_key, channel, &label) {
+        ClientRequest::Leave { channel, token, .. } => match relay.leave(channel, &token) {
             Ok(()) => {
-                send_event(&mut socket, &RelayEvent::Labelled).await;
+                send_event(&mut socket, &RelayEvent::Left).await;
                 let _ = socket.send(Message::Close(None)).await;
             }
             Err(reason) => refuse(&mut socket, reason).await,
@@ -178,42 +184,47 @@ async fn serve(relay: Arc<Relay>, mut socket: WebSocket) {
     }
 }
 
-impl Relay {
-    fn check_key(&self, key: &Secret) -> Result<(), Refusal> {
-        (store::hash(key) == self.key_hash)
-            .then_some(())
-            .ok_or(Refusal::Refused)
-    }
+fn saving_failed(error: io::Error) -> Refusal {
+    tracing::error!(%error, "could not save channels");
+    Refusal::Refused
+}
 
-    fn register(&self, key: &Secret) -> Result<(ChannelId, Secret), Refusal> {
-        self.check_key(key)?;
-        let registered = self.channels.lock().expect("channels lock").register();
-        match registered {
-            Ok(Some(channel)) => {
-                tracing::info!("channel registered");
+impl Shared {
+    fn add(&self, label: &str) -> Result<(ChannelId, Secret), Refusal> {
+        let label = checked(label)?;
+        let added = self.channels.lock().expect("channels lock").add(label);
+        match added.map_err(saving_failed)? {
+            Some(channel) => {
+                tracing::info!("channel added");
                 Ok(channel)
             }
-            Ok(None) => Err(Refusal::Full),
-            Err(error) => {
-                tracing::error!(%error, "could not save channels");
-                Err(Refusal::Refused)
-            }
+            None => Err(Refusal::Full),
         }
     }
 
-    fn revoke(&self, key: &Secret, channel: ChannelId) -> Result<(), Refusal> {
-        self.check_key(key)?;
+    fn claim(&self, channel: ChannelId, token: &Secret) -> Result<Secret, Refusal> {
+        let mut channels = self.channels.lock().expect("channels lock");
+        if !channels.holds(&channel, token) || !channels.pending(&channel) {
+            tracing::warn!("claim refused");
+            return Err(Refusal::Refused);
+        }
+        let token = channels.claim(&channel).map_err(saving_failed)?;
+        tracing::info!("channel claimed");
+        Ok(token)
+    }
+
+    fn leave(&self, channel: ChannelId, token: &Secret) -> Result<(), Refusal> {
+        {
+            let channels = self.channels.lock().expect("channels lock");
+            if !channels.contains(&channel) {
+                return Ok(());
+            }
+            if !channels.holds(&channel, token) {
+                tracing::warn!("leave refused");
+                return Err(Refusal::Refused);
+            }
+        }
         self.remove(channel)
-    }
-
-    fn list(&self, key: &Secret) -> Result<Vec<ChannelSummary>, Refusal> {
-        self.check_key(key)?;
-        Ok(self.summaries())
-    }
-
-    fn label(&self, key: &Secret, channel: ChannelId, label: &str) -> Result<(), Refusal> {
-        self.check_key(key)?;
-        self.rename(channel, label)
     }
 
     fn summaries(&self) -> Vec<ChannelSummary> {
@@ -227,6 +238,7 @@ impl Relay {
                     channel,
                     label: details.label,
                     added: details.added,
+                    pending: details.pending,
                     phone,
                     desktop,
                 }
@@ -235,10 +247,7 @@ impl Relay {
     }
 
     fn rename(&self, channel: ChannelId, label: &str) -> Result<(), Refusal> {
-        let label = label.trim();
-        if !valid_label(label) {
-            return Err(Refusal::BadRequest);
-        }
+        let label = checked(label)?;
         match self
             .channels
             .lock()
@@ -256,12 +265,9 @@ impl Relay {
 
     fn remove(&self, channel: ChannelId) -> Result<(), Refusal> {
         let mut channels = self.channels.lock().expect("channels lock");
-        channels.revoke(&channel).map_err(|error| {
-            tracing::error!(%error, "could not save channels");
-            Refusal::Refused
-        })?;
+        channels.revoke(&channel).map_err(saving_failed)?;
         self.hub.lock().expect("hub lock").evict(channel);
-        tracing::info!("channel revoked");
+        tracing::info!("channel removed");
         Ok(())
     }
 

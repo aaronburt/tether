@@ -25,7 +25,7 @@ use tauri::{
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tether_core::{
     CallKind, DndState, FindState, LocationFix, MAX_CALLS, MAX_NOTIFICATIONS, Notification,
-    NotificationRef, ScreenControl, ScreenState, ScreenStatus, SetupString,
+    NotificationRef, ScreenControl, ScreenState, ScreenStatus, SetupKey,
 };
 use tether_link::{
     FindCommand, Pairing, ScreenCommand, Status, Timing, Update, describe,
@@ -631,9 +631,9 @@ fn refresh_notifications(app: AppHandle) {
 }
 
 #[tauri::command]
-async fn set_up(app: AppHandle, setup: String) -> Result<(), String> {
-    let setup = SetupString::parse(&setup).map_err(|error| error.to_string())?;
-    let pairing = Pairing::create(&setup)
+async fn set_up(app: AppHandle, code: String) -> Result<(), String> {
+    let key = SetupKey::parse(&code).map_err(|error| error.to_string())?;
+    let pairing = Pairing::create(&key)
         .await
         .map_err(|error| error.to_string())?;
     store::save(&pairing)?;
@@ -660,7 +660,7 @@ async fn unpair(app: AppHandle, without_relay: bool) -> Result<(), String> {
         return Ok(());
     };
     if !without_relay {
-        pairing.revoke().await.map_err(|error| error.to_string())?;
+        pairing.leave().await.map_err(|error| error.to_string())?;
     }
     store::forget()?;
     {

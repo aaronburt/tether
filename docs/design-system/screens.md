@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
   subgraph Windows
-    Setup -->|setup string| Pair[Pair your phone]
+    Setup -->|setup key| Pair[Pair your phone]
     Pair -->|phone scans| List[Notifications]
     List <--> Calls
     List <--> Find[Find phone]
@@ -30,7 +30,7 @@ placeholder.
 
 | Screen | For |
 | --- | --- |
-| Setup | Paste the relay's setup string, once |
+| Setup | Paste a setup key from the relay's page, once |
 | Pair your phone | Show the code for the phone to scan |
 | Notifications | What arrived, newest first |
 | Calls | Recent calls from the phone, newest first |

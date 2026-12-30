@@ -6,9 +6,10 @@ use serde_json::{Value, json};
 use tether_agent::{Access, Agent, Publish, Stage, Store, app};
 use tether_core::{
     CallEntry, CallKind, DndState, FindState, LinkState, LocationFix, Notification, PhoneChannel,
-    Secret, SetupString, Step, generate_phone_keys,
+    Secret, SetupKey, Step, generate_phone_keys,
 };
 use tether_link::Timing;
+use tether_relay::{Limits, Relay};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -53,14 +54,27 @@ async fn serve(router: Router) -> SocketAddr {
     address
 }
 
-async fn relay(data: &Scratch) -> String {
-    let relay_key = Secret::generate().unwrap();
-    let router = tether_relay::app(&data.0, &relay_key, tether_relay::Limits::default()).unwrap();
-    SetupString {
-        relay: format!("ws://{}/", serve(router).await),
-        relay_key,
+async fn relay(data: &Scratch) -> Host {
+    let relay = Relay::open(&data.0, Limits::default()).unwrap();
+    let url = format!("ws://{}/", serve(relay.router(None)).await);
+    Host { relay, url }
+}
+
+struct Host {
+    relay: Relay,
+    url: String,
+}
+
+impl Host {
+    fn key(&self) -> String {
+        let (channel, token) = self.relay.add("Home Assistant").unwrap();
+        SetupKey {
+            relay: self.url.clone(),
+            channel,
+            token,
+        }
+        .encode()
     }
-    .encode()
 }
 
 fn open(data: &Scratch) -> (Arc<Agent>, mpsc::Receiver<Publish>) {
@@ -153,14 +167,14 @@ fn call(key: &str, time: i64) -> CallEntry {
 }
 
 #[tokio::test]
-async fn a_setup_string_leads_to_a_device_that_works_both_ways() {
+async fn a_setup_key_leads_to_a_device_that_works_both_ways() {
     let (relay_data, data) = (Scratch::new(), Scratch::new());
-    let setup = relay(&relay_data).await;
+    let key = relay(&relay_data).await.key();
     let (agent, mut queued) = open(&data);
     assert_eq!(agent.overview().stage, Stage::NeedsSetup);
-    assert!(agent.set_up("tether-setup:1:nonsense").await.is_err());
-    agent.set_up(&setup).await.unwrap();
-    assert!(agent.set_up(&setup).await.is_err());
+    assert!(agent.set_up("tether-key:1:nonsense").await.is_err());
+    agent.set_up(&key).await.unwrap();
+    assert!(agent.set_up(&key).await.is_err());
 
     let discovery = published(&mut queued, "/config").await;
     assert!(discovery.retain);
@@ -291,9 +305,9 @@ async fn a_setup_string_leads_to_a_device_that_works_both_ways() {
 #[tokio::test]
 async fn a_saved_pairing_returns_after_a_restart() {
     let (relay_data, data) = (Scratch::new(), Scratch::new());
-    let setup = relay(&relay_data).await;
+    let key = relay(&relay_data).await.key();
     let (agent, _queued) = open(&data);
-    agent.set_up(&setup).await.unwrap();
+    agent.set_up(&key).await.unwrap();
     let before = agent.device();
     drop(agent);
     let (reopened, _queued) = open(&data);
@@ -336,28 +350,18 @@ async fn the_setup_page_is_closed_to_strangers() {
 }
 
 #[tokio::test]
-async fn the_agent_lists_names_and_removes_other_devices_but_not_itself() {
-    let (relay_data, agent_data) = (Scratch::new(), Scratch::new());
-    let setup = relay(&relay_data).await;
-    let (agent, _queued) = open(&agent_data);
-    assert!(agent.devices().await.is_err());
-    agent.set_up(&setup).await.unwrap();
+async fn a_used_setup_key_is_refused_and_forgetting_leaves_the_relay() {
+    let (relay_data, data, second) = (Scratch::new(), Scratch::new(), Scratch::new());
+    let host = relay(&relay_data).await;
+    let key = host.key();
+    let (agent, _queued) = open(&data);
+    agent.set_up(&key).await.unwrap();
 
-    let other = tether_link::Pairing::create(&SetupString::parse(&setup).unwrap())
-        .await
-        .unwrap();
-    agent
-        .rename_device(other.channel, "Old laptop")
-        .await
-        .unwrap();
+    let (late, _queued) = open(&second);
+    let refusal = late.set_up(&key).await.unwrap_err();
+    assert!(refusal.contains("Each key works once"), "{refusal}");
+    assert_eq!(late.overview().stage, Stage::NeedsSetup);
 
-    let devices = agent.devices().await.unwrap();
-    assert_eq!(devices.setup, setup);
-    let labels: Vec<_> = devices.channels.iter().map(|c| c.label.as_str()).collect();
-    assert_eq!(labels, ["Home Assistant", "Old laptop"]);
-    assert_eq!(devices.channels[0].channel, devices.this);
-
-    assert!(agent.remove_device(devices.this).await.is_err());
-    agent.remove_device(other.channel).await.unwrap();
-    assert_eq!(agent.devices().await.unwrap().channels.len(), 1);
+    agent.forget(false).await.unwrap();
+    assert!(host.relay.channels().is_empty());
 }

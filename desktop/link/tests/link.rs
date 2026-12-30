@@ -9,12 +9,12 @@ use tether_core::{
     CALLS, COLORS, CallEntry, CallKind, ClientRequest, DND, DndState, FindState, ICONS, Initiator,
     KeyPair, LOCATION, LinkState, LocationFix, MAX_SCREEN_CHUNK, Message, Notification,
     PROTOCOL_VERSION, PhoneChannel, Refusal, RelayEvent, Role, SCREEN, ScreenControl,
-    ScreenFrameChunk, ScreenState, ScreenStatus, Secret, SetupString, Step, generate_phone_keys,
+    ScreenFrameChunk, ScreenState, ScreenStatus, Secret, SetupKey, Step, generate_phone_keys,
 };
 use tether_link::{
     FindCommand, LinkError, Pairing, ScreenCommand, Status, TestPhone, Timing, Update, run,
 };
-use tether_relay::{Limits, app};
+use tether_relay::{Limits, Relay};
 use tokio::{
     io::copy_bidirectional,
     net::{TcpListener, TcpStream},
@@ -30,7 +30,8 @@ const WAIT: Duration = Duration::from_secs(10);
 const PATIENCE: Duration = Duration::from_secs(5);
 
 struct Network {
-    setup: SetupString,
+    url: String,
+    relay: Relay,
     live: Arc<Mutex<Vec<AbortHandle>>>,
     data: PathBuf,
 }
@@ -42,8 +43,8 @@ impl Network {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         let data = std::env::temp_dir().join(format!("tether-link-{name}"));
-        let relay_key = Secret::generate().unwrap();
-        let router = app(&data, &relay_key, Limits::default()).unwrap();
+        let hub = Relay::open(&data, Limits::default()).unwrap();
+        let router = hub.router(None);
         let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let relay_address = relay.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(relay, router).await.unwrap() });
@@ -63,12 +64,19 @@ impl Network {
             }
         });
         Self {
-            setup: SetupString {
-                relay: url,
-                relay_key,
-            },
+            url,
+            relay: hub,
             live,
             data,
+        }
+    }
+
+    fn key(&self) -> SetupKey {
+        let (channel, token) = self.relay.add("").unwrap();
+        SetupKey {
+            relay: self.url.clone(),
+            channel,
+            token,
         }
     }
 
@@ -170,8 +178,8 @@ async fn deliver(phone: &mut TestPhone, message: &Message) {
 #[tokio::test]
 async fn two_desktops_each_receive_their_own_notifications() {
     let network = Network::start().await;
-    let a = Pairing::create(&network.setup).await.unwrap();
-    let b = Pairing::create(&network.setup).await.unwrap();
+    let a = Pairing::create(&network.key()).await.unwrap();
+    let b = Pairing::create(&network.key()).await.unwrap();
     assert_ne!(a.channel, b.channel);
     assert_ne!(a.public_key, b.public_key);
 
@@ -203,7 +211,7 @@ async fn two_desktops_each_receive_their_own_notifications() {
 #[tokio::test]
 async fn the_link_recovers_and_a_resent_message_is_shown_once() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let keys = KeyPair::generate().unwrap();
     let mut phone = TestPhone::connect(&pairing.code(), &keys, PATIENCE)
@@ -229,7 +237,7 @@ async fn the_link_recovers_and_a_resent_message_is_shown_once() {
 #[tokio::test]
 async fn a_second_phone_with_a_copied_code_gets_no_answer() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let keys = KeyPair::generate().unwrap();
     let phone = TestPhone::connect(&pairing.code(), &keys, PATIENCE)
@@ -256,37 +264,48 @@ async fn a_second_phone_with_a_copied_code_gets_no_answer() {
 }
 
 #[tokio::test]
-async fn unpairing_revokes_the_channel() {
+async fn unpairing_leaves_only_its_own_channel() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let other = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     desktop.until(Status::WaitingForPhone).await;
-    pairing.revoke().await.unwrap();
+    pairing.leave().await.unwrap();
     desktop.until(Status::Refused(Refusal::Refused)).await;
+    pairing.leave().await.unwrap();
+    let left = network.relay.channels();
+    assert_eq!((left.len(), left[0].channel), (1, other.channel));
 }
 
 #[tokio::test]
-async fn a_wrong_setup_key_cannot_pair() {
+async fn a_setup_key_pairs_only_once() {
     let network = Network::start().await;
-    let setup = SetupString {
-        relay: network.setup.relay.clone(),
-        relay_key: Secret::generate().unwrap(),
+    let key = network.key();
+    let pairing = Pairing::create(&key).await.unwrap();
+    assert_ne!(pairing.token, key.token);
+
+    let wrong = SetupKey {
+        token: Secret::generate().unwrap(),
+        ..network.key()
     };
-    assert!(matches!(
-        Pairing::create(&setup).await,
-        Err(LinkError::Refused(Refusal::Refused))
-    ));
+    for refused in [&key, &wrong] {
+        assert!(matches!(
+            Pairing::create(refused).await,
+            Err(LinkError::Refused(Refusal::Refused))
+        ));
+    }
 }
 
 #[tokio::test]
 async fn a_secure_address_fails_cleanly_against_a_plain_server() {
     let network = Network::start().await;
-    let setup = SetupString {
-        relay: network.setup.relay.replace("ws://", "wss://"),
-        relay_key: network.setup.relay_key.clone(),
+    let key = network.key();
+    let secure = SetupKey {
+        relay: key.relay.replace("ws://", "wss://"),
+        ..key
     };
     assert!(matches!(
-        Pairing::create(&setup).await,
+        Pairing::create(&secure).await,
         Err(LinkError::Network(_))
     ));
 }
@@ -392,7 +411,7 @@ fn channel_for(pairing: &Pairing) -> Arc<PhoneChannel> {
 #[tokio::test]
 async fn clear_all_reaches_the_phone_in_order_and_expires_on_disconnect() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let mut handset = Handset::connect(channel_for(&pairing)).await;
     let sender = loop {
@@ -427,7 +446,7 @@ async fn clear_all_reaches_the_phone_in_order_and_expires_on_disconnect() {
 #[tokio::test]
 async fn desktop_pulls_on_connect_and_reload_and_accounts_for_an_empty_phone() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let (sender, updates) = mpsc::channel(64);
     let (refresh, requests) = mpsc::channel(1);
     let mut desktop = Running {
@@ -493,7 +512,7 @@ async fn desktop_pulls_on_connect_and_reload_and_accounts_for_an_empty_phone() {
 #[tokio::test]
 async fn the_phone_app_logic_delivers_to_the_desktop() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let channel = channel_for(&pairing);
     assert!(channel.notify(notification("before connecting")).is_empty());
@@ -514,7 +533,7 @@ async fn the_phone_app_logic_delivers_to_the_desktop() {
 #[tokio::test]
 async fn the_phone_resends_what_was_never_acknowledged() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let channel = channel_for(&pairing);
     let handset = Handset::connect(channel.clone()).await;
@@ -627,7 +646,7 @@ impl RawPhone {
 #[tokio::test]
 async fn the_phone_app_logic_negotiates_calls_and_delivers_them() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let channel = channel_for(&pairing);
     let mut handset = Handset::connect(channel.clone()).await;
@@ -644,7 +663,7 @@ async fn the_phone_app_logic_negotiates_calls_and_delivers_them() {
 #[tokio::test]
 async fn desktop_negotiates_mutual_features_and_dedupes_resent_calls() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let keys = KeyPair::generate().unwrap();
 
@@ -680,7 +699,7 @@ async fn desktop_negotiates_mutual_features_and_dedupes_resent_calls() {
 #[tokio::test]
 async fn desktop_negotiates_colors_and_reports_them() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let keys = KeyPair::generate().unwrap();
 
@@ -704,7 +723,7 @@ async fn desktop_negotiates_colors_and_reports_them() {
 #[tokio::test]
 async fn a_desktop_rings_and_locates_the_phone() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let channel = channel_for(&pairing);
     channel.set_find(FindState {
@@ -766,7 +785,7 @@ async fn a_desktop_rings_and_locates_the_phone() {
 #[tokio::test]
 async fn an_unasked_location_is_ignored_and_an_older_phone_gets_no_commands() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let keys = KeyPair::generate().unwrap();
     let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![LOCATION.into()]).await;
@@ -807,7 +826,7 @@ async fn an_unasked_location_is_ignored_and_an_older_phone_gets_no_commands() {
 #[tokio::test]
 async fn a_desktop_negotiates_and_toggles_dnd() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let channel = channel_for(&pairing);
     channel.set_dnd(DndState {
@@ -851,7 +870,7 @@ async fn a_desktop_negotiates_and_toggles_dnd() {
 #[tokio::test]
 async fn dnd_ignores_unnegotiated_state_and_refuses_manual_dnd_off() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let keys = KeyPair::generate().unwrap();
     let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![COLORS.into()]).await;
@@ -931,7 +950,7 @@ async fn dnd_ignores_unnegotiated_state_and_refuses_manual_dnd_off() {
 #[tokio::test]
 async fn a_desktop_negotiates_watches_and_controls_screen() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let channel = channel_for(&pairing);
     let allowed_idle = ScreenState {
@@ -1019,7 +1038,7 @@ async fn a_desktop_negotiates_watches_and_controls_screen() {
 #[tokio::test]
 async fn screen_ignores_unnegotiated_and_non_live_messages() {
     let network = Network::start().await;
-    let pairing = Pairing::create(&network.setup).await.unwrap();
+    let pairing = Pairing::create(&network.key()).await.unwrap();
     let mut desktop = Running::start(pairing.clone());
     let keys = KeyPair::generate().unwrap();
     let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![COLORS.into()]).await;

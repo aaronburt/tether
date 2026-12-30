@@ -4,14 +4,13 @@ use std::{env, fs, process::ExitCode, time::Duration};
 
 use sha2::{Digest, Sha256};
 use tether_core::{
-    CallEntry, CallKind, KeyPair, Message, Notification, PairingCode, PublicKey, Secret,
-    SetupString,
+    CallEntry, CallKind, KeyPair, Message, Notification, PairingCode, PublicKey, Secret, SetupKey,
 };
 use tether_link::{FindCommand, Pairing, TestPhone, Timing, Update, run};
 use tokio::sync::mpsc;
 
 const USAGE: &str = "usage:
-  tether-test pair <setup string> <pairing file>
+  tether-test pair <setup key> <pairing file>
   tether-test listen <pairing file>
   tether-test phone <pairing code> <phone key file> <text>
   tether-test unpair <pairing file>
@@ -74,8 +73,8 @@ fn phone_keys(path: &str) -> Result<KeyPair, Box<dyn std::error::Error>> {
 async fn command(arguments: &[String]) -> Outcome {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match words.as_slice() {
-        ["pair", setup, file] => {
-            let pairing = Pairing::create(&SetupString::parse(setup)?).await?;
+        ["pair", key, file] => {
+            let pairing = Pairing::create(&SetupKey::parse(key)?).await?;
             save(file, &pairing)?;
             println!("{}", pairing.code().encode());
         }
@@ -204,7 +203,7 @@ async fn command(arguments: &[String]) -> Outcome {
             record::record(listen, relay, file, frame.parse()?).await?;
         }
         ["unpair", file] => {
-            load(file)?.revoke().await?;
+            load(file)?.leave().await?;
             fs::remove_file(file)?;
         }
         _ => return Err(USAGE.into()),

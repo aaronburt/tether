@@ -54,8 +54,8 @@
           <form id="setup-form" class="card">
             <h1>Connect this PC to your relay</h1>
             <p>Your phone's notifications travel through it, encrypted.</p>
-            <label for="setup-string">Setup string from your relay</label>
-            <textarea id="setup-string" rows="4" required spellcheck="false" placeholder="Paste it here"></textarea>
+            <label for="setup-key">Setup key from your relay's page</label>
+            <textarea id="setup-key" rows="4" required spellcheck="false" placeholder="Paste it here"></textarea>
             <button id="setup-submit" type="submit" class="primary">Continue</button>
           </form>
         </section>
@@ -160,8 +160,8 @@
               <div>
                 <strong id="relay-state"></strong>
                 <p id="relay"></p>
-                <p id="relay-warning" class="warning" hidden>This relay uses ws://, which sends your relay key and channel token unencrypted. Use wss:// outside a trusted LAN. Notifications and calls stay encrypted by Noise.</p>
-                <p>To use a different relay, unpair and paste its setup string.</p>
+                <p id="relay-warning" class="warning" hidden>This relay uses ws://, which sends your channel token unencrypted. Use wss:// outside a trusted LAN. Notifications and calls stay encrypted by Noise.</p>
+                <p>To use a different relay, unpair and paste a setup key from it.</p>
               </div>
             </div>
             <h2>Pop-ups</h2>

@@ -10,8 +10,8 @@ broker app with the MQTT integration.
    **Repositories** and add `https://github.com/aaronburt/tether`.
 2. Install **Tether**.
 3. Under **Configuration**, enter a Mosquitto username and password.
-4. Start it, open its web page and paste your relay's setup string, the one
-   printed by `tether-relay setup`.
+4. On your relay's `/admin` page, create a setup key for Home Assistant. Start
+   the app, open its web page and paste the key.
 5. In the Tether app on your phone, scan the QR code. The phone lists it as
    **Home Assistant**.
 
@@ -41,12 +41,6 @@ The page shows whether ringing, location and Do not disturb control are switched
 on, which apps have sent notifications since the app started, and how many calls
 it has received. It links to the Home Assistant device made for the phone and
 lists its entities.
-
-## Managing devices
-
-The web page lists every device on your relay, lets you rename or remove them,
-and shows the setup string for adding a new one. This needs an up-to-date relay.
-Anyone who can open the page can do all of this.
 
 ## Forgetting the pairing
 

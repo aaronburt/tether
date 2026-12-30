@@ -12,27 +12,29 @@ HTTPS, such as Caddy or Traefik. No proxy is included.
 git clone https://github.com/aaronburt/tether
 cd tether/server
 echo "TETHER_PUBLIC_URL=wss://relay.example.com" > .env
+echo "TETHER_ADMIN_PASSWORD=a-long-random-password-from-your-password-manager" >> .env
 docker compose up -d
-docker compose exec relay tether-relay setup
 ```
 
-The last command prints the setup string to paste into the desktop app. Treat it
-like a password: anyone who has it can register channels on your relay.
+Use your own password of at least 16 characters.
 
 The relay listens on `127.0.0.1:8080`, so the proxy must run on the same machine.
 
-## Managing devices in a browser
+## Adding and removing devices
 
-Add a password of at least 16 characters to `server/.env`, then run
-`docker compose up -d`:
+Open `https://relay.example.com/admin` and sign in with the password. Name a new
+PC or Home Assistant and choose **Create setup key**, then paste the key into
+that device. A key works once, for one device, and is shown only when you create
+it. The same page renames and removes devices. It cannot see what they send.
+Only use it over HTTPS.
 
-```
-TETHER_ADMIN_PASSWORD=a-long-random-password-from-your-password-manager
-```
+This page is the only way to add a device. Without `TETHER_ADMIN_PASSWORD`,
+paired devices keep working and nothing new can be added.
 
-Open `https://relay.example.com/admin`. The page shows the setup string for a
-new device and lets you rename or remove paired ones. Only use it over HTTPS.
-Existing installs need the new `compose.yaml`, so run `git pull` first.
+Upgrading from a relay that printed a setup string: run `git pull` for the new
+`compose.yaml`, set the password, then update the relay and your apps. Paired
+devices stay paired. An app that has not been updated cannot unpair itself, so
+remove it on this page.
 
 ## Reverse proxy
 
@@ -57,8 +59,7 @@ Put these in `server/.env`.
 | --- | --- |
 | `TETHER_PUBLIC_URL` | Address your devices use. Required. |
 | `TETHER_PORT` | Port on this machine. Default 8080. |
-| `TETHER_ADMIN_PASSWORD` | Turns on the page at `/admin`. At least 16 characters. |
-| `TETHER_RELAY_KEY` | Your own relay key: 32 random bytes in unpadded base64url. Left empty, the relay makes one on first start and keeps it in the `data` volume. |
+| `TETHER_ADMIN_PASSWORD` | Password for `/admin`, needed to add devices. At least 16 characters. |
 
 ## Update
 

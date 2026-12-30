@@ -16,16 +16,17 @@ read them.
 
 | Value | Made by | Held by | Purpose |
 | --- | --- | --- | --- |
-| Relay key | Relay, on first start | Relay (hash in memory, key in its data volume or environment), desktop | Lets a desktop register, list, name and revoke channels |
+| Admin password | The owner | Owner, relay (hash in memory, password in its environment) | Adds, lists, names and removes channels on `/admin` |
+| Setup key token | Relay, when the owner adds a device | Owner until it is pasted, relay (hashed) | Claims one new channel, once |
 | Channel ID and token | Relay | Desktop, phone, relay (token hashed) | Join one channel |
 | Desktop keypair | Desktop, per pairing | Desktop; the phone gets the public key | Identifies the desktop |
 | Pre-shared secret | Desktop, per pairing | Desktop, phone | Proves the phone had the QR code |
 | Phone keypair | Phone, per desktop | Phone; the desktop gets the public key | Identifies the phone |
 
-The setup string (`tether-setup:1:...`) carries the relay address and relay key.
+The setup key (`tether-key:1:...`) carries the relay address, channel ID and a
+one-time token.
 The pairing code in the QR (`tether-pair:1:...`) carries the relay address,
-channel ID, channel token, desktop public key and pre-shared secret. It never
-carries the relay key.
+channel ID, channel token, desktop public key and pre-shared secret.
 
 The desktop keeps its pairing in Windows Credential Manager. The phone keeps its
 list of pairings in a file encrypted with an Android Keystore key. On Android,
@@ -34,47 +35,48 @@ is accepted for milestone 1.
 
 ## Pairing
 
-1. The relay prints a setup string.
-2. It is pasted into the desktop, which registers and receives a new channel ID
-   and token.
-3. The desktop shows the pairing code as a QR code.
+1. The owner adds a device on the relay's `/admin` page. The relay makes a
+   channel and shows its setup key once.
+2. The key is pasted into the desktop, which sends `claim`. The relay answers
+   `claimed` with a new channel token and forgets the one in the key. Until then
+   the channel accepts no `join`, and after it the key claims nothing.
+3. The desktop makes its keypair and pre-shared secret and shows the pairing
+   code as a QR code.
 4. The phone scans it and makes a new keypair for that desktop.
 5. After the first encrypted `hello` decrypts, the desktop saves the phone's
    public key, stops showing the code and refuses any other key.
 
-Unpairing on the desktop revokes the channel on the relay and forgets the keys.
-Unpairing on the phone only forgets them on the phone.
+Unpairing on the desktop sends `leave` with its own channel ID and token, which
+removes that channel, and forgets the keys. Unpairing on the phone only forgets
+them on the phone.
 
 ## Services
 
 A service such as the [Home Assistant agent](../agent/README.md) pairs exactly
-like a desktop: from the setup string, with its own channel, keys and QR code.
-It therefore holds the relay key, as a desktop does. Its `welcome` also carries
-`name:<display name>` (at most 27 bytes, no control characters), which the
-phone shows for that pairing until the user renames it. It only asks for the
-features it uses (`calls`, `ring`, `location`, `dnd`). The relay does nothing
-new, and no service-specific behaviour is in the phone, the desktop or the
-relay.
+like a desktop: from its own setup key, with its own channel, keys and QR code.
+Its `welcome` also carries `name:<display name>` (at most 27 bytes, no control
+characters), which the phone shows for that pairing until the user renames it.
+It only asks for the features it uses (`calls`, `ring`, `location`, `dnd`). No
+service-specific behaviour is in the phone, the desktop or the relay.
 
 ## Managing devices
 
-Holding the relay key, a client may also send `list`, which answers with every
-channel's ID, name, time added and whether a phone or desktop is connected, and
-`label`, which names a channel (at most 40 characters, no control characters).
-Each gets one answer and the connection closes. So anyone with the setup string,
-which every paired desktop and service holds, can list, rename and revoke any
-channel. Names are stored unencrypted on the relay, and channel tokens are never
-listed.
+Clients cannot add, list, name or remove channels; they can only `claim`,
+`leave` and `join` a channel whose token they hold. The relay serves a page at
+`/admin` when `TETHER_ADMIN_PASSWORD` is set to at least 16 characters, and
+answers 404 otherwise. It adds channels, lists each one's ID, name, time added,
+whether its setup key is still unused and whether a phone or desktop is
+connected, names them (at most 40 characters, no control characters) and removes
+them. It cannot read what they send. Names are stored unencrypted on the relay,
+and channel tokens are never listed. Every request carries the password; there
+are no cookies or sessions. Wrong passwords are logged and not rate limited, so
+the password should be long and random. The password and new setup keys travel
+in plaintext unless a reverse proxy provides HTTPS.
 
-The relay also serves a page at `/admin` when `TETHER_ADMIN_PASSWORD` is set to
-at least 16 characters, and answers 404 otherwise. The page shows the setup
-string and lists, renames and removes channels. Every request carries the
-password; there are no cookies or sessions. Wrong passwords are logged and not
-rate limited, so the password should be long and random. The password and setup
-string travel in plaintext unless a reverse proxy provides HTTPS.
+A phone holds the channel token from the pairing code, so it could also `leave`
+that channel, which affects no other.
 
-The Home Assistant app offers the same list, names and removal on its own page,
-using the relay key it already holds.
+Channels made by an earlier relay keep their tokens and need no new pairing.
 
 ## Connection
 
@@ -90,9 +92,8 @@ using the relay key it already holds.
 
 Failed connections are retried with a delay that doubles up to 60 seconds.
 `wss://` is the normal transport. `ws://` is for a LAN or development; over
-`ws://`, Noise still encrypts every session frame, but `relay_key` (during
-register and revoke) and the channel `token` (during join) travel in plaintext
-JSON. Android keeps `usesCleartextTraffic` enabled so LAN and development
+`ws://`, Noise still encrypts every session frame, but the channel `token`
+(during claim, leave and join) travels in plaintext JSON. Android keeps `usesCleartextTraffic` enabled so LAN and development
 `ws://` relays continue to work.
 
 ## Messages

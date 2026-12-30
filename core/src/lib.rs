@@ -19,12 +19,12 @@ pub use message::{
     NOTIFICATION_PULL, Notification, NotificationRef, RING, SCREEN, SCREEN_CONTROL, ScreenControl,
     ScreenFrameChunk, ScreenState, ScreenStatus,
 };
-pub use pairing::{PairingCode, SetupString};
+pub use pairing::{PairingCode, SetupKey};
 pub use phone::{
     DesktopSummary, LinkState, PhoneChannel, PhoneKeys, Step, generate_phone_keys,
     read_pairing_code,
 };
-pub use relay::{ChannelSummary, ClientRequest, MAX_LABEL, Refusal, RelayEvent, valid_label};
+pub use relay::{ClientRequest, Refusal, RelayEvent};
 
 pub const PROTOCOL_VERSION: u8 = 1;
 
