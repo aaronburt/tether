@@ -715,6 +715,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 photo_status = Some(inner.photos.status());
                 publish_view = false;
             }
+            Update::File(_) => {}
             Update::Call(call) => {
                 inner.calls.retain(|entry| entry.key != call.key);
                 inner.calls.push(CallView {

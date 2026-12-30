@@ -1,4 +1,5 @@
 mod desktop;
+mod files;
 mod pairing;
 mod phone;
 mod photos;
@@ -8,9 +9,10 @@ mod socket;
 mod vault;
 
 pub use desktop::{
-    FindCommand, ReplyCommand, Status, Timing, Update, run, run_service,
+    FindCommand, ReplyCommand, Status, Timing, Update, run, run_service, run_with_files,
     run_with_notification_refresh,
 };
+pub use files::{FileAccess, FileCommand, FileUpdate, safe_file_name};
 pub use pairing::Pairing;
 pub use phone::TestPhone;
 pub use photos::{PhotoCommand, PhotoUpdate};

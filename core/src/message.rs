@@ -2,7 +2,8 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Error, MAX_PHOTO_CHUNKS, MAX_PLAINTEXT, MAX_THUMBNAIL, PHOTO_CHUNK, PHOTO_WINDOW, Photo, Role,
+    Error, FILE_CHUNK, FILE_WINDOW, MAX_FILE_BYTES, MAX_FILE_CHUNKS, MAX_PHOTO_CHUNKS,
+    MAX_PLAINTEXT, MAX_THUMBNAIL, PHOTO_CHUNK, PHOTO_WINDOW, Photo, Role, file_name_fits,
 };
 
 pub(crate) const MAX_KEY: usize = 512;
@@ -72,6 +73,15 @@ fn thumbnail_of(encoded: &str) -> Option<Vec<u8>> {
 fn photo_chunk_of(encoded: &str) -> Option<Vec<u8>> {
     let bytes = STANDARD.decode(encoded).ok()?;
     (!bytes.is_empty() && bytes.len() <= PHOTO_CHUNK).then_some(bytes)
+}
+
+fn file_chunk_of(encoded: &str) -> Option<Vec<u8>> {
+    let bytes = STANDARD.decode(encoded).ok()?;
+    (!bytes.is_empty() && bytes.len() <= FILE_CHUNK).then_some(bytes)
+}
+
+fn is_sha256(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn unit_coord(value: f64) -> bool {
@@ -154,6 +164,16 @@ pub enum ReplyResult {
     Gone,
     Off,
     Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum FileResult {
+    Saved,
+    Off,
+    NoSpace,
+    Failed,
+    Cancelled,
 }
 
 fn key_fits(key: &str) -> bool {
@@ -694,6 +714,41 @@ pub enum Message {
     },
     #[serde(rename = "photos.failed")]
     PhotosFailed { id: MessageId, of: MessageId },
+    #[serde(rename = "file.state")]
+    FileState { id: MessageId, receive: bool },
+    #[serde(rename = "file.offer")]
+    FileOffer {
+        id: MessageId,
+        file: MessageId,
+        name: String,
+        size: u64,
+    },
+    #[serde(rename = "file.get")]
+    FileGet {
+        id: MessageId,
+        file: MessageId,
+        from: u32,
+        count: u16,
+    },
+    #[serde(rename = "file.chunk")]
+    FileChunk {
+        id: MessageId,
+        file: MessageId,
+        chunk: u32,
+        data: String,
+    },
+    #[serde(rename = "file.digest")]
+    FileDigest {
+        id: MessageId,
+        file: MessageId,
+        sha256: String,
+    },
+    #[serde(rename = "file.end")]
+    FileEnd {
+        id: MessageId,
+        file: MessageId,
+        result: FileResult,
+    },
 }
 
 fn cut(mut text: String, max: usize) -> String {
@@ -1119,6 +1174,64 @@ impl Message {
         screen_chunk_of(encoded, chunk)
     }
 
+    pub fn file_state(receive: bool) -> Result<Self, Error> {
+        Ok(Self::FileState {
+            id: MessageId::generate()?,
+            receive,
+        })
+    }
+
+    pub fn file_offer(file: MessageId, name: String, size: u64) -> Result<Self, Error> {
+        let message = Self::FileOffer {
+            id: MessageId::generate()?,
+            file,
+            name,
+            size,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn file_get(file: MessageId, from: u32, count: u16) -> Result<Self, Error> {
+        let message = Self::FileGet {
+            id: MessageId::generate()?,
+            file,
+            from,
+            count,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn file_chunk(file: MessageId, chunk: u32, data: &[u8]) -> Result<Self, Error> {
+        Ok(Self::FileChunk {
+            id: MessageId::generate()?,
+            file,
+            chunk,
+            data: STANDARD.encode(data),
+        })
+    }
+
+    pub fn file_digest(file: MessageId, sha256: String) -> Result<Self, Error> {
+        Ok(Self::FileDigest {
+            id: MessageId::generate()?,
+            file,
+            sha256,
+        })
+    }
+
+    pub fn file_end(file: MessageId, result: FileResult) -> Result<Self, Error> {
+        Ok(Self::FileEnd {
+            id: MessageId::generate()?,
+            file,
+            result,
+        })
+    }
+
+    pub fn file_chunk_bytes(encoded: &str) -> Option<Vec<u8>> {
+        file_chunk_of(encoded)
+    }
+
     pub fn icon_bytes(png: &str) -> Option<Vec<u8>> {
         png_of(png)
     }
@@ -1170,7 +1283,24 @@ impl Message {
             | Self::PhotosComplete { id, .. }
             | Self::PhotosGet { id, .. }
             | Self::PhotosChunk { id, .. }
-            | Self::PhotosFailed { id, .. } => id,
+            | Self::PhotosFailed { id, .. }
+            | Self::FileState { id, .. }
+            | Self::FileOffer { id, .. }
+            | Self::FileGet { id, .. }
+            | Self::FileChunk { id, .. }
+            | Self::FileDigest { id, .. }
+            | Self::FileEnd { id, .. } => id,
+        }
+    }
+
+    pub fn may_come_from(&self, role: Role) -> bool {
+        match self {
+            Self::FileOffer { .. }
+            | Self::FileGet { .. }
+            | Self::FileChunk { .. }
+            | Self::FileDigest { .. }
+            | Self::FileEnd { .. } => true,
+            other => other.sender() == role,
         }
     }
 
@@ -1310,6 +1440,18 @@ impl Message {
                     && chunk < total
                     && photo_chunk_of(data).is_some()
             }
+            Self::FileState { .. } => true,
+            Self::FileOffer {
+                file, name, size, ..
+            } => file.is_valid() && file_name_fits(name) && *size <= MAX_FILE_BYTES,
+            Self::FileGet {
+                file, from, count, ..
+            } => file.is_valid() && *from <= MAX_FILE_CHUNKS && (1..=FILE_WINDOW).contains(count),
+            Self::FileChunk {
+                file, chunk, data, ..
+            } => file.is_valid() && *chunk < MAX_FILE_CHUNKS && file_chunk_of(data).is_some(),
+            Self::FileDigest { file, sha256, .. } => file.is_valid() && is_sha256(sha256),
+            Self::FileEnd { file, .. } => file.is_valid(),
         };
         if fits && self.id().is_valid() {
             Ok(())
@@ -1453,6 +1595,56 @@ mod tests {
             format!(r#"{{"type":"text.send","id":"{id}","text":" "}}"#),
             format!(r#"{{"type":"text.send","id":"{id}","text":"x","open":true}}"#),
             format!(r#"{{"type":"text.received","id":"{id}","of":"short","accepted":true}}"#),
+        ] {
+            assert_eq!(Message::decode(bad.as_bytes()), Err(Error::InvalidMessage));
+        }
+    }
+
+    #[test]
+    fn file_messages_are_bounded_and_fit_one_frame() {
+        let file = MessageId::generate().unwrap();
+        let whole = vec![0xff; FILE_CHUNK];
+        for message in [
+            Message::file_offer(file.clone(), "\"".repeat(255), MAX_FILE_BYTES).unwrap(),
+            Message::file_get(file.clone(), MAX_FILE_CHUNKS, FILE_WINDOW).unwrap(),
+            Message::file_chunk(file.clone(), MAX_FILE_CHUNKS - 1, &whole).unwrap(),
+            Message::file_digest(file.clone(), "a1".repeat(32)).unwrap(),
+            Message::file_end(file.clone(), FileResult::NoSpace).unwrap(),
+        ] {
+            assert_eq!(
+                Message::decode(&message.encode().unwrap()).unwrap(),
+                message
+            );
+            assert!(message.may_come_from(Role::Phone) && message.may_come_from(Role::Desktop));
+        }
+        let state = Message::file_state(true).unwrap();
+        assert!(state.may_come_from(Role::Phone) && !state.may_come_from(Role::Desktop));
+
+        for message in [
+            Message::file_offer(file.clone(), "a".into(), MAX_FILE_BYTES + 1),
+            Message::file_offer(file.clone(), "../a".into(), 1),
+            Message::file_get(file.clone(), 0, 0),
+            Message::file_get(file.clone(), 0, FILE_WINDOW + 1),
+            Message::file_get(file.clone(), MAX_FILE_CHUNKS + 1, 1),
+        ] {
+            assert_eq!(message, Err(Error::InvalidMessage));
+        }
+        for message in [
+            Message::file_chunk(file.clone(), 0, &[]).unwrap(),
+            Message::file_chunk(file.clone(), 0, &vec![0; FILE_CHUNK + 1]).unwrap(),
+            Message::file_chunk(file.clone(), MAX_FILE_CHUNKS, &whole).unwrap(),
+            Message::file_digest(file, "A1".repeat(32)).unwrap(),
+        ] {
+            assert_eq!(message.encode(), Err(Error::InvalidMessage));
+        }
+        let id = "0".repeat(32);
+        for bad in [
+            format!(r#"{{"type":"file.get","id":"{id}","file":"x","from":0,"count":1}}"#),
+            format!(r#"{{"type":"file.get","id":"{id}","file":"{id}","from":-1,"count":1}}"#),
+            format!(r#"{{"type":"file.end","id":"{id}","file":"{id}","result":"maybe"}}"#),
+            format!(
+                r#"{{"type":"file.offer","id":"{id}","file":"{id}","name":"a","size":1,"path":"b"}}"#
+            ),
         ] {
             assert_eq!(Message::decode(bad.as_bytes()), Err(Error::InvalidMessage));
         }

@@ -54,6 +54,7 @@ fn unacknowledged_messages_are_capped_and_a_forged_reply_is_refused() {
         })
     );
     let (mut session, _, _) = pending.confirm(sent(&secured)).unwrap();
+    received(&mut session, &secured[1..]);
 
     for _ in 0..150 {
         let steps = channel.notify(note());

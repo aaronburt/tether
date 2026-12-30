@@ -5,15 +5,16 @@ use std::{
 
 use crate::{
     CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallState, ClientRequest, DISMISS, DND,
-    DndState, Error, FindState, ICONS, Initiator, KeyPair, LOCATION, LocationFix,
-    MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS, MAX_PHOTO_BYTES,
-    MAX_PHOTOS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES,
-    MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL,
-    Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK, PHOTOS, PROTOCOL_VERSION,
-    PairingCode, PhoneStatus, Photo, PublicKey, REPLY, RING, Refusal, RelayEvent, ReplyResult,
-    Role, SCREEN, SCREEN_CONTROL, SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenState,
-    ScreenStatus, Secret, Session,
+    DndState, Error, FILES, FileResult, FindState, ICONS, Initiator, KeyPair, LOCATION,
+    LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS,
+    MAX_PHOTO_BYTES, MAX_PHOTOS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION,
+    MAX_SCREEN_FRAME_BYTES, MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX,
+    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK, PHOTOS,
+    PROTOCOL_VERSION, PairingCode, PhoneStatus, Photo, PublicKey, REPLY, RING, Refusal, RelayEvent,
+    ReplyResult, Role, SCREEN, SCREEN_CONTROL, SHARE_TEXT, ScreenControl, ScreenFrameChunk,
+    ScreenState, ScreenStatus, Secret, Session,
     message::{JPEG_SOI, MAX_KEY},
+    phone_files::PhoneFiles,
 };
 
 const UNACKNOWLEDGED: usize = 100;
@@ -97,6 +98,32 @@ pub enum Step {
     },
     TextDelivered {
         token: u64,
+    },
+    ReadFile {
+        token: u64,
+        offset: u64,
+        length: u32,
+    },
+    FileSent {
+        token: u64,
+        result: FileResult,
+    },
+    CreateFile {
+        file: String,
+        name: String,
+        size: u64,
+    },
+    WriteFile {
+        file: String,
+        data: Vec<u8>,
+        received: u64,
+    },
+    FinishFile {
+        file: String,
+    },
+    DropFile {
+        file: String,
+        result: FileResult,
     },
     Reconnect,
 }
@@ -202,6 +229,7 @@ fn failed_frame(session: &mut Session, of: MessageId) -> Vec<Step> {
 struct State {
     link: Link,
     photos: PhotoShare,
+    files: PhoneFiles,
     unacknowledged: VecDeque<Message>,
     icons: HashMap<String, Vec<u8>>,
     can_dismiss: bool,
@@ -368,6 +396,7 @@ const FEATURES: &[&str] = &[
     SHARE_TEXT,
     PHOTOS,
     CALL_CONTROL,
+    FILES,
 ];
 
 fn newly(agreed: &mut bool, features: &[String], name: &str) -> bool {
@@ -433,6 +462,7 @@ impl PhoneChannel {
             state: Mutex::new(State {
                 link: Link::Idle,
                 photos: PhotoShare::default(),
+                files: PhoneFiles::default(),
                 unacknowledged: VecDeque::new(),
                 icons: HashMap::new(),
                 can_dismiss: false,
@@ -540,6 +570,7 @@ impl PhoneChannel {
                     state.texts_sent.clear();
                     state.photos.wanted = false;
                     state.photos.forget();
+                    state.files.disconnected();
                     state.link = Link::Secured(Box::new(session));
                     steps
                 }
@@ -740,6 +771,17 @@ impl PhoneChannel {
                     state.link = Link::Secured(session);
                     steps
                 }
+                Ok(
+                    message @ (Message::FileOffer { .. }
+                    | Message::FileGet { .. }
+                    | Message::FileChunk { .. }
+                    | Message::FileDigest { .. }
+                    | Message::FileEnd { .. }),
+                ) if state.files.is_agreed() => {
+                    let steps = state.files.receive(&mut session, message);
+                    state.link = Link::Secured(session);
+                    steps
+                }
                 Ok(Message::Welcome { features, .. }) => {
                     let State {
                         unacknowledged,
@@ -773,6 +815,7 @@ impl PhoneChannel {
                         receives_text,
                         desktop_shares_text,
                         photos,
+                        files,
                         ..
                     } = &mut *state;
                     newly(can_dismiss, &features, DISMISS);
@@ -834,6 +877,9 @@ impl PhoneChannel {
                     }
                     if newly(&mut photos.wanted, &features, PHOTOS) && photos.available {
                         steps.extend(photos.state_frame(&mut session));
+                    }
+                    if !files.is_agreed() && features.iter().any(|feature| feature == FILES) {
+                        steps.extend(files.agree(&mut session));
                     }
                     state.link = Link::Secured(session);
                     steps
@@ -1182,6 +1228,52 @@ impl PhoneChannel {
         photos.window(session, read)
     }
 
+    pub fn allow_files(&self, allowed: bool) -> Vec<Step> {
+        self.files(|files, session| files.allow(session, allowed))
+    }
+
+    pub fn takes_files(&self) -> bool {
+        let state = self.state();
+        matches!(state.link, Link::Secured(_)) && state.files.is_agreed()
+    }
+
+    pub fn send_file(&self, token: u64, name: String, size: u64) -> Vec<Step> {
+        self.files(|files, session| files.send(session, token, &name, size))
+    }
+
+    pub fn cancel_sending(&self, token: u64) -> Vec<Step> {
+        self.files(|files, session| files.cancel_sending(session, token))
+    }
+
+    pub fn file_read(&self, token: u64, offset: u64, data: Option<Vec<u8>>) -> Vec<Step> {
+        self.files(|files, session| files.read(session, token, offset, data.as_deref()))
+    }
+
+    pub fn file_created(&self, file: String, problem: Option<FileResult>) -> Vec<Step> {
+        self.files(|files, session| files.created(session, &file, problem))
+    }
+
+    pub fn file_written(&self, file: String, problem: Option<FileResult>) -> Vec<Step> {
+        self.files(|files, session| files.written(session, &file, problem))
+    }
+
+    pub fn file_finished(&self, file: String, problem: Option<FileResult>) -> Vec<Step> {
+        self.files(|files, session| files.finished(session, &file, problem))
+    }
+
+    pub fn cancel_receiving(&self, file: String) -> Vec<Step> {
+        self.files(|files, session| files.cancel_receiving(session, &file))
+    }
+
+    pub fn check_files(&self) -> Vec<Step> {
+        let mut state = self.state();
+        let State { link, files, .. } = &mut *state;
+        match link {
+            Link::Secured(session) => files.check(session),
+            _ => Vec::new(),
+        }
+    }
+
     pub fn located(&self, request: String, fix: Option<LocationFix>) -> Vec<Step> {
         let mut state = self.state();
         let State {
@@ -1341,6 +1433,19 @@ impl PhoneChannel {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn files(
+        &self,
+        act: impl FnOnce(&mut PhoneFiles, Option<&mut Session>) -> Vec<Step>,
+    ) -> Vec<Step> {
+        let mut state = self.state();
+        let State { link, files, .. } = &mut *state;
+        let session = match link {
+            Link::Secured(session) if files.is_agreed() => Some(&mut **session),
+            _ => None,
+        };
+        act(files, session)
     }
 
     fn greet(&self) -> Vec<Step> {

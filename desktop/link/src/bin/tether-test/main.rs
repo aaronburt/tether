@@ -1,6 +1,11 @@
 mod record;
 
-use std::{env, fs, process::ExitCode, time::Duration};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::Duration,
+};
 
 use sha2::{Digest, Sha256};
 use tether_core::{
@@ -8,20 +13,24 @@ use tether_core::{
     Secret, SetupKey,
 };
 use tether_link::{
-    FindCommand, Pairing, PhotoCommand, PhotoUpdate, TestPhone, Timing, Update, run,
+    FileAccess, FileCommand, FileUpdate, FindCommand, Pairing, PhotoCommand, PhotoUpdate,
+    TestPhone, Timing, Update, run_with_files,
 };
 use tokio::sync::mpsc;
 
 const USAGE: &str = "usage:
   tether-test pair <setup key> <pairing file>
-  tether-test listen <pairing file>
+  tether-test listen <pairing file> <download folder>
   tether-test phone <pairing code> <phone key file> <text>
   tether-test unpair <pairing file>
   tether-test record <listen address> <relay url> <recording> <frame to alter>";
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 
-fn hex_sha256(input: &str) -> String {
+const FILE_TO_SEND: &str = "tether-e2e-from-desktop.txt";
+const LINES_TO_SEND: usize = 60_000;
+
+fn hex_sha256(input: impl AsRef<[u8]>) -> String {
     Sha256::digest(input)
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -29,7 +38,7 @@ fn hex_sha256(input: &str) -> String {
 }
 
 fn hash(n: &Notification) -> String {
-    hex_sha256(&format!("{}\0{}\0{}", n.app, n.title, n.text))
+    hex_sha256(format!("{}\0{}\0{}", n.app, n.title, n.text))
 }
 
 fn call_kind(kind: &CallKind) -> &'static str {
@@ -45,7 +54,7 @@ fn call_kind(kind: &CallKind) -> &'static str {
 }
 
 fn call_hash(call: &CallEntry) -> String {
-    hex_sha256(&format!(
+    hex_sha256(format!(
         "{}\0{}\0{}\0{}\0{}",
         call.key,
         call_kind(&call.kind),
@@ -73,6 +82,16 @@ fn phone_keys(path: &str) -> Result<KeyPair, Box<dyn std::error::Error>> {
     Ok(keys)
 }
 
+fn write_file_to_send(folder: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let content: String = (0..LINES_TO_SEND)
+        .map(|line| format!("tether-secret-phrase from the desktop {line}\n"))
+        .collect();
+    let path = folder.join(FILE_TO_SEND);
+    fs::write(&path, &content)?;
+    println!("file_hash sent {} {}", content.len(), hex_sha256(&content));
+    Ok(path)
+}
+
 async fn command(arguments: &[String]) -> Outcome {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match words.as_slice() {
@@ -81,9 +100,22 @@ async fn command(arguments: &[String]) -> Outcome {
             save(file, &pairing)?;
             println!("{}", pairing.code().encode());
         }
-        ["listen", file] => {
+        ["listen", file, folder] => {
             let (updates, mut received) = mpsc::channel(64);
-            tokio::spawn(run(load(file)?, updates, Timing::default()));
+            let downloads = Path::new(folder).join("downloads");
+            fs::create_dir_all(&downloads)?;
+            let (files, commands) = mpsc::channel(4);
+            tokio::spawn(run_with_files(
+                load(file)?,
+                updates,
+                Timing::default(),
+                mpsc::channel(1).1,
+                FileAccess {
+                    folder: downloads,
+                    commands,
+                },
+            ));
+            let mut file_sent = false;
             let mut finder: Option<mpsc::Sender<FindCommand>> = None;
             let (mut located, mut rung, mut stopped) = (false, false, false);
             let mut dnd_control: Option<mpsc::Sender<bool>> = None;
@@ -211,14 +243,9 @@ async fn command(arguments: &[String]) -> Outcome {
                                     photos.send(PhotoCommand::Fetch(newest.id)).await?;
                                 }
                             }
-                            PhotoUpdate::Data { bytes, .. } => println!(
-                                "photo_hash {} {}",
-                                bytes.len(),
-                                Sha256::digest(&bytes)
-                                    .iter()
-                                    .map(|byte| format!("{byte:02x}"))
-                                    .collect::<String>()
-                            ),
+                            PhotoUpdate::Data { bytes, .. } => {
+                                println!("photo_hash {} {}", bytes.len(), hex_sha256(&bytes))
+                            }
                             PhotoUpdate::List(None) => println!("photos unlisted"),
                             PhotoUpdate::Failed { .. } => println!("photo failed"),
                             PhotoUpdate::Progress { .. } => {}
@@ -252,6 +279,32 @@ async fn command(arguments: &[String]) -> Outcome {
                             control.send((incoming.call, action)).await?;
                         }
                     }
+                    Update::File(update) => match update {
+                        FileUpdate::Allowed(allowed) => {
+                            println!("files allowed={allowed}");
+                            if allowed && !file_sent {
+                                file_sent = true;
+                                let path = write_file_to_send(Path::new(folder))?;
+                                files.send(FileCommand::Send { token: 1, path }).await?;
+                            }
+                        }
+                        FileUpdate::Sent { result, .. } => println!("file sent {result:?}"),
+                        FileUpdate::Received {
+                            result: Ok(path), ..
+                        } => {
+                            let content = fs::read(&path)?;
+                            println!(
+                                "file_hash received {} {}",
+                                content.len(),
+                                hex_sha256(&content)
+                            );
+                        }
+                        FileUpdate::Received {
+                            result: Err(result),
+                            ..
+                        } => println!("file not received {result:?}"),
+                        FileUpdate::Sending { .. } | FileUpdate::Receiving { .. } => {}
+                    },
                     Update::ScreenCommands(_) => {}
                     Update::TextSender(sender) => texts = Some(sender),
                     Update::TextReceive(receive) => {
