@@ -1,6 +1,7 @@
 Unicode true
 !include MUI2.nsh
 !include LogicLib.nsh
+!include FileFunc.nsh
 !include WinVer.nsh
 !include x64.nsh
 
@@ -25,13 +26,18 @@ VIAddVersionKey FileVersion "${VERSION}"
 VIAddVersionKey FileDescription "${NAME} installer"
 VIAddVersionKey LegalCopyright ""
 
+Var Passive
+Var Restart
+
 !define MUI_ICON "app/icons/icon.ico"
 !define MUI_UNICON "app/icons/icon.ico"
 !define MUI_WELCOMEPAGE_TEXT "This installs ${NAME} ${VERSION} for your Windows account.$\r$\n$\r$\nIt runs beside Tether and does not change it. If ${NAME} is open, it closes first."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${PROGRAM}"
 !define MUI_FINISHPAGE_RUN_TEXT "Open ${NAME}"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenPassive
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenPassive
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -57,7 +63,27 @@ VIAddVersionKey LegalCopyright ""
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${NAME}"
 !macroend
 
+Function SkipWhenPassive
+  ${If} $Passive == yes
+    Abort
+  ${EndIf}
+FunctionEnd
+
+!macro READ_OPTION NAME VARIABLE
+  ClearErrors
+  ${GetOptions} $R0 "${NAME}" $R1
+  ${IfNot} ${Errors}
+    StrCpy ${VARIABLE} yes
+  ${EndIf}
+!macroend
+
 Function .onInit
+  ${GetParameters} $R0
+  !insertmacro READ_OPTION "/P" $Passive
+  !insertmacro READ_OPTION "/R" $Restart
+  ${If} $Passive == yes
+    SetAutoClose true
+  ${EndIf}
   ${IfNot} ${RunningX64}
   ${OrIfNot} ${AtLeastWin10}
   ${OrIfNot} ${AtLeastBuild} 17763
@@ -66,6 +92,12 @@ Function .onInit
     Quit
   ${EndIf}
   !insertmacro CHOOSE_FOLDER
+FunctionEnd
+
+Function .onInstSuccess
+  ${If} $Restart == yes
+    Exec '"$INSTDIR\${PROGRAM}"'
+  ${EndIf}
 FunctionEnd
 
 Function un.onInit

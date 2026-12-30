@@ -7,7 +7,7 @@ use rustls::crypto::CryptoProvider;
 use tokio::runtime::Runtime;
 pub use tokio::task::JoinHandle;
 
-use crate::{ReplyEvent, ScreenFrameEvent, Shared};
+use crate::{Release, ReplyEvent, ScreenFrameEvent, Shared};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -70,6 +70,7 @@ impl Identity {
 struct Host {
     shared: Shared,
     identity: Identity,
+    release: Release,
     events: Box<dyn Fn(Event) + Send + Sync>,
 }
 
@@ -77,10 +78,15 @@ struct Host {
 pub struct AppHandle(Arc<Host>);
 
 impl AppHandle {
-    pub(crate) fn new(identity: Identity, events: impl Fn(Event) + Send + Sync + 'static) -> Self {
+    pub(crate) fn new(
+        identity: Identity,
+        release: Release,
+        events: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Self {
         Self(Arc::new(Host {
             shared: Shared::default(),
             identity,
+            release,
             events: Box::new(events),
         }))
     }
@@ -91,6 +97,10 @@ impl AppHandle {
 
     pub fn identity(&self) -> &Identity {
         &self.0.identity
+    }
+
+    pub fn release(&self) -> &Release {
+        &self.0.release
     }
 
     pub(crate) fn emit(&self, event: Event) {
@@ -124,9 +134,9 @@ pub fn spawn<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) 
     runtime().spawn(work)
 }
 
-pub async fn settled(
-    work: impl Future<Output = Result<(), String>> + Send + 'static,
-) -> Result<(), String> {
+pub async fn settled<T: Send + 'static>(
+    work: impl Future<Output = Result<T, String>> + Send + 'static,
+) -> Result<T, String> {
     spawn(work)
         .await
         .unwrap_or_else(|_| Err("Tether stopped unexpectedly while doing this. Try again.".into()))
@@ -145,7 +155,7 @@ mod tests {
 
     #[test]
     fn work_that_stops_unexpectedly_still_gives_a_reason() {
-        let stopped = runtime().block_on(settled(async { panic!("a problem") }));
+        let stopped = runtime().block_on(settled::<()>(async { panic!("a problem") }));
         assert!(stopped.is_err_and(|reason| !reason.is_empty()));
         assert_eq!(runtime().block_on(settled(async { Ok(()) })), Ok(()));
     }

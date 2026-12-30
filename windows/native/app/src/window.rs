@@ -27,7 +27,7 @@ use crate::{
     parts::{self, Kind},
     photos::{Album, Browsing},
     screen::{Viewer, Viewing},
-    settings::{Leaving, Setting},
+    settings::{Leaving, Setting, Updating},
     shared::Sharing,
     theme::{DARK, LIGHT, Palette},
 };
@@ -185,6 +185,7 @@ pub struct Window {
     pub album: Album,
     pub viewer: Viewer,
     pub leaving: Leaving,
+    pub updating: Updating,
     pub ticking: Option<ComponentTimer>,
     failure: String,
     dismissed: String,
@@ -306,7 +307,9 @@ impl Window {
 
     fn banners(&self) -> usize {
         let ringing = self.secured() && self.state.incoming.incoming.is_some();
-        usize::from(ringing) + usize::from(self.problem().is_some())
+        usize::from(ringing)
+            + usize::from(self.state.update.is_some())
+            + usize::from(self.problem().is_some())
     }
 
     pub fn stage(&self, bar: f64) -> (f64, f64) {
@@ -496,6 +499,39 @@ impl Window {
                 ),
             ));
         }
+        if let Some(version) = &self.state.update {
+            let installing = self.updating == Updating::Installing;
+            let offer = format!(
+                "{} {version} is available.",
+                self.session.app.identity().name
+            );
+            rows.push(keyed(
+                "update",
+                bar(
+                    p.blue,
+                    parts::across(12.0)
+                        .horizontal_alignment(HorizontalAlignment::Center)
+                        .children(vec![
+                            parts::middle(parts::text(offer, p.on_blue)),
+                            parts::button(
+                                p,
+                                Kind::Primary,
+                                if installing {
+                                    "Updating"
+                                } else {
+                                    "Update and restart"
+                                },
+                                !installing,
+                            )
+                            .height(28.0)
+                            .automation_id("update-install")
+                            .on_click(ctx.message(Message::Setting(Setting::InstallUpdate)))
+                            .into(),
+                        ])
+                        .into(),
+                ),
+            ));
+        }
         if let Some(problem) = self.problem() {
             rows.push(keyed(
                 "problem",
@@ -671,6 +707,7 @@ impl Component for Window {
             album: Album::default(),
             viewer: Viewer::default(),
             leaving: Leaving::default(),
+            updating: Updating::default(),
             ticking: None,
             failure: String::new(),
             dismissed: String::new(),

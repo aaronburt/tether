@@ -45,7 +45,7 @@ What it needs before it can replace the current app is in
 | Every screen of the Windows app 0.33, in WinUI 3 | Partly | CI pictures each screen in dark and light. Tried on the owner's PC with a real phone on 2026-12-30: search, refresh, menus, calls, ring, locate, live screen, control, zoom, photos, text, privacy and the tray |
 | Pop-ups, incoming calls, replies, saving a photo, unpairing, **Clear all** and **Start with Windows** on a real phone and PC | Not checked | |
 | Installs, upgrades with its pairing kept and uninstalls without touching the current app | Partly | CI does this on Windows beside the released app. Not tried on a real PC |
-| Updates itself | Open | Until then, run a newer installer |
+| Updates itself, only when signed | Partly | Built. CI refuses an altered and a replayed update and installs a genuine one. Not tried with a published release |
 
 ## Notification controls
 

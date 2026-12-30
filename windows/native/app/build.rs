@@ -1,11 +1,22 @@
+const FEED: &str =
+    "https://github.com/aaronburt/tether/releases/download/native-updates/latest.json";
+
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
-    println!("cargo::rerun-if-env-changed=TETHER_VERSION");
-    let version = std::env::var("TETHER_VERSION").unwrap_or_else(|_| "0.0".into());
-    println!("cargo::rustc-env=TETHER_VERSION={version}");
-    #[cfg(windows)]
+    let setting = |name: &str, otherwise: &str| {
+        println!("cargo::rerun-if-env-changed={name}");
+        let value = std::env::var(name).unwrap_or_else(|_| otherwise.into());
+        println!("cargo::rustc-env={name}={value}");
+        value
+    };
+    let version = setting("TETHER_VERSION", "0.0");
+    setting("TETHER_UPDATE_KEY", "");
+    setting("TETHER_UPDATE_FEED", FEED);
     windows(&version);
 }
+
+#[cfg(not(windows))]
+fn windows(_: &str) {}
 
 #[cfg(windows)]
 fn windows(version: &str) {

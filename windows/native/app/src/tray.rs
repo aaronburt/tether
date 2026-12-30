@@ -1,6 +1,6 @@
 use std::{path::PathBuf, rc::Rc};
 
-use tether_native_engine::{self as engine, Event, tray};
+use tether_native_engine::{self as engine, Event, Release, tray};
 use windows_reactor::{
     Application, ApplicationContext, ApplicationView, ApplicationViewContext, Key, Menu, MenuItem,
     NotifyIcon,
@@ -13,6 +13,11 @@ use crate::{
 };
 
 const WINDOW: &str = "main";
+const RELEASE: Release = Release {
+    version: env!("TETHER_VERSION"),
+    key: env!("TETHER_UPDATE_KEY"),
+    feed: env!("TETHER_UPDATE_FEED"),
+};
 
 pub struct Tray {
     session: Rc<Session>,
@@ -36,7 +41,12 @@ impl Application for Tray {
         bridge::listen(move |signal| {
             let _ = sender.send(Message::Signal(signal));
         });
-        let app = engine::start(input.identity.clone(), Some(&input.icon), bridge::deliver);
+        let app = engine::start(
+            input.identity.clone(),
+            RELEASE,
+            Some(&input.icon),
+            bridge::deliver,
+        );
         if !input.hidden {
             context.show_window(WINDOW);
         }

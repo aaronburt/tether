@@ -8,7 +8,7 @@ released, side by side, and nothing here has started.
 
 | Needed | Now |
 | --- | --- |
-| Every feature of the current app | All screens and settings of version 0.33 are there. Updating itself is missing |
+| Every feature of the current app | All screens and settings of version 0.33 are there, and signed updates |
 | Checked on a real PC and phone | Partly. The open checks are in [todo.md](todo.md#native-windows-app) |
 | An `.msi` | Only an `.exe`. PCs that installed the current app from its `.msi` need one, or have to be told to reinstall |
 | A library that is not a preview | Microsoft calls `windows-reactor` experimental. It is pinned to one revision in `windows/native/reactor-revision` |
