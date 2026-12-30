@@ -48,12 +48,14 @@ class LinkService : Service() {
             links.allowDnd(false)
             links.media.stop()
             links.allowScreen(false, false)
+            links.allowPhotos(false)
             stopSelf()
             return START_NOT_STICKY
         }
         syncCalls()
         links.allowFinding(choices.ringPhone, choices.shareLocation && hasLocationAccess(this))
         links.allowDnd(choices.allowDnd)
+        links.allowPhotos(choices.sharePhotos && hasPhotoAccess(this))
         links.refreshMedia()
         links.allowScreen(choices.allowScreen, choices.allowScreenControl)
         watchDnd()
@@ -68,6 +70,7 @@ class LinkService : Service() {
         links.phoneStatus.stop()
         stopWatchingDnd()
         links.allowScreen(false, false)
+        links.allowPhotos(false)
         links.media.stop()
         worker.shutdown()
         links.stop()

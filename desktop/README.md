@@ -122,6 +122,13 @@ matching switch is on in the Android app. The map comes from
 [OpenStreetMap](https://www.openstreetmap.org/copyright) and is downloaded while
 the page is open.
 
+## Recent photos
+
+**Photos** in the sidebar shows the phone's latest 48 pictures once **Share
+recent photos** is on in the Android app. Opening one fetches the full picture,
+and **Save** puts it in your Downloads folder. Previews stay in memory, and
+privacy mode hides them.
+
 ## Screen sharing
 
 Enable **Allow screen sharing** on the phone. Choose **Screen → Start** on the

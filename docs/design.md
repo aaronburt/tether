@@ -135,6 +135,13 @@ fields are rejected, and each side may send only its own types.
 | `screen.state` | Phone to desktop | `allowed`, `status`, `can_control`, `width`, `height` |
 | `screen.frame` | Phone to desktop | `frame_id`, `chunk`, `total`, `width`, `height`, `data` (base64 JPEG, at most 45 KiB decoded) |
 | `screen.control` | Desktop to phone | `control` (`tap`, `swipe`, `back`, `home` or `recents`) |
+| `photos.state` | Phone to desktop | `available` |
+| `photos.pull` | Desktop to phone | |
+| `photos.item` | Phone to desktop | `of`, `photo` (number), `time`, `thumbnail` (base64 JPEG, at most 32 KiB decoded) |
+| `photos.complete` | Phone to desktop | `of`, `available` |
+| `photos.get` | Desktop to phone | `photo`, `from` (chunk number), `count` (1–8) |
+| `photos.chunk` | Phone to desktop | `of`, `chunk`, `total`, `data` (base64, at most 45 KiB decoded) |
+| `photos.failed` | Phone to desktop | `of` |
 | `ack` | Desktop to phone | `of` |
 
 Long text is cut to fit. For `call.logged`, `key` is at most 512 bytes,
@@ -218,6 +225,42 @@ dismissed on this PC, matched by key and posting time. If Android cannot
 read the notification shade, it reports `available: false` and the desktop
 keeps its list. Responses skip the live retry queue and expire with the
 connection or after 15 seconds.
+
+## Recent photos
+
+**Share recent photos** is off until switched on in the Android app, needs
+Android's photo permission, and is negotiated as `"photos"`. The switch applies
+to every paired PC. Services never ask for it. Where Android offers to share
+only selected photos, the PCs see only those.
+
+- `photos.state` tells a PC that sharing is on, or has been switched off. It is
+  sent after `welcome` while sharing is on, on each change of the switch, and
+  again when the phone's pictures change. A PC treats photos as unavailable
+  until it hears otherwise.
+- `photos.pull` asks for the newest pictures. The phone answers with up to 48
+  `photos.item` messages, newest first, each a small JPEG preview, and then
+  `photos.complete`. Videos are not included.
+- `photos.get` asks for part of one full picture, at most 8 chunks at a time.
+  The phone reads the picture when a request first names it, keeps it in memory
+  for that PC until its last chunk is sent, and answers `photos.chunk` messages
+  or `photos.failed`. A picture is at most 30 MiB. JPEG, PNG, GIF and WebP files
+  are sent as stored; other formats, and anything larger, are converted to JPEG
+  on the phone, at most 4096 pixels on a side. Android removes location details
+  from the files it hands to Tether, which does not ask to read them.
+- A PC asks for the next window no sooner than 200 ms after the last, which
+  keeps a transfer near 40 frames a second, inside the relay's limit of 100. It
+  gives up after 20 seconds of silence. A dropped connection ends the transfer;
+  resuming large files belongs to milestone 6.
+- No `photos.*` message is queued, resent or acknowledged. Turning the switch
+  off drops anything being read or sent. A phone that receives `photos.pull` or
+  `photos.get` from a desktop that did not negotiate `"photos"` ends the session.
+- A PC keeps previews and the open picture in memory only, and writes a picture
+  to its Downloads folder only when the user presses **Save**. It names the file
+  itself and takes the extension from the file's contents. Privacy mode hides
+  the photos.
+
+Anyone holding a paired, unlocked PC can see and save the phone's recent
+pictures while the switch is on.
 
 ## Ringing and location
 

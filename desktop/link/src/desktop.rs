@@ -7,14 +7,15 @@ use std::{
 use tether_core::{
     CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, FindState, ICONS, LOCATION,
     LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, MEDIA, MediaAction, MediaState, Message,
-    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS,
-    PROTOCOL_VERSION, PendingPeer, PhoneStatus, RING, Refusal, RelayEvent, Responder, Role, SCREEN,
-    SCREEN_CONTROL, ScreenState, ScreenStatus, Session,
+    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PHOTOS,
+    PROTOCOL_VERSION, PendingPeer, PhoneStatus, Photo, RING, Refusal, RelayEvent, Responder, Role,
+    SCREEN, SCREEN_CONTROL, ScreenState, ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
 use crate::{
     LinkError, Pairing,
+    photos::{PhotoCommand, PhotoUpdate, Photos},
     screen::{IncomingChunk, Reassembler, ScreenCommand, ScreenFrame},
     socket::{Incoming, Socket},
 };
@@ -59,6 +60,8 @@ pub enum Update {
     ScreenCommands(mpsc::Sender<ScreenCommand>),
     ScreenState(ScreenState),
     ScreenFrame(ScreenFrame),
+    PhotoCommands(mpsc::Sender<PhotoCommand>),
+    Photos(PhotoUpdate),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,6 +143,9 @@ struct SecuredPhone {
     can_control_screen: bool,
     screen: ScreenState,
     reassembler: Reassembler,
+    photo_commands: mpsc::Receiver<PhotoCommand>,
+    can_photos: bool,
+    photos: Photos,
 }
 
 impl SecuredPhone {
@@ -212,6 +218,20 @@ impl SecuredPhone {
         socket.send(self.session.send(&message)?).await
     }
 
+    async fn photo_command(
+        &mut self,
+        socket: &mut Socket,
+        command: PhotoCommand,
+    ) -> Result<(), LinkError> {
+        if !self.can_photos {
+            return Ok(());
+        }
+        if let Some(message) = self.photos.command(command, Instant::now())? {
+            socket.send(self.session.send(&message)?).await?;
+        }
+        Ok(())
+    }
+
     fn accepts(&self, id: &MessageId) -> bool {
         self.pull
             .as_ref()
@@ -241,6 +261,7 @@ impl Kind {
                 DND,
                 SCREEN,
                 SCREEN_CONTROL,
+                PHOTOS,
             ],
             Self::Service(_) => &[CALLS, RING, LOCATION, DND],
         }
@@ -430,6 +451,20 @@ impl Desktop {
                         phone.screen_command(&mut socket, command).await?;
                         continue;
                     }
+                    Some(command) = phone.photo_commands.recv() => {
+                        phone.photo_command(&mut socket, command).await?;
+                        continue;
+                    }
+                    () = expiry(phone.photos.deadline()) => {
+                        let (message, updates) = phone.photos.expire(Instant::now())?;
+                        if let Some(message) = message {
+                            socket.send(phone.session.send(&message)?).await?;
+                        }
+                        for update in updates {
+                            self.tell(Update::Photos(update)).await;
+                        }
+                        continue;
+                    }
                     () = expiry(phone.pull.as_ref().map(|pull| pull.deadline)) => {
                         phone.pull = None;
                         self.tell(Update::SyncTimedOut).await;
@@ -498,6 +533,8 @@ impl Desktop {
                 let mut can_media = false;
                 let (dnd_sender, dnd_commands) = mpsc::channel(8);
                 let (screen_sender, screen_commands) = mpsc::channel(16);
+                let (photo_sender, photo_commands) = mpsc::channel(8);
+                let mut can_photos = false;
                 let mut supports_pull = false;
                 let mut supports_status = false;
                 let mut can_ring = false;
@@ -523,6 +560,7 @@ impl Desktop {
                     can_locate = supported.iter().any(|feature| feature == LOCATION);
                     can_media = supported.iter().any(|feature| feature == MEDIA);
                     can_dnd = supported.iter().any(|feature| feature == DND);
+                    can_photos = supported.iter().any(|feature| feature == PHOTOS);
                     can_screen = supported.iter().any(|feature| feature == SCREEN);
                     can_control_screen =
                         can_screen && supported.iter().any(|feature| feature == SCREEN_CONTROL);
@@ -541,6 +579,9 @@ impl Desktop {
                         }
                         if can_dnd {
                             self.tell(Update::DndControl(dnd_sender)).await;
+                        }
+                        if can_photos {
+                            self.tell(Update::PhotoCommands(photo_sender)).await;
                         }
                         if can_screen {
                             self.tell(Update::ScreenCommands(screen_sender)).await;
@@ -574,6 +615,9 @@ impl Desktop {
                     can_control_screen,
                     screen: ScreenState::default(),
                     reassembler: Reassembler::default(),
+                    photo_commands,
+                    can_photos,
+                    photos: Photos::default(),
                 });
                 if phone.pull_notifications(socket).await? {
                     self.tell(Update::SyncStarted).await;
@@ -720,6 +764,60 @@ impl Desktop {
                             )
                         {
                             self.tell(Update::ScreenFrame(assembled)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::PhotosState { available, .. } => {
+                        if phone.can_photos {
+                            let update = phone.photos.state(available);
+                            self.tell(Update::Photos(update)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::PhotosItem {
+                        of,
+                        photo,
+                        time,
+                        thumbnail,
+                        ..
+                    } => {
+                        if let Some(thumbnail) = Message::thumbnail_bytes(&thumbnail) {
+                            let photo = Photo {
+                                id: photo,
+                                time,
+                                thumbnail,
+                            };
+                            phone
+                                .photos
+                                .item(&of, photo)
+                                .map_err(|_| LinkError::Protocol)?;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::PhotosComplete { of, available, .. } => {
+                        if let Some(update) = phone.photos.complete(&of, available) {
+                            self.tell(Update::Photos(update)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::PhotosChunk {
+                        of,
+                        chunk,
+                        total,
+                        data,
+                        ..
+                    } => {
+                        if let Some(data) = Message::photo_chunk_bytes(&data)
+                            && let Some(update) =
+                                phone.photos.chunk(&of, chunk, total, &data, Instant::now())
+                        {
+                            self.tell(Update::Photos(update)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::PhotosFailed { of, .. } => {
+                        if let Some(update) = phone.photos.failed(&of) {
+                            self.tell(Update::Photos(update)).await;
                         }
                         return Ok(Phone::Secured(phone));
                     }

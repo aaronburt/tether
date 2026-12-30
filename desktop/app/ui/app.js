@@ -55,6 +55,7 @@ let failure = "";
 let dismissed = "";
 let map = null;
 const viewer = createScreenViewer();
+const photos = createPhotos();
 
 function report(message) {
   failure = message ?? "";
@@ -317,6 +318,7 @@ function show() {
   const onFind = section === "find" && !view.qr;
   const onCalls = section === "calls" && !view.qr;
   const onScreen = section === "screen" && !view.qr;
+  const onPhotos = section === "photos" && !view.qr;
   const onSettings = section === "settings";
   const screen = !view.set_up
     ? "setup"
@@ -330,13 +332,16 @@ function show() {
             ? "find-view"
             : onScreen
               ? "screen-view"
-              : "notifications-view";
+              : onPhotos
+                ? "photos-view"
+                : "notifications-view";
   for (const id of [
     "setup",
     "notifications-view",
     "calls-view",
     "find-view",
     "screen-view",
+    "photos-view",
     "pairing",
     "settings",
   ]) {
@@ -346,9 +351,11 @@ function show() {
   byId("nav-calls").hidden = Boolean(view.qr);
   byId("nav-find").hidden = Boolean(view.qr);
   byId("nav-screen").hidden = Boolean(view.qr);
+  byId("nav-photos").hidden = Boolean(view.qr);
   byId("nav-screen-live").hidden = view.screen?.status !== "live";
   for (const [id, current] of [
-    ["nav-home", !onSettings && !onCalls && !onFind && !onScreen],
+    ["nav-home", !onSettings && !onCalls && !onFind && !onScreen && !onPhotos],
+    ["nav-photos", onPhotos],
     ["nav-find", onFind],
     ["nav-calls", onCalls],
     ["nav-screen", onScreen],
@@ -367,6 +374,7 @@ function show() {
   }
   if (screen === "settings") showDiagnostics();
   viewer.render();
+  photos.render();
 }
 
 function luminance(color) {
@@ -543,6 +551,10 @@ byId("nav-find").addEventListener("click", () => {
   if (view.link === "secured" && find.can_locate && !find.locating) command("locate_phone");
 });
 byId("nav-screen").addEventListener("click", () => open("screen"));
+byId("nav-photos").addEventListener("click", () => {
+  open("photos");
+  command("photos_refresh");
+});
 byId("ring").addEventListener("click", () => command("ring_phone", { ring: !view.find.ringing }));
 byId("locate").addEventListener("click", () => command("locate_phone"));
 byId("center").addEventListener("click", () => map?.recenter());

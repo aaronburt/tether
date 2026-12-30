@@ -82,8 +82,12 @@ test "$(wc -l <"$work/sent")" -eq 306
 adb logcat -d -s TetherE2ECall:I | grep -o 'call_hash [0-9a-f]\{64\}' | sort >"$work/calls-sent"
 test "$(wc -l <"$work/calls-sent")" -eq 1
 
+adb logcat -d -s TetherE2EPhoto:I | grep -o 'photo_hash [0-9]* [0-9a-f]\{64\}' >"$work/photo-sent"
+test "$(wc -l <"$work/photo-sent")" -eq 1
+
 for desktop in a b; do
     log="$work/desktop-$desktop.log"
+    grep -qxF "$(cat "$work/photo-sent")" "$log"
     grep -q '^active .*tether-e2e-before-link' "$log"
     grep -q '^[^:]*: .*tether-e2e-chosen' "$log"
     grep -q '^[^:]*: .*tether-e2e-all' "$log"
@@ -116,7 +120,7 @@ cat "$work"/desktop-*.log | grep -q 'could not be decrypted'
 
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 grep -q "$(hex '"type":"join"')" "$work/recording"
-for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors media.state media.control tether-e2e-track phone.status phone-status phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.control can_control 555-0199; do
+for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors media.state media.control tether-e2e-track phone.status phone-status phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.control can_control photos.state photos.pull photos.item photos.complete photos.get photos.chunk tether-e2e-photo 555-0199; do
     if grep -q "$(hex "$phrase")" "$work/recording"; then
         echo "found '$phrase' in the clear"
         exit 1

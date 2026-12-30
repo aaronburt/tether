@@ -88,6 +88,14 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
         shareCalls = app.choices.shareCalls
         if (access.callLogAccess) askedCallLogAt = -1
     }
+    var sharePhotos by remember { mutableStateOf(app.choices.sharePhotos) }
+    var askedPhotosAt by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(resumed, access.photoAccess) {
+        sharePhotos = app.choices.sharePhotos
+        if (access.photoAccess) askedPhotosAt = -1
+    }
+    val photosEnabled = sharePhotos && access.photoAccess
+    val photosDenied = askedPhotosAt >= 0 && resumed > askedPhotosAt && !access.photoAccess
     var ringPhone by remember { mutableStateOf(app.choices.ringPhone) }
     var shareLocation by remember { mutableStateOf(app.choices.shareLocation) }
     var askedLocationAt by rememberSaveable { mutableIntStateOf(-1) }
@@ -312,6 +320,30 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                         app.choices.shareCalls = enabled
                         shareCalls = enabled
                         askedCallLogAt = -1
+                        LinkService.refresh(context)
+                    }
+                },
+            )
+            SwitchRow(
+                title = "Share recent photos",
+                summary = when {
+                    photosEnabled && access.selectedPhotosOnly ->
+                        "PCs see only the photos you picked for Tether"
+
+                    photosEnabled -> "PCs can see and save your latest 48 pictures"
+                    else -> "Off. A PC cannot see your pictures"
+                },
+                enabled = photosEnabled,
+                denied = photosDenied,
+                openAppInfo = access.openAppInfo,
+                onToggle = { enabled ->
+                    if (enabled && !access.photoAccess) {
+                        askedPhotosAt = resumed
+                        access.askPhotos()
+                    } else {
+                        app.choices.sharePhotos = enabled
+                        sharePhotos = enabled
+                        askedPhotosAt = -1
                         LinkService.refresh(context)
                     }
                 },
