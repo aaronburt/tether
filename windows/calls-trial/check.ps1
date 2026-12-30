@@ -18,24 +18,11 @@ $before = Get-Report "$trial\tether-calls-trial.exe"
 Assert-Line $before "^identity=none$"
 Write-Host "::endgroup::"
 
-Write-Host "::group::Certificate trusted for this account only"
-$store = "Cert:\CurrentUser\TrustedPeople"
-$own = Import-Certificate "$trial\tether-calls-trial.cer" -CertStoreLocation $store
-try {
-    Add-AppxPackage -Path "$trial\tether-calls-trial.msix" -ExternalLocation $trial
-    Write-Host "Windows accepted it without an administrator"
-    Get-AppxPackage "Tether.CallsTrial" | Remove-AppxPackage
-}
-catch { Write-Host "Windows refused it: $_" }
-Remove-Item "$store\$($own.Thumbprint)"
-Write-Host "::endgroup::"
-
 Write-Host "::group::Installed"
 & "$trial\install.ps1"
 $installed = Get-Report "$folder\tether-calls-trial.exe"
 Assert-Line $installed "^identity=Tether\.CallsTrial_"
-Assert-Line $installed "^phoneLineTransportManagement=allowed$"
-Get-StartApps | Where-Object Name -Like "Tether Calls*" | Out-Host
+if (-not (Get-StartApps | Where-Object Name -EQ "Tether Calls Trial")) { throw "It is not in the Start menu" }
 Write-Host "::endgroup::"
 
 Write-Host "::group::Removed"

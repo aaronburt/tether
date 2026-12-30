@@ -17,9 +17,15 @@ installer.
 | `build.ps1` | Builds and signs everything into `target/trial` |
 | `check.ps1` | Installs, checks and removes the trial. It changes the PC it runs on, so use it in CI |
 
+CI shows that the package installs, gives the program its identity and leaves
+nothing behind. CI has no Bluetooth, so whether Windows then hands over a phone's
+calls can only be seen on a real PC. The capability check in `src/access.rs`
+does not show it either: it says allowed without the package too.
+
 Each build makes its own certificate and deletes the private key after signing,
 so trusting the certificate cannot let anything else in. Installing asks for
-an administrator once to trust it, and removing the trial stops trusting it.
+an administrator once to trust it, because Windows refuses the package when only
+the current account trusts it. Removing the trial stops trusting it.
 
 The sound goes from the phone to the PC over Bluetooth. It does not pass through
 Tether's encryption or the relay.
