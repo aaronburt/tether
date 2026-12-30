@@ -52,6 +52,15 @@ def load_ui(page):
 
 
 def check_phone_status(page):
+    sidebar = page.locator("#sidebar")
+    assert sidebar.bounding_box()["width"] == 192
+    for ids in [("nav-home", "nav-calls", "nav-find", "nav-screen"), ("privacy", "nav-settings", "collapse")]:
+        buttons = [page.locator("#" + name) for name in ids]
+        assert len({button.bounding_box()["y"] for button in buttons}) == 1
+        for button in buttons:
+            assert button.get_attribute("aria-label") and button.get_attribute("title")
+            assert button.bounding_box()["width"] == 36
+    assert page.locator(".me").bounding_box()["y"] < page.locator("#nav-home").bounding_box()["y"]
     readings = page.locator("#phone-readings")
     avatar = page.locator("#avatar")
     level = page.locator("#battery-level")
@@ -69,6 +78,7 @@ def check_phone_status(page):
     expect(page.locator("#network-icon")).to_have_attribute("href", "#i-wifi")
     expect(page.locator("#battery.charging")).to_be_visible()
     page.click("#collapse")
+    assert sidebar.bounding_box()["width"] == 60
     expect(level).to_be_visible()
     expect(page.locator("#network")).to_be_hidden()
     page.evaluate('Object.assign(state.phone_status, {battery: 0, power: "on_battery", network: "mobile"}); send()')

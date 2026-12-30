@@ -37,7 +37,7 @@ then it keeps the action colour.
 | Primary button | Action fill, 36px minimum, 4px corners, weight 600 | Disabled at 60% opacity, with the label saying what is happening, such as "Connecting" or "Checking" |
 | Danger button | `#B23A17` fill, white text | As above, "Unpairing" |
 | Quiet button | No fill | |
-| Navigation item | Icon and label in secondary text (`Notifications`, `Calls`, `Find phone` `Screen` and `Settings`) | Labels hide when collapsed. Notifications and Calls have unread badges. The current item gets the selected fill and full text colour; secondary items are hidden while pairing; `Screen` shows an orange `Live` pill while streaming |
+| Navigation item | Four section icons below the phone and three utility icons below the player. Each has a tooltip and an accessible name. | The selected section is tinted orange. Badges show unread notifications, missed calls, live sharing and privacy mode. Icons stack vertically when collapsed. |
 | Focus | 2px orange outline, 2px out | Buttons, text fields and switches |
 | Connection block | 34px round avatar, 13px dot, phone name and connection detail. A second row shows battery percentage, power state and network type | Without live status, show connection state and detail. Clicking the avatar opens or leaves Settings. The block gets the selected fill while Settings is open |
 | Battery | The fill follows the percentage. A dash indicates an unavailable reading | Charging and full use the charging colour. Otherwise 20% or less uses the warning colour. The power label spells out the state |

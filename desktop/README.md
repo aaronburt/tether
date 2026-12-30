@@ -45,7 +45,7 @@ Keys are kept in Windows Credential Manager.
 
 ## Phone status
 
-With both apps updated, the bottom of the sidebar shows the connected phone's
+With both apps updated, the top of the expanded sidebar shows the connected phone's
 name, battery percentage, charging state and network type. A dash means the
 battery reading is unavailable. Collapse the sidebar to keep just the avatar
 and percentage, then hover over the avatar for the full details.
