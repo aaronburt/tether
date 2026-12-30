@@ -95,6 +95,7 @@ for desktop in a b; do
     done
     grep -q '^call missed [0-9][0-9]* 0  | 555-0199$' "$log"
     grep -Eq '^colors( #[0-9a-f]{6}){1,3}$' "$log"
+    grep -q '^phone status battery_known=true ' "$log"
     grep '^call_hash ' "$log" | sort >"$work/calls-received-$desktop"
     diff -u "$work/calls-sent" "$work/calls-received-$desktop"
     grep -q '^find ring=true ringing=true location=true$' "$log"
@@ -112,7 +113,7 @@ cat "$work"/desktop-*.log | grep -q 'could not be decrypted'
 
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 grep -q "$(hex '"type":"join"')" "$work/recording"
-for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.control can_control 555-0199; do
+for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors phone.status phone-status phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.control can_control 555-0199; do
     if grep -q "$(hex "$phrase")" "$work/recording"; then
         echo "found '$phrase' in the clear"
         exit 1

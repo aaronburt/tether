@@ -7,8 +7,9 @@ use std::{
 use tether_core::{
     CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, FindState, ICONS, LOCATION,
     LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, Message, MessageId, NAME_PREFIX,
-    NOTIFICATION_PULL, Notification, NotificationRef, PROTOCOL_VERSION, PendingPeer, RING, Refusal,
-    RelayEvent, Responder, Role, SCREEN, SCREEN_CONTROL, ScreenState, ScreenStatus, Session,
+    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PROTOCOL_VERSION, PendingPeer,
+    PhoneStatus, RING, Refusal, RelayEvent, Responder, Role, SCREEN, SCREEN_CONTROL, ScreenState,
+    ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
@@ -46,6 +47,7 @@ pub enum Update {
     Icon { app: String, png: Vec<u8> },
     Call(CallEntry),
     Colors(Vec<u32>),
+    PhoneStatus(PhoneStatus),
     Finder(mpsc::Sender<FindCommand>),
     Find(FindState),
     Location(Option<LocationFix>),
@@ -117,6 +119,7 @@ struct SecuredPhone {
     session: Session,
     dismissals: mpsc::Receiver<Vec<NotificationRef>>,
     supports_pull: bool,
+    supports_status: bool,
     pull: Option<NotificationPull>,
     commands: mpsc::Receiver<FindCommand>,
     can_ring: bool,
@@ -223,6 +226,7 @@ impl Kind {
                 ICONS,
                 CALLS,
                 COLORS,
+                PHONE_STATUS,
                 DISMISS,
                 NOTIFICATION_PULL,
                 RING,
@@ -431,6 +435,7 @@ impl Desktop {
                 let (dnd_sender, dnd_commands) = mpsc::channel(8);
                 let (screen_sender, screen_commands) = mpsc::channel(16);
                 let mut supports_pull = false;
+                let mut supports_status = false;
                 let mut can_ring = false;
                 let mut can_locate = false;
                 let mut can_dnd = false;
@@ -448,6 +453,7 @@ impl Desktop {
                     if let Kind::Service(name) = &self.kind {
                         supported.push(format!("{NAME_PREFIX}{name}"));
                     }
+                    supports_status = supported.iter().any(|feature| feature == PHONE_STATUS);
                     supports_pull = supported.iter().any(|feature| feature == NOTIFICATION_PULL);
                     can_ring = supported.iter().any(|feature| feature == RING);
                     can_locate = supported.iter().any(|feature| feature == LOCATION);
@@ -482,6 +488,7 @@ impl Desktop {
                     session,
                     dismissals,
                     supports_pull,
+                    supports_status,
                     pull: None,
                     commands,
                     can_ring,
@@ -538,6 +545,12 @@ impl Desktop {
                         if phone.locating.as_ref().is_some_and(|(id, _)| id == &of) {
                             phone.locating = None;
                             self.tell(Update::Location(fix)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::PhoneStatus { status, .. } => {
+                        if phone.supports_status {
+                            self.tell(Update::PhoneStatus(status)).await;
                         }
                         return Ok(Phone::Secured(phone));
                     }

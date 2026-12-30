@@ -8,9 +8,9 @@ use crate::{
     Initiator, KeyPair, LOCATION, LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON,
     MAX_NOTIFICATIONS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION,
     MAX_SCREEN_FRAME_BYTES, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification,
-    NotificationRef, PROTOCOL_VERSION, PairingCode, PublicKey, RING, Refusal, RelayEvent, Role,
-    SCREEN, SCREEN_CONTROL, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, Secret,
-    Session,
+    NotificationRef, PHONE_STATUS, PROTOCOL_VERSION, PairingCode, PhoneStatus, PublicKey, RING,
+    Refusal, RelayEvent, Role, SCREEN, SCREEN_CONTROL, ScreenControl, ScreenFrameChunk,
+    ScreenState, ScreenStatus, Secret, Session,
     message::{JPEG_SOI, MAX_KEY},
 };
 
@@ -97,6 +97,8 @@ struct State {
     calls_sent: HashSet<String>,
     colors: Option<Vec<u32>>,
     desktop_shows_colors: bool,
+    phone_status: Option<PhoneStatus>,
+    desktop_shows_status: bool,
     find: FindState,
     desktop_can_ring: bool,
     desktop_can_locate: bool,
@@ -140,6 +142,12 @@ fn call_frame(
 
 fn color_frame(session: &mut Session, colors: &[u32]) -> Option<Step> {
     let message = Message::phone_colors(colors.to_vec()).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
+fn status_frame(session: &mut Session, status: &PhoneStatus) -> Option<Step> {
+    let message = Message::phone_status(status.clone()).ok()?;
     let frame = session.send(&message).ok()?;
     Some(Step::Send { frame })
 }
@@ -189,6 +197,7 @@ fn secure(
         ICONS.into(),
         CALLS.into(),
         COLORS.into(),
+        PHONE_STATUS.into(),
         DISMISS.into(),
         NOTIFICATION_PULL.into(),
         RING.into(),
@@ -256,6 +265,8 @@ impl PhoneChannel {
                 calls_sent: HashSet::new(),
                 colors: None,
                 desktop_shows_colors: false,
+                phone_status: None,
+                desktop_shows_status: false,
                 find: FindState::default(),
                 desktop_can_ring: false,
                 desktop_can_locate: false,
@@ -321,6 +332,7 @@ impl PhoneChannel {
                     state.desktop_shows_calls = false;
                     state.calls_sent.clear();
                     state.desktop_shows_colors = false;
+                    state.desktop_shows_status = false;
                     state.desktop_can_ring = false;
                     state.desktop_can_locate = false;
                     state.location_request = None;
@@ -412,6 +424,8 @@ impl PhoneChannel {
                         calls_sent,
                         colors,
                         desktop_shows_colors,
+                        phone_status,
+                        desktop_shows_status,
                         find,
                         desktop_can_ring,
                         desktop_can_locate,
@@ -431,6 +445,7 @@ impl PhoneChannel {
                     *desktop_shows_icons = features.iter().any(|feature| feature == ICONS);
                     *desktop_shows_calls = features.iter().any(|feature| feature == CALLS);
                     *desktop_shows_colors = features.iter().any(|feature| feature == COLORS);
+                    *desktop_shows_status = features.iter().any(|feature| feature == PHONE_STATUS);
                     let mut steps = Vec::new();
                     if let Some(name) = announced_name(&features) {
                         steps.push(Step::Named { name });
@@ -449,6 +464,9 @@ impl PhoneChannel {
                     }
                     if *desktop_shows_colors && let Some(colors) = colors {
                         steps.extend(color_frame(&mut session, colors));
+                    }
+                    if *desktop_shows_status && let Some(status) = phone_status {
+                        steps.extend(status_frame(&mut session, status));
                     }
                     if *desktop_can_ring || *desktop_can_locate {
                         steps.extend(find_frame(&mut session, *find));
@@ -515,6 +533,22 @@ impl PhoneChannel {
         let shows = state.desktop_shows_colors;
         match &mut state.link {
             Link::Secured(session) if shows => color_frame(session, &colors).into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn set_phone_status(&self, status: PhoneStatus) -> Vec<Step> {
+        let status = status.fit();
+        let mut state = self.state();
+        if !status.is_valid() || state.phone_status.as_ref() == Some(&status) {
+            return Vec::new();
+        }
+        state.phone_status = Some(status.clone());
+        let wanted = state.desktop_shows_status;
+        match &mut state.link {
+            Link::Secured(session) if wanted => {
+                status_frame(session, &status).into_iter().collect()
+            }
             _ => Vec::new(),
         }
     }

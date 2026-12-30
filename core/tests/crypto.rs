@@ -1,8 +1,8 @@
 use proptest::prelude::*;
 use tether_core::{
     CallEntry, CallKind, ChannelId, DndState, Error, Initiator, KeyPair, MAX_FRAME,
-    MAX_SCREEN_CHUNK, Message, Notification, Responder, ScreenControl, ScreenFrameChunk,
-    ScreenState, ScreenStatus, Secret, Session, core_self_test,
+    MAX_SCREEN_CHUNK, Message, Notification, PhoneNetwork, PhoneStatus, PowerState, Responder,
+    ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, Secret, Session, core_self_test,
 };
 
 struct Desktop {
@@ -222,6 +222,23 @@ fn call(key: &str) -> Message {
         duration: 0,
     })
     .unwrap()
+}
+
+#[test]
+fn phone_status_is_private_and_only_flows_from_phone_to_desktop() {
+    let mut link = connect(&KeyPair::generate().unwrap(), &Desktop::new());
+    let message = Message::phone_status(PhoneStatus {
+        name: "Example phone".into(),
+        battery: Some(64),
+        power: PowerState::Charging,
+        network: PhoneNetwork::Wifi,
+    })
+    .unwrap();
+    assert_eq!(link.desktop.send(&message), Err(Error::InvalidMessage));
+    let frame = link.phone.send(&message).unwrap();
+    assert!(!contains(&frame, b"Example phone"));
+    assert!(!contains(&frame, b"phone.status"));
+    assert_eq!(link.desktop.receive(&frame).unwrap(), message);
 }
 
 #[test]

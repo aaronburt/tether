@@ -43,6 +43,16 @@ its `/admin` page, then paste the key into the app. Closing the window leaves Te
 
 Keys are kept in Windows Credential Manager.
 
+## Phone status
+
+With both apps updated, the bottom of the sidebar shows the connected phone's
+name, battery percentage, charging state and network type. A dash means the
+battery reading is unavailable. Collapse the sidebar to keep just the avatar
+and percentage, then hover over the avatar for the full details.
+
+The readings update automatically. If the phone disconnects or uses an older
+app, the sidebar shows the connection state alone.
+
 ## Notifications and calls
 
 - Press **Ctrl+F** to search the current list. Filter by app in Notifications

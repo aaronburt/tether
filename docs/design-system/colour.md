@@ -33,6 +33,7 @@
 | Text field | `#EEF1F4` | `#1C232B` | `--field` |
 | Focus ring | `#E5622E` | `#FF8A57` | `--cord` |
 | Warning text | `#8A5A00` | `#F3D779` | `--warning` |
+| Charging or full battery | `#15704C` | `#75DBAA` | `--charging` |
 
 ## Android only
 

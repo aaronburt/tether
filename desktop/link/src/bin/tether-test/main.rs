@@ -108,6 +108,12 @@ async fn command(arguments: &[String]) -> Outcome {
                     }
                     Update::Removed { key } => println!("removed {key}"),
                     Update::Icon { app, png } => println!("icon {app} {} bytes", png.len()),
+                    Update::PhoneStatus(status) => println!(
+                        "phone status battery_known={} power={:?} network={:?}",
+                        status.battery.is_some(),
+                        status.power,
+                        status.network
+                    ),
                     Update::Colors(colors) => {
                         let colors: Vec<String> =
                             colors.iter().map(|color| format!("#{color:06x}")).collect();

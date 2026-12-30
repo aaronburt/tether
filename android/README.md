@@ -55,6 +55,14 @@ Ongoing notifications, such as media players, are skipped.
 The PC shows each app's icon. It needs a Windows app that is new enough to ask
 for icons; an older one still receives the notifications.
 
+## Phone status
+
+While connected, Tether automatically shares the device name, battery level,
+charging state and network type with each paired PC that supports the status
+panel. The name comes from Android's device settings and falls back to the
+phone model. Tether uses Android's battery and network updates without any
+new permissions. Wi-Fi names, carriers and network addresses stay on the phone.
+
 ## Ring the phone and find it
 
 Both switches are on the main screen, off by default, and apply to every paired

@@ -16,6 +16,7 @@
   --missed-bg: #f4e6e2;
   --missed-ink: var(--danger);
   --warning: #8a5a00;
+  --charging: #15704c;
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.4;
@@ -38,6 +39,7 @@
     --missed-bg: #3c2c2d;
     --missed-ink: #ff8a7a;
     --warning: #f3d779;
+    --charging: #75dbaa;
   }
 }
 
@@ -191,7 +193,8 @@ input:focus-visible {
 }
 
 .me {
-  display: flex;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
@@ -257,6 +260,48 @@ input:focus-visible {
 #status {
   font-size: 13px;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+#phone-readings {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 12px;
+}
+
+#battery,
+#network {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#battery-level {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+#power-state,
+#network svg {
+  color: var(--soft);
+}
+
+#power-state {
+  font-size: 11px;
+}
+
+#battery.low {
+  color: var(--warning);
+}
+
+#battery.charging {
+  color: var(--charging);
 }
 
 #detail {
@@ -945,13 +990,21 @@ dialog::backdrop {
   width: 60px;
 }
 
-.collapsed .nav button,
-.collapsed .me {
+.collapsed .nav button {
   justify-content: center;
 }
 
+.collapsed .me {
+  grid-template-columns: 1fr;
+  justify-items: center;
+  gap: 6px;
+}
+
 .collapsed .nav span:not(.nav-pill),
-.collapsed .me > div {
+.collapsed .me > [role="status"],
+.collapsed #battery svg,
+.collapsed #power-state,
+.collapsed #network {
   display: none;
 }
 

@@ -24,6 +24,7 @@ no sidebar: a single card, 460px wide, centred on the chrome colour.
 | Thing | Value |
 | --- | --- |
 | Sidebar width | 232px expanded, 60px collapsed |
+| Sidebar foot | 10px by 12px padding. The phone name uses one line with an ellipsis. When collapsed, the avatar and battery percentage stay visible, with full details on hover |
 | Navigation item | 34px high, 10px side padding, 2px apart, in a 12px by 8px box |
 | Top bar | 48px high, 16px side padding, shadow `0 1px 2px` at 15% black |
 | Notification row | 10px by 16px padding, 12px between icon and text. Compact mode uses 4px by 16px and a 10px gap |

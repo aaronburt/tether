@@ -3,6 +3,7 @@ package dev.tether.app
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.OkHttpClient
@@ -11,6 +12,7 @@ import uniffi.tether_core.DndState
 import uniffi.tether_core.FindState
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
+import uniffi.tether_core.PhoneNetwork
 import uniffi.tether_core.ScreenControl
 import uniffi.tether_core.ScreenState
 import uniffi.tether_core.ScreenStatus
@@ -40,6 +42,9 @@ class Links(context: Context) {
     private var screenWidth = 0
     private var screenHeight = 0
     private var activeScreenPcId: String? = null
+    internal val phoneStatus = PhoneStatusMonitor(appContext) { status ->
+        each { it.setPhoneStatus(status) }
+    }
     private val ringer = Ringer(context) { shareFind() }
     private val locator = Locator(context)
     private val dnd = DndController(context) { shareDnd(it) }
@@ -52,8 +57,23 @@ class Links(context: Context) {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         connectivity.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
+                private var active: Network? = null
+
                 override fun onAvailable(network: Network) {
+                    active = network
                     each { it.networkChanged() }
+                }
+
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    if (network != active) return
+                    val type = phoneNetwork(capabilities)
+                    main.execute { phoneStatus.networkChanged(type) }
+                }
+
+                override fun onLost(network: Network) {
+                    if (network != active) return
+                    active = null
+                    main.execute { phoneStatus.networkChanged(PhoneNetwork.UNKNOWN) }
                 }
             },
         )
@@ -112,6 +132,7 @@ class Links(context: Context) {
             clients[id] = channel to client
             if (calls.isNotEmpty()) client.setCalls(calls)
             colors?.let(client::setColors)
+            phoneStatus.current?.let(client::setPhoneStatus)
             client.setFind(find())
             client.setDnd(dnd.state())
             client.setScreen(screenStateFor(id))
