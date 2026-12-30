@@ -517,25 +517,33 @@ impl Window {
                                 )),
                         ))
                         .tooltip(format!("{title} · {below}")),
-                    Grid::new().columns([GridLength::STAR; 5]).children((
-                        control(MediaAction::VolumeDown, glyphs::VOLUME, "Volume down"),
-                        Border::new().grid_column(1).content(control(
-                            MediaAction::Previous,
-                            glyphs::PREVIOUS,
-                            "Previous track",
+                    Grid::new()
+                        .columns(std::array::from_fn::<_, 9, _>(|column| {
+                            if column % 2 == 0 {
+                                GridLength::Auto
+                            } else {
+                                GridLength::STAR
+                            }
+                        }))
+                        .children((
+                            control(MediaAction::VolumeDown, glyphs::VOLUME, "Volume down"),
+                            Border::new().grid_column(2).content(control(
+                                MediaAction::Previous,
+                                glyphs::PREVIOUS,
+                                "Previous track",
+                            )),
+                            Border::new().grid_column(4).content(play),
+                            Border::new().grid_column(6).content(control(
+                                MediaAction::Next,
+                                glyphs::SKIP,
+                                "Next track",
+                            )),
+                            Border::new().grid_column(8).content(control(
+                                MediaAction::VolumeUp,
+                                glyphs::VOLUME_UP,
+                                "Volume up",
+                            )),
                         )),
-                        Border::new().grid_column(2).content(play),
-                        Border::new().grid_column(3).content(control(
-                            MediaAction::Next,
-                            glyphs::SKIP,
-                            "Next track",
-                        )),
-                        Border::new().grid_column(4).content(control(
-                            MediaAction::VolumeUp,
-                            glyphs::VOLUME_UP,
-                            "Volume up",
-                        )),
-                    )),
                 )),
             )
             .into()

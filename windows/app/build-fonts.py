@@ -16,8 +16,8 @@ HERE = Path(__file__).resolve().parent
 UI = HERE.parent.parent / "desktop" / "app" / "ui"
 OUT = HERE / "fonts"
 EM = 960
-ASCENT = 1.05
-DESCENT = 0.28
+ASCENT = 1.015
+DESCENT = 0.315
 FIRST = 0xE000
 
 
@@ -91,7 +91,7 @@ def main():
     work = Path(sys.argv[1])
     OUT.mkdir(exist_ok=True)
     inter = ["latin", "latin-ext", "greek", "cyrillic"]
-    for weight, name in [(400, "Tether Text"), (500, "Tether Text Medium"), (600, "Tether Text SemiBold")]:
+    for weight, name in [(400, "Tether Text"), (500, "Tether Firm"), (600, "Tether Strong")]:
         text_font("inter", inter, weight, name, work)
     text_font("red-hat-mono", ["latin", "latin-ext"], 400, "Tether Mono", work)
     icon_font()

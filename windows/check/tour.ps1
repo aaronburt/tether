@@ -43,7 +43,8 @@ try {
                 'screen-idle' = @('nav-screen')
                 'screen' = @('screen-toggle')
                 'full-screen' = @('=Full screen')
-                'settings' = @('=Exit full screen', 'nav-settings')
+                'screen-stopped' = @('=Exit full screen', 'screen-toggle')
+                'settings' = @('nav-settings')
                 'startup' = @()
                 'unpair' = @('unpair')
             }
@@ -51,7 +52,7 @@ try {
                 try {
                     foreach ($part in $steps[$name]) { Press-Part $window $part }
                     & $act $name | Out-Null
-                    if ($name -in 'photos', 'find-phone', 'screen') { Start-Sleep -Seconds 4 }
+                    if ($name -in 'photos', 'find-phone', 'screen', 'screen-stopped') { Start-Sleep -Seconds 4 }
                     if ($name -eq 'full-screen') {
                         Start-Sleep -Seconds 2
                         Save-Screen "$Out/$name-$look.png"

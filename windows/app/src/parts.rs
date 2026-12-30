@@ -6,8 +6,8 @@ use windows_reactor::*;
 use crate::theme::{CLEAR, Palette};
 
 const REGULAR: &str = "ms-appx:///fonts/TetherText.ttf#Tether Text";
-const MEDIUM: &str = "ms-appx:///fonts/TetherTextMedium.ttf#Tether Text Medium";
-const STRONG: &str = "ms-appx:///fonts/TetherTextSemiBold.ttf#Tether Text SemiBold";
+const MEDIUM: &str = "ms-appx:///fonts/TetherFirm.ttf#Tether Firm";
+const STRONG: &str = "ms-appx:///fonts/TetherStrong.ttf#Tether Strong";
 const MONO: &str = "ms-appx:///fonts/TetherMono.ttf#Tether Mono";
 const ICONS: &str = "ms-appx:///fonts/TetherIcons.ttf#Tether Icons";
 
