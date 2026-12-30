@@ -1,13 +1,20 @@
-use std::time::{Duration, Instant};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use tether_core::{ScreenControl, ScreenStatus};
 use tether_native_engine::{
     self as engine, ScreenFrameEvent,
     ui::{
         text,
+        video::VideoPicture,
         zoom::{self, Placement, Zoom},
     },
 };
+use windows_canvas::{AlphaMode, Bitmap, Canvas, ColorF, DrawContext, Invalidator, Rect};
 use windows_reactor::*;
 
 use crate::{
@@ -26,6 +33,7 @@ pub enum Viewing {
     Toggle,
     Opened(u32),
     Failed(u32),
+    Unplayable,
     Zoom(i32, Option<(f64, f64)>),
     Fit,
     Pan,
@@ -48,8 +56,67 @@ struct Press {
     local: bool,
 }
 
+struct Painted {
+    picture: Arc<VideoPicture>,
+    height: u32,
+    bitmap: Bitmap,
+}
+
+#[derive(Default)]
+struct Painter {
+    invalidator: Invalidator,
+    painted: RefCell<Option<Painted>>,
+}
+
+impl Painter {
+    fn paint(
+        &self,
+        ctx: &DrawContext,
+        picture: &Arc<VideoPicture>,
+        zoom: Zoom,
+    ) -> windows_canvas::Result<()> {
+        ctx.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
+        let place = zoom.place(
+            (ctx.width.into(), ctx.height.into()),
+            (picture.width.into(), picture.height.into()),
+        );
+        let shown_height = place.height * f64::from(ctx.scale());
+        let mut painted = self.painted.borrow_mut();
+        let current = painted.as_ref().is_some_and(|painted| {
+            !ctx.device_changed()
+                && Arc::ptr_eq(&painted.picture, picture)
+                && painted.height == picture.fitting_height(shown_height)
+        });
+        if !current {
+            let pixels = picture.fitting(shown_height);
+            *painted = Some(Painted {
+                picture: picture.clone(),
+                height: pixels.height,
+                bitmap: ctx.create_bitmap_with_alpha(
+                    &pixels.bgra,
+                    pixels.width,
+                    pixels.height,
+                    AlphaMode::Ignore,
+                )?,
+            });
+        }
+        if let Some(painted) = painted.as_ref() {
+            let (left, top) = (place.x as f32, place.y as f32);
+            let (width, height) = (place.width as f32, place.height as f32);
+            ctx.draw_bitmap(
+                &painted.bitmap,
+                &Rect::from_xywh(left, top, width, height),
+                1.0,
+            );
+        }
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub struct Viewer {
+    video: Option<Arc<VideoPicture>>,
+    painter: Rc<Painter>,
     frame: Option<ScreenFrameEvent>,
     coming: Option<ScreenFrameEvent>,
     next: Option<ScreenFrameEvent>,
@@ -65,6 +132,18 @@ pub struct Viewer {
 }
 
 impl Viewer {
+    fn showing(&self) -> Option<(u32, u16, u16)> {
+        let video = self.video.as_ref();
+        let video = video.map(|picture| (picture.fps, picture.width, picture.height));
+        let frame = self.frame.as_ref();
+        video.or(frame.map(|frame| (frame.fps, frame.width, frame.height)))
+    }
+
+    fn stop_video(&mut self) {
+        self.video = None;
+        self.painter = Rc::default();
+    }
+
     fn show_next(&mut self) {
         if self.coming.is_none() {
             self.coming = self.next.take();
@@ -85,12 +164,12 @@ impl Window {
     }
 
     fn picture(&self) -> Option<(f64, f64)> {
-        let frame = self.viewer.frame.as_ref()?;
-        Some((frame.width.into(), frame.height.into()))
+        let (_, width, height) = self.viewer.showing()?;
+        Some((width.into(), height.into()))
     }
 
     pub fn watching(&self) -> bool {
-        self.live() && self.section() == Section::Screen && self.viewer.frame.is_some()
+        self.live() && self.section() == Section::Screen && self.viewer.showing().is_some()
     }
 
     fn controlling(&self) -> bool {
@@ -114,6 +193,7 @@ impl Window {
 
     pub fn review_screen(&mut self) {
         if !self.live() {
+            self.viewer.stop_video();
             self.viewer.frame = None;
             self.viewer.coming = None;
             self.viewer.next = None;
@@ -145,7 +225,24 @@ impl Window {
             return;
         }
         let before = self.picture();
+        self.viewer.stop_video();
         self.viewer.frame = self.viewer.coming.take();
+        self.settle(before);
+        self.viewer.show_next();
+    }
+
+    pub fn receive_video(&mut self, picture: Arc<VideoPicture>) {
+        if self.live() {
+            let before = self.picture();
+            self.viewer.frame = None;
+            self.viewer.coming = None;
+            self.viewer.next = None;
+            self.viewer.video = Some(picture);
+            self.settle(before);
+        }
+    }
+
+    fn settle(&mut self, before: Option<(f64, f64)>) {
         let now = self.picture();
         if before != now {
             self.viewer.cancel();
@@ -155,7 +252,6 @@ impl Window {
                 self.viewer.pan = false;
             }
         }
-        self.viewer.show_next();
     }
 
     fn send_control(&mut self, control: ScreenControl) {
@@ -197,6 +293,7 @@ impl Window {
                     self.viewer.show_next();
                 }
             }
+            Viewing::Unplayable => engine::give_up_on_video(self.app()),
             Viewing::Zoom(step, anchor) => {
                 if self.watching() {
                     let anchor = anchor.and_then(|(x, y)| self.placed().point(x, y));
@@ -297,6 +394,24 @@ impl Window {
         }
     }
 
+    fn video(&self, ctx: &ViewContext<Self>) -> Option<KeyedView> {
+        let picture = self.viewer.video.clone()?;
+        let painter = self.viewer.painter.clone();
+        let zoom = self.viewer.zoom;
+        let forward = ctx.forward();
+        let canvas = Canvas::invalidated(&self.viewer.painter.invalidator, move |ctx| {
+            painter.paint(ctx, &picture, zoom)
+        })
+        .on_error(move |_| forward.call(Message::Screen(Viewing::Unplayable)));
+        Some(keyed(
+            "video",
+            Border::new()
+                .automation_name("Phone screen")
+                .is_hit_test_visible(false)
+                .content(canvas),
+        ))
+    }
+
     fn frames(&self, ctx: &ViewContext<Self>, (width, height): (f64, f64)) -> View {
         let place = |frame: &ScreenFrameEvent| {
             self.viewer
@@ -323,6 +438,7 @@ impl Window {
                         .on_image_failed(ctx.message(Message::Screen(Viewing::Failed(id)))),
                 )
             })
+            .chain(self.video(ctx))
             .collect::<Vec<_>>();
         let cursor = if self.controlling() {
             InputSystemCursorShape::Hand
@@ -522,14 +638,14 @@ impl Window {
                     ),
             )
         });
-        let meta = match (ready, &viewer.frame) {
-            (true, Some(frame)) => {
-                let rate = if frame.fps > 0 {
-                    format!("{} fps", frame.fps)
+        let meta = match (ready, viewer.showing()) {
+            (true, Some((fps, width, height))) => {
+                let rate = if fps > 0 {
+                    format!("{fps} fps")
                 } else {
                     "Live".into()
                 };
-                format!("{rate} · {}×{}", frame.width, frame.height)
+                format!("{rate} · {width}×{height}")
             }
             _ if waiting => "Waiting for approval".into(),
             _ => String::new(),
@@ -601,7 +717,7 @@ impl Window {
 
     pub fn screen(&self, ctx: &ViewContext<Self>) -> View {
         let p = &self.p;
-        let ready = self.live() && self.viewer.frame.is_some();
+        let ready = self.live() && self.viewer.showing().is_some();
         let size = self.stage(if ready { BAR } else { 0.0 });
         let (title, body) = text::screen(&self.state);
         let empty = parts::when(!ready, || {
