@@ -164,6 +164,15 @@ desktop remembers recent IDs and shows a resent message once. Icons and calls
 are sent only to a desktop that asks for them (`"icons"`, `"calls"`) through
 `hello` and `welcome`.
 
+The phone sends a notification that alerts, meaning Android gives it default
+importance or higher, as soon as it is posted. It holds a new silent one for 5
+seconds and sends it only if it is still there, so brief background work does
+not reach a PC. Android can clear the foreground service flag just before it
+removes a finished service's notification, which would otherwise let it past the
+filter for foreground services. Changes while it is held replace the content
+without restarting the wait, and a response to `notifications.pull` leaves it
+out. The phone keeps its processor awake during the wait.
+
 When both peers negotiate `"dismiss"`, the desktop can dismiss one notification,
 a group, filtered results or all visible apps. It checks the selection against
 its current list, excludes apps hidden on this PC and sends the matching items

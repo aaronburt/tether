@@ -1,6 +1,7 @@
 package dev.tether.app
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -17,6 +18,7 @@ class NotificationForwarder : NotificationListenerService() {
     private val shown = mutableMapOf<String, Forwarded>()
     private val pulled = mutableMapOf<String, Forwarded>()
     private val icons = mutableMapOf<String, ByteArray?>()
+    private val hold by lazy { NotificationHold(this, ::mirror) }
 
     override fun onListenerConnected() {
         app.links.notificationForwarder = this
@@ -32,6 +34,7 @@ class NotificationForwarder : NotificationListenerService() {
         (shown.keys + pulled.keys).forEach { app.links.replyable(it, 0, false) }
         shown.clear()
         pulled.clear()
+        hold.clear()
     }
 
     fun reconnect() {
@@ -93,6 +96,7 @@ class NotificationForwarder : NotificationListenerService() {
             return null
         }
         return active.sortedByDescending { it.postTime }.asSequence()
+            .filterNot { it.key in hold }
             .mapNotNull { posted -> forwarded(posted)?.let { posted to it } }
             .take(notificationSnapshotLimit().toInt())
             .map { (posted, notification) ->
@@ -105,6 +109,21 @@ class NotificationForwarder : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(posted: StatusBarNotification) {
+        if (forwarded(posted) != null && posted.key !in shown && !alerts(posted.key)) {
+            hold.hold(posted)
+        } else {
+            hold.drop(posted.key)
+            mirror(posted)
+        }
+    }
+
+    private fun alerts(key: String): Boolean {
+        val ranking = Ranking()
+        return !currentRanking.getRanking(key, ranking) ||
+            ranking.importance >= NotificationManager.IMPORTANCE_DEFAULT
+    }
+
+    private fun mirror(posted: StatusBarNotification) {
         val notification = forwarded(posted) ?: return
         val previous = shown[notification.key]
         if (previous?.title == notification.title && previous.text == notification.text) {
@@ -122,6 +141,7 @@ class NotificationForwarder : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(removed: StatusBarNotification) {
+        hold.drop(removed.key)
         val wasPulled = pulled.remove(removed.key) != null
         if (shown.remove(removed.key) != null || wasPulled) app.links.remove(removed.key)
     }
