@@ -45,7 +45,6 @@ fn main() -> ExitCode {
         }
     };
     let _ = std::env::set_current_dir(std::env::temp_dir());
-    screen::watch_foreground();
     if !bridge::open(&identity.id) {
         return ExitCode::SUCCESS;
     }

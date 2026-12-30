@@ -1,6 +1,6 @@
 use std::{
     sync::{Arc, Mutex},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use futures_util::{SinkExt, StreamExt};
@@ -12,7 +12,8 @@ use tether_core::{
 use tether_link::Pairing;
 use tokio::{
     sync::broadcast,
-    time::{MissedTickBehavior, interval, sleep},
+    task::{JoinHandle, spawn_blocking},
+    time::sleep,
 };
 use tokio_tungstenite::{connect_async, tungstenite::Message as Frame};
 
@@ -39,6 +40,16 @@ pub struct Phone {
 }
 
 pub type Typed = Arc<Mutex<String>>;
+
+fn draw(id: u32) -> JoinHandle<Vec<u8>> {
+    spawn_blocking(move || {
+        let started = Instant::now();
+        let (width, height) = SCREEN;
+        let picture = pictures::scene(width.into(), height.into(), 60 + (id % 60) as u8);
+        std::thread::sleep(FRAME_EVERY.saturating_sub(started.elapsed()));
+        picture
+    })
+}
 
 fn now() -> i64 {
     SystemTime::now()
@@ -257,8 +268,7 @@ impl Phone {
         socket
             .send(Frame::text(self.channel.join_request()))
             .await?;
-        let mut beat = interval(FRAME_EVERY);
-        beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut drawing = draw(1);
         loop {
             let mut steps = tokio::select! {
                 frame = socket.next() => match frame.ok_or("the relay closed the link")?? {
@@ -267,7 +277,11 @@ impl Phone {
                     _ => Vec::new(),
                 },
                 cue = cues.recv() => self.follow(cue?),
-                _ = beat.tick(), if self.streamed.is_some() => self.frame(),
+                picture = &mut drawing, if self.streamed.is_some() => {
+                    let steps = self.frame(picture?);
+                    drawing = draw(self.streamed.unwrap_or_default() + 1);
+                    steps
+                }
             };
             while !steps.is_empty() {
                 let mut answers = Vec::new();
@@ -314,14 +328,12 @@ impl Phone {
         })
     }
 
-    fn frame(&mut self) -> Vec<Step> {
+    fn frame(&mut self, picture: Vec<u8>) -> Vec<Step> {
         let Some(id) = &mut self.streamed else {
             return Vec::new();
         };
         *id += 1;
         let (width, height) = SCREEN;
-        let hue = 60 + (*id % 60) as u8;
-        let picture = pictures::scene(width.into(), height.into(), hue);
         self.channel.send_screen_frame(*id, width, height, picture)
     }
 
@@ -378,7 +390,6 @@ impl Phone {
                 })
             }
             Step::ScreenControl { control } => {
-                eprintln!("{} received {control:?}", now());
                 self.write(control);
                 Vec::new()
             }
