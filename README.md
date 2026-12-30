@@ -31,6 +31,7 @@ a small server that you run and that cannot read any of it.
 | **Phone status** | See the battery in the tray, set battery and disconnect alerts, and check connection diagnostics | Preview |
 | **Privacy mode** | Hide message previews, caller details and the player on this PC | Preview |
 | **Media controls** | See artwork and control playback and volume from the sidebar when enabled on Android | Preview |
+| **Links and text** | Share a link or text from the phone to a PC, or send one from the PC to the phone | Preview |
 | **Find phone** | Ring the phone, even on silent, and see it on a map | Ready |
 | **Incoming calls** | See who is calling and silence or decline the call from the PC | Preview |
 | **Do not disturb** | Switch it on and off from the PC | Preview |

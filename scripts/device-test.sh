@@ -125,6 +125,9 @@ for desktop in a b; do
     grep -q '^ringing number=5550102 can_decline=true can_silence=true silenced=false$' "$log"
     grep -q '^screen allowed=true status=Idle can_control=false size=0x0$' "$log"
     grep -q '^screen allowed=false status=Idle can_control=false size=0x0$' "$log"
+    grep -q '^text receive=true$' "$log"
+    grep -q '^text result true$' "$log"
+    grep -q '^text shared tether-secret-phrase from the phone$' "$log"
     echo "desktop $desktop received all $(wc -l <"$work/sent") payloads and $(wc -l <"$work/calls-sent") call entry, each once"
 done
 
@@ -133,7 +136,7 @@ cat "$work"/desktop-*.log | grep -q 'could not be decrypted'
 
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 grep -q "$(hex '"type":"join"')" "$work/recording"
-for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors media.state media.control tether-e2e-track phone.status phone-status phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.control can_control call.state call.control can_silence 5550101 5550102 photos.state photos.pull photos.item photos.complete photos.get photos.chunk tether-e2e-photo 555-0199; do
+for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors media.state media.control tether-e2e-track phone.status phone-status phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.control can_control call.state call.control can_silence 5550101 5550102 photos.state photos.pull photos.item photos.complete photos.get photos.chunk tether-e2e-photo text.send text.shared text.received text.state share-text 555-0199; do
     if grep -q "$(hex "$phrase")" "$work/recording"; then
         echo "found '$phrase' in the clear"
         exit 1

@@ -10,8 +10,8 @@ use tether_core::{
     DndState, FindState, ICONS, IncomingCall, Initiator, KeyPair, LOCATION, LinkState, LocationFix,
     MAX_SCREEN_CHUNK, Message, Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK,
     PHOTO_WINDOW, PROTOCOL_VERSION, PhoneChannel, PhoneNetwork, PhoneStatus, Photo, PowerState,
-    Refusal, RelayEvent, ReplyResult, Role, SCREEN, ScreenControl, ScreenFrameChunk, ScreenState,
-    ScreenStatus, Secret, SetupKey, Step, generate_phone_keys,
+    Refusal, RelayEvent, ReplyResult, Role, SCREEN, SHARE_TEXT, ScreenControl, ScreenFrameChunk,
+    ScreenState, ScreenStatus, Secret, SetupKey, Step, generate_phone_keys,
 };
 use tether_link::{
     FindCommand, LinkError, Pairing, PhotoCommand, PhotoUpdate, ReplyCommand, ScreenCommand,
@@ -349,7 +349,7 @@ impl Handset {
                     }
                 };
                 assert!(
-                    welcomed.len() == 4
+                    welcomed.len() == 5
                         && welcomed
                             .iter()
                             .all(|step| matches!(step, Step::Send { .. }))
@@ -379,6 +379,8 @@ impl Handset {
                 | Step::StartScreen
                 | Step::StopScreen
                 | Step::ScreenControl { .. }
+                | Step::ShowText { .. }
+                | Step::TextDelivered { .. }
                 | Step::PullPhotos { .. }
                 | Step::ReadPhoto { .. }
                 | Step::Named { .. } => {}
@@ -388,12 +390,17 @@ impl Handset {
     }
 
     async fn turn(&mut self) -> Vec<Step> {
-        let steps = match timeout(WAIT, self.socket.next())
-            .await
-            .expect("relay went quiet")
-            .unwrap()
-            .unwrap()
-        {
+        let incoming = loop {
+            let frame = timeout(WAIT, self.socket.next())
+                .await
+                .expect("relay went quiet")
+                .unwrap()
+                .unwrap();
+            if !matches!(frame, Frame::Ping(_) | Frame::Pong(_)) {
+                break frame;
+            }
+        };
+        let steps = match incoming {
             Frame::Text(text) => self.channel.received_text(text.to_string()),
             Frame::Binary(frame) => self.channel.received_frame(frame.to_vec()),
             _ => Vec::new(),
@@ -1301,6 +1308,100 @@ async fn screen_ignores_unnegotiated_and_non_live_messages() {
         }
     };
     assert!(matches!(reply, Message::Ack { of, .. } if of == *colors.id()));
+}
+
+#[tokio::test]
+async fn text_travels_both_ways_and_each_side_hears_it_arrived() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    channel.set_text_receive(true);
+    let mut handset = Handset::connect(channel.clone()).await;
+    let texts = loop {
+        if let Update::TextSender(texts) = desktop.next().await {
+            break texts;
+        }
+    };
+    loop {
+        if let Update::TextReceive(receive) = desktop.next().await {
+            assert!(receive);
+            break;
+        }
+    }
+    handset.answer_pull(None).await;
+
+    texts.send((7, "https://example.com".into())).await.unwrap();
+    let request = loop {
+        if let [Step::ShowText { request, text }] = handset.turn().await.as_slice() {
+            assert_eq!(text, "https://example.com");
+            break request.clone();
+        }
+    };
+    handset.perform(&channel.text_shown(request, true)).await;
+    loop {
+        if let Update::TextResult { token, accepted } = desktop.next().await {
+            assert_eq!((token, accepted), (7, true));
+            break;
+        }
+    }
+
+    handset
+        .perform(&channel.share_text(9, "from the phone".into()))
+        .await;
+    loop {
+        if let Update::TextShared(text) = desktop.next().await {
+            assert_eq!(text, "from the phone");
+            break;
+        }
+    }
+    while handset.turn().await != vec![Step::TextDelivered { token: 9 }] {}
+}
+
+#[tokio::test]
+async fn text_is_not_sent_to_a_phone_that_has_not_allowed_it() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let (_phone, welcome) = RawPhone::connect(&pairing, &keys, vec![SHARE_TEXT.into()]).await;
+    assert!(
+        matches!(welcome, Message::Welcome { features, .. } if features == vec![SHARE_TEXT.to_string()])
+    );
+    let texts = loop {
+        if let Update::TextSender(texts) = desktop.next().await {
+            break texts;
+        }
+    };
+    texts.send((3, "hello".into())).await.unwrap();
+    loop {
+        if let Update::TextResult { token, accepted } = desktop.next().await {
+            assert_eq!((token, accepted), (3, false));
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn text_from_a_phone_that_did_not_negotiate_is_ignored() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let (mut phone, _) = RawPhone::connect(&pairing, &keys, vec![COLORS.into()]).await;
+    phone
+        .deliver(&Message::text_shared("sneaked".into()).unwrap())
+        .await;
+    phone
+        .deliver(&Message::phone_colors(vec![0x0011_2233]).unwrap())
+        .await;
+    loop {
+        match desktop.next().await {
+            Update::TextShared(_) => panic!("unnegotiated text was reported"),
+            Update::Colors(_) => break,
+            _ => {}
+        }
+    }
 }
 
 fn ringing_call(call: u32) -> CallState {

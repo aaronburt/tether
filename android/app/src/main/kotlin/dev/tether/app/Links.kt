@@ -40,6 +40,7 @@ class Links(context: Context) {
     private var repliesAllowed = false
     private var ringAllowed = false
     private var locationAllowed = false
+    private var textAllowed = false
     private var photosAllowed = false
     private val photos = PhotoLibrary(appContext, choices)
     private var screenAllowed = false
@@ -161,6 +162,12 @@ class Links(context: Context) {
                 screenStart = { main.execute { onScreenStart(id) } },
                 screenStop = { main.execute { onScreenStop(id) } },
                 screenControl = { control -> main.execute { onScreenControl(id, control) } },
+                showText = { text, reply ->
+                    main.execute {
+                        val current = clients[id]?.first === channel && choices.receiveText
+                        reply(current && showSharedText(appContext, pcLabel(choices, pairing), text))
+                    }
+                },
                 named = { name ->
                     main.execute {
                         choices.setAnnouncedName(id, name)
@@ -182,6 +189,7 @@ class Links(context: Context) {
             phoneStatus.current?.let(client::setPhoneStatus)
             client.setFind(find())
             client.setDnd(dnd.state())
+            client.setTextReceive(textAllowed)
             client.setCall(calling.state())
             media.current?.let(client::setMedia)
             client.setScreen(screenStateFor(id))
@@ -212,6 +220,22 @@ class Links(context: Context) {
         locationAllowed = location
         if (!ring) stopRinging()
         shareFind()
+    }
+
+    @Synchronized
+    fun allowText(allow: Boolean) {
+        textAllowed = allow
+        clients.values.forEach { it.second.setTextReceive(allow) }
+    }
+
+    @Synchronized
+    fun shareText(pcId: String, text: String, delivered: (Boolean) -> Unit) {
+        val client = clients[pcId]?.second
+        if (client == null) {
+            delivered(false)
+            return
+        }
+        client.shareText(text) { sent -> main.execute { delivered(sent) } }
     }
 
     @Synchronized

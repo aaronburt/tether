@@ -10,7 +10,7 @@ const now = Date.now();
 const state = {
   paired: true, set_up: true, link: "secured", can_clear: true,
   last_sync: now, sync: "synced", preferences: { muted: false, apps: {} },
-  colors: [], icons: {}, dnd: {}, find: {}, version: "1",
+  colors: [], icons: {}, dnd: {}, find: {}, version: "1", sharing: { items: [], available: false, receive: false },
   notifications: [
     { key: "a", time: now, app: "Messages", title: "Alex", text: "See you at the station" },
     { key: "b", time: now - 60000, app: "Calendar", title: "Team meeting", text: "Starts in 10 minutes" },

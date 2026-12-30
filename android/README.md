@@ -106,6 +106,13 @@ PC.
 - **Share location** sends the phone's position only when a PC asks. Android
   asks for location access and then for **Allow all the time**.
 
+## Links and text
+
+To send from the phone, choose **Share** in any app, then **Tether**, then the PC.
+To receive from your PCs, turn on **Receive links and text**. It is off by
+default. What arrives is a notification with **Copy**, and **Open** for a web
+address.
+
 ## Build
 
 Needs the Android SDK (`ANDROID_HOME`) with platform 37.2 and NDK 29.0.14206865,

@@ -3,8 +3,8 @@ use tether_core::{
     DndState, FindState, IncomingCall, KeyPair, LOCATION, LinkState, LocationFix, MAX_CALLS,
     MAX_PHOTO_BYTES, MAX_SCREEN_CHUNK, MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_STATUS,
     PHOTO_CHUNK, PHOTOS, PairingCode, PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY,
-    RING, ReplyResult, Responder, SCREEN, SCREEN_CONTROL, ScreenControl, ScreenState, ScreenStatus,
-    Secret, Step, generate_phone_keys,
+    RING, ReplyResult, Responder, SCREEN, SCREEN_CONTROL, SHARE_TEXT, ScreenControl, ScreenState,
+    ScreenStatus, Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -1123,6 +1123,139 @@ fn screen_frames_chunk_without_touching_unacknowledged_and_drop_invalid() {
             .is_empty()
     );
     assert!(channel.send_screen_frame(12, 1, 1080, jpeg).is_empty());
+}
+
+fn welcome_share(session: &mut tether_core::Session, channel: &PhoneChannel) -> Vec<Message> {
+    let welcome = Message::welcome(vec![SHARE_TEXT.into()]).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    received(session, &steps)
+}
+
+fn receive_states(messages: &[Message]) -> Vec<bool> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::TextState { receive, .. } => Some(*receive),
+            _ => None,
+        })
+        .collect()
+}
+
+fn receipts(messages: &[Message]) -> Vec<bool> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::TextReceived { accepted, .. } => Some(*accepted),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_hello_still_fits_an_older_desktop() {
+    let (desktop, code, channel) = setup();
+    let greeting = channel.received_text(PRESENT.into());
+    let (pending, reply) =
+        Responder::accept(&desktop, &code.psk, &code.channel, None, sent(&greeting)).unwrap();
+    let steps = channel.received_frame(reply);
+    let (_, _, hello) = pending.confirm(sent(&steps)).unwrap();
+    let Message::Hello { features, .. } = hello else {
+        panic!("expected a hello");
+    };
+    assert!(features.contains(&SHARE_TEXT.to_string()));
+    assert!(features.len() <= 16);
+}
+
+#[test]
+fn text_needs_negotiation_on_each_connection() {
+    let (desktop, code, channel) = setup();
+    channel.set_text_receive(true);
+    let mut session = secured(&desktop, &code, &channel);
+    assert!(channel.share_text(1, "hello".into()).is_empty());
+    let text = Message::text_send("https://example.com".into()).unwrap();
+    assert_eq!(
+        channel.received_frame(session.send(&text).unwrap()),
+        vec![Step::Reconnect]
+    );
+    let mut session = secured(&desktop, &code, &channel);
+    welcome_share(&mut session, &channel);
+    let mut next = secured(&desktop, &code, &channel);
+    assert!(channel.share_text(2, "hello".into()).is_empty());
+    assert_eq!(
+        channel.received_frame(next.send(&text).unwrap()),
+        vec![Step::Reconnect]
+    );
+}
+
+#[test]
+fn a_switched_off_phone_shows_nothing_a_pc_sends() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    assert_eq!(
+        receive_states(&welcome_share(&mut session, &channel)),
+        vec![false]
+    );
+    let text = Message::text_send("hello".into()).unwrap();
+    let steps = channel.received_frame(session.send(&text).unwrap());
+    assert!(steps.iter().all(|step| matches!(step, Step::Send { .. })));
+    assert_eq!(receipts(&received(&mut session, &steps)), vec![false]);
+}
+
+#[test]
+fn an_allowed_phone_shows_text_and_answers_once() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    welcome_share(&mut session, &channel);
+    let states = received(&mut session, &channel.set_text_receive(true));
+    assert_eq!(receive_states(&states), vec![true]);
+    let text = Message::text_send("hello".into()).unwrap();
+    let steps = channel.received_frame(session.send(&text).unwrap());
+    let request = text.id().as_str().to_owned();
+    assert_eq!(
+        steps,
+        vec![Step::ShowText {
+            request: request.clone(),
+            text: "hello".into()
+        }]
+    );
+    let answer = channel.text_shown(request.clone(), true);
+    assert_eq!(receipts(&received(&mut session, &answer)), vec![true]);
+    assert!(channel.text_shown(request, true).is_empty());
+
+    let late = Message::text_send("too late".into()).unwrap();
+    channel.received_frame(session.send(&late).unwrap());
+    received(&mut session, &channel.set_text_receive(false));
+    assert!(
+        channel
+            .text_shown(late.id().as_str().into(), true)
+            .is_empty()
+    );
+}
+
+#[test]
+fn shared_text_is_confirmed_once_and_never_resent() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    welcome_share(&mut session, &channel);
+    assert!(channel.share_text(1, "   ".into()).is_empty());
+    assert!(channel.share_text(1, "x".repeat(8193)).is_empty());
+    let steps = channel.share_text(7, "https://example.com".into());
+    let [Message::TextShared { id, text }] = &received(&mut session, &steps)[..] else {
+        panic!("expected the shared text");
+    };
+    assert_eq!(text, "https://example.com");
+    assert_eq!(channel.unacknowledged(), 0);
+    let ack = Message::ack(id.clone()).unwrap();
+    assert_eq!(
+        channel.received_frame(session.send(&ack).unwrap()),
+        vec![Step::TextDelivered { token: 7 }]
+    );
+    let again = Message::ack(id.clone()).unwrap();
+    assert!(
+        channel
+            .received_frame(session.send(&again).unwrap())
+            .is_empty()
+    );
 }
 
 fn ringing(call: u32) -> CallState {

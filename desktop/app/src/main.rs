@@ -4,6 +4,7 @@ mod alerts;
 mod icons;
 mod photos;
 mod preferences;
+mod sharing;
 mod store;
 mod toast;
 mod tray;
@@ -20,6 +21,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use preferences::{AppRule, Preferences};
 use qrcode::{QrCode, render::svg};
 use serde::Serialize;
+use sharing::{Sharing, SharingView};
 use tauri::{
     AppHandle, Emitter, Manager, WindowEvent,
     async_runtime::{JoinHandle, spawn},
@@ -390,6 +392,7 @@ struct Inner {
     screen: ScreenSession,
     photos: photos::Library,
     phone_status: Option<PhoneStatus>,
+    sharing: Sharing,
     colors: Vec<u32>,
     icons: HashMap<String, icons::Icon>,
     update: Option<String>,
@@ -429,6 +432,7 @@ struct View {
     dnd: DndView,
     incoming: CallState,
     screen: ScreenView,
+    sharing: SharingView,
     phone_status: Option<PhoneStatus>,
     colors: Vec<String>,
     icons: HashMap<String, String>,
@@ -489,6 +493,7 @@ fn view_of(app: &AppHandle) -> View {
         dnd: inner.dnd.view(),
         incoming: inner.call_controls.view(inner.preferences.privacy),
         screen: inner.screen.view(),
+        sharing: inner.sharing.view(inner.preferences.privacy),
         phone_status: inner.phone_status.clone(),
         colors: inner
             .colors
@@ -556,6 +561,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     inner.dnd.disconnected();
                     inner.call_controls.disconnected();
                     inner.screen.disconnected();
+                    inner.sharing.disconnected();
                     inner.photos.disconnected();
                     photo_status = Some(inner.photos.status());
                 }
@@ -684,6 +690,20 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     });
                 }
                 publish_view = false;
+            }
+            Update::TextSender(sender) => inner.sharing.commands = Some(sender),
+            Update::TextReceive(receive) => inner.sharing.receive = receive,
+            Update::TextResult { token, accepted } => inner.sharing.settle(token, accepted),
+            Update::TextShared(text) => {
+                if !inner.paused() && !inner.preferences.muted {
+                    let body = if inner.preferences.privacy {
+                        "Content hidden".into()
+                    } else {
+                        text.chars().take(200).collect()
+                    };
+                    toast = Some(("From your phone".into(), body, None));
+                }
+                inner.sharing.received(text);
             }
             Update::PhotoCommands(sender) => {
                 inner.photos.connected(sender);
@@ -960,6 +980,35 @@ async fn photo_save(app: AppHandle, id: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn send_text(app: AppHandle, text: String) -> Result<(), String> {
+    let result = app
+        .state::<Shared>()
+        .0
+        .lock()
+        .expect("state lock")
+        .sharing
+        .send(text);
+    publish(&app);
+    result
+}
+
+#[tauri::command]
+fn open_shared_link(app: AppHandle, id: u64) -> Result<(), String> {
+    let link = {
+        let shared = app.state::<Shared>();
+        let inner = shared.0.lock().expect("state lock");
+        if inner.preferences.privacy {
+            None
+        } else {
+            inner.sharing.link(id).map(str::to_owned)
+        }
+    };
+    let link = link.ok_or("That link is no longer available.")?;
+    tauri_plugin_opener::open_url(link, None::<&str>)
+        .map_err(|error| format!("Could not open the link: {error}"))
+}
+
+#[tauri::command]
 fn view(app: AppHandle) -> View {
     view_of(&app)
 }
@@ -1182,6 +1231,8 @@ fn main() {
             screen_start,
             screen_stop,
             screen_control,
+            send_text,
+            open_shared_link,
             photo_status,
             photo_list,
             photos_refresh,

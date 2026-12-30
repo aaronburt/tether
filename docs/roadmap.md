@@ -18,6 +18,9 @@ until the current one passes.
 The owner also requested optional media controls for the paired desktop.
 They use Android's existing notification access.
 
+The owner also requested sending links and short text between the phone and the
+desktop. Clipboard sync is not part of it.
+
 The owner also requested recent photos on the desktop: previews, and one full
 picture when it is opened or saved. It does not include sending other files,
 which is milestone 6.

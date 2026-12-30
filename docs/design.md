@@ -133,6 +133,10 @@ fields are rejected, and each side may send only its own types.
 | `media.control` | Desktop to phone | `session`, `action` |
 | `dnd.set` | Desktop to phone | `on` (boolean) |
 | `dnd.state` | Phone to desktop | `available`, `on`, `can_turn_off` (booleans) |
+| `text.send` | Desktop to phone | `text` |
+| `text.shared` | Phone to desktop | `text` |
+| `text.received` | Phone to desktop | `of`, `accepted` (boolean) |
+| `text.state` | Phone to desktop | `receive` (boolean) |
 | `call.state` | Phone to desktop | `state` (`available` and `incoming`, the ringing call or `null`) |
 | `call.control` | Desktop to phone | `call`, `action` (`decline` or `silence`) |
 | `screen.start` | Desktop to phone | |
@@ -422,8 +426,45 @@ connection as `"screen"` and `"screen-control"`. Details and relay math are in
   negotiated, ends the session. A command arriving while `!can_control` or
   `status != "live"` is dropped without ending the session.
 
+## Links and text
+
+Short text and links go between the phone and a paired PC, negotiated on every
+connection as `"share-text"`. `text` is at most 8,192 UTF-8 bytes and not blank.
+Longer text is refused, never cut.
+
+- From the phone, the user picks **Tether** in Android's Share menu, then the
+  PC. Nothing is sent without that second tap, so another app cannot use
+  Tether to send text on its own. The phone sends `text.shared` and the PC
+  answers `ack`. No switch is needed.
+- From a PC, **Receive links and text** must be on in the Android app. It is off
+  until switched on and applies to every paired PC. `text.state` tells each PC
+  whether it is on, after `welcome` and on every change.
+- The phone answers each `text.send` with `text.received` and the request's ID
+  in `of`. `accepted` is `false` when the switch is off or Android will not
+  show the notification.
+- Text from a PC arrives as a notification. Nothing opens or reaches the
+  clipboard until the user taps. Only a lone `http` or `https` address is
+  offered for opening, on either side.
+- Nothing is queued or resent. An unconfirmed message is shown as such and the
+  user sends it again.
+- The PC keeps the latest 50 in memory only. Privacy mode hides their text.
+- A phone that receives `text.send` without `"share-text"` negotiated ends the
+  session.
+
+Android does not let an app read the clipboard in the background, so there is no
+clipboard sync.
+
+## Feature limit
+
 Optional behaviour is negotiated through `features`, so an older app on one side
 keeps working with a newer one on the other. A breaking change raises
+`PROTOCOL_VERSION`.
+
+A `hello` or `welcome` with more than 16 entries in `features` is rejected, and
+released apps enforce that, so raising the limit alone would break every older
+PC. The phone's `hello` no longer carries the unused `"notifications"` entry to
+make room. Once the hello lists 16 features, the next one needs another way to
+be announced, such as a second message after `welcome` or a new
 `PROTOCOL_VERSION`.
 
 ## Relay

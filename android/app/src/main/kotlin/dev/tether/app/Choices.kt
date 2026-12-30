@@ -50,6 +50,10 @@ class Choices(context: Context) {
         get() = preferences.getBoolean("allow_media", false)
         set(value) = preferences.edit().putBoolean("allow_media", value).apply()
 
+    var receiveText: Boolean
+        get() = preferences.getBoolean("receive_text", false)
+        set(value) = preferences.edit().putBoolean("receive_text", value).apply()
+
     var allowScreen: Boolean
         get() = preferences.getBoolean("allow_screen", false)
         set(value) = preferences.edit().putBoolean("allow_screen", value).apply()

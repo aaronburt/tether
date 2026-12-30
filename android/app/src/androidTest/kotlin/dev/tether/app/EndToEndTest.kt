@@ -1,6 +1,7 @@
 package dev.tether.app
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -37,6 +38,8 @@ import uniffi.tether_core.PhoneChannel
 import uniffi.tether_core.generatePhoneKeys
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -61,6 +64,7 @@ class EndToEndTest {
         app.choices.allowCallControl = false
         app.choices.allowScreen = false
         app.choices.allowScreenControl = false
+        app.choices.receiveText = false
         shell("cmd notification post -t Tether tether-e2e-before-link tether-e2e-before-link")
         shell("cmd notification allow_listener ${app.packageName}/${app.packageName}.NotificationForwarder")
         await("notification listener") {
@@ -90,6 +94,7 @@ class EndToEndTest {
             theDesktopsStopAnIncomingCall()
             theDesktopsSeeScreenSharingToggle()
             theDesktopsSeeOptedInMedia()
+            textTravelsBothWays()
             theDesktopsFetchTheNewestPhoto()
         }
     }
@@ -376,6 +381,34 @@ class EndToEndTest {
         } finally {
             allow(false)
             session.release()
+        }
+    }
+
+    private fun textTravelsBothWays() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            shell("pm grant ${app.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
+        }
+        val manager = app.getSystemService(NotificationManager::class.java)
+        app.choices.receiveText = true
+        try {
+            LinkService.refresh(app)
+            await("a link from a desktop") {
+                manager.activeNotifications.any {
+                    it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)
+                        ?.toString() == "https://tether-secret-phrase.example/"
+                }
+            }
+            for (pairing in app.links.store.load().getOrThrow()) {
+                val delivered = CompletableFuture<Boolean>()
+                app.links.shareText(pairing.id, "tether-secret-phrase from the phone") {
+                    delivered.complete(it)
+                }
+                assertEquals(true, delivered.get(PATIENCE, TimeUnit.MILLISECONDS))
+            }
+            SystemClock.sleep(SETTLE)
+        } finally {
+            app.choices.receiveText = false
+            LinkService.refresh(app)
         }
     }
 

@@ -139,6 +139,11 @@ matching switch is on in the Android app. The map comes from
 [OpenStreetMap](https://www.openstreetmap.org/copyright) and is downloaded while
 the page is open.
 
+## Links and text
+
+**Links and text** lists what you share from the phone and sends to it once
+**Receive links and text** is on there. The list is kept in memory only.
+
 ## Recent photos
 
 **Photos** in the sidebar shows the phone's latest 48 pictures once **Share

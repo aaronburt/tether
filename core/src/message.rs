@@ -24,6 +24,8 @@ pub const DISMISS: &str = "dismiss";
 pub const REPLY: &str = "reply";
 pub const MAX_REPLY: usize = 4096;
 pub const MAX_DISMISS: usize = 16;
+pub const SHARE_TEXT: &str = "share-text";
+pub const MAX_SHARED_TEXT: usize = 8192;
 pub const CALLS: &str = "calls";
 pub const COLORS: &str = "colors";
 pub const PHONE_STATUS: &str = "phone-status";
@@ -609,6 +611,18 @@ pub enum Message {
         on: bool,
         can_turn_off: bool,
     },
+    #[serde(rename = "text.send")]
+    TextSend { id: MessageId, text: String },
+    #[serde(rename = "text.shared")]
+    TextShared { id: MessageId, text: String },
+    #[serde(rename = "text.received")]
+    TextReceived {
+        id: MessageId,
+        of: MessageId,
+        accepted: bool,
+    },
+    #[serde(rename = "text.state")]
+    TextState { id: MessageId, receive: bool },
     #[serde(rename = "call.state")]
     CallState { id: MessageId, state: CallState },
     #[serde(rename = "call.control")]
@@ -705,6 +719,10 @@ fn notification_fits(key: &str, app: &str, title: &str, text: &str) -> bool {
         && app.len() <= MAX_APP
         && title.len() <= MAX_TITLE
         && text.len() <= MAX_TEXT
+}
+
+pub fn shareable(text: &str) -> bool {
+    text.len() <= MAX_SHARED_TEXT && !text.trim().is_empty()
 }
 
 impl Message {
@@ -916,10 +934,28 @@ impl Message {
         })
     }
 
+    pub fn text_send(text: String) -> Result<Self, Error> {
+        let message = Self::TextSend {
+            id: MessageId::generate()?,
+            text,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
     pub fn call_state(state: CallState) -> Result<Self, Error> {
         let message = Self::CallState {
             id: MessageId::generate()?,
             state,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn text_shared(text: String) -> Result<Self, Error> {
+        let message = Self::TextShared {
+            id: MessageId::generate()?,
+            text,
         };
         message.validate()?;
         Ok(message)
@@ -933,6 +969,21 @@ impl Message {
         };
         message.validate()?;
         Ok(message)
+    }
+
+    pub fn text_received(of: MessageId, accepted: bool) -> Result<Self, Error> {
+        Ok(Self::TextReceived {
+            id: MessageId::generate()?,
+            of,
+            accepted,
+        })
+    }
+
+    pub fn text_state(receive: bool) -> Result<Self, Error> {
+        Ok(Self::TextState {
+            id: MessageId::generate()?,
+            receive,
+        })
     }
 
     pub fn screen_start() -> Result<Self, Error> {
@@ -1092,6 +1143,10 @@ impl Message {
             | Self::MediaState { id, .. }
             | Self::DndSet { id, .. }
             | Self::DndState { id, .. }
+            | Self::TextSend { id, .. }
+            | Self::TextShared { id, .. }
+            | Self::TextReceived { id, .. }
+            | Self::TextState { id, .. }
             | Self::CallState { id, .. }
             | Self::CallControl { id, .. }
             | Self::ScreenStart { id }
@@ -1120,6 +1175,7 @@ impl Message {
             | Self::PhoneLocate { .. }
             | Self::MediaControl { .. }
             | Self::DndSet { .. }
+            | Self::TextSend { .. }
             | Self::CallControl { .. }
             | Self::ScreenStart { .. }
             | Self::ScreenStop { .. }
@@ -1184,8 +1240,11 @@ impl Message {
             | Self::PhoneFind { .. }
             | Self::DndSet { .. }
             | Self::DndState { .. }
+            | Self::TextState { .. }
             | Self::ScreenStart { .. }
             | Self::ScreenStop { .. } => true,
+            Self::TextSend { text, .. } | Self::TextShared { text, .. } => shareable(text),
+            Self::TextReceived { of, .. } => of.is_valid(),
             Self::CallState { state, .. } => state.is_valid(),
             Self::CallControl { call, .. } => *call != 0,
             Self::PhoneLocation { of, fix, .. } => {
@@ -1358,6 +1417,35 @@ mod tests {
         .unwrap();
         let bytes = message.encode().unwrap();
         assert_eq!(Message::decode(&bytes).unwrap(), message);
+    }
+
+    #[test]
+    fn shared_text_is_bounded_and_fits_even_with_worst_case_escaping() {
+        for blank in ["", " \n\t"] {
+            assert!(Message::text_send(blank.into()).is_err());
+            assert!(Message::text_shared(blank.into()).is_err());
+        }
+        let long = "x".repeat(MAX_SHARED_TEXT + 1);
+        assert!(Message::text_send(long.clone()).is_err());
+        assert!(Message::text_shared(long).is_err());
+        let worst = "\u{1}".repeat(MAX_SHARED_TEXT);
+        for message in [
+            Message::text_send(worst.clone()).unwrap(),
+            Message::text_shared(worst).unwrap(),
+        ] {
+            assert_eq!(
+                Message::decode(&message.encode().unwrap()).unwrap(),
+                message
+            );
+        }
+        let id = "0".repeat(32);
+        for bad in [
+            format!(r#"{{"type":"text.send","id":"{id}","text":" "}}"#),
+            format!(r#"{{"type":"text.send","id":"{id}","text":"x","open":true}}"#),
+            format!(r#"{{"type":"text.received","id":"{id}","of":"short","accepted":true}}"#),
+        ] {
+            assert_eq!(Message::decode(bad.as_bytes()), Err(Error::InvalidMessage));
+        }
     }
 
     #[test]

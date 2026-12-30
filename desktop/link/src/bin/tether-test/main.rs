@@ -89,6 +89,8 @@ async fn command(arguments: &[String]) -> Outcome {
             let mut dnd_control: Option<mpsc::Sender<bool>> = None;
             let mut photo_commands: Option<mpsc::Sender<PhotoCommand>> = None;
             let (mut dnd_on_sent, mut dnd_off_sent) = (false, false);
+            let mut texts: Option<mpsc::Sender<(u64, String)>> = None;
+            let mut text_sent = false;
             let mut call_control: Option<mpsc::Sender<(u32, CallAction)>> = None;
             let mut asked = std::collections::HashSet::new();
             while let Some(update) = received.recv().await {
@@ -251,6 +253,21 @@ async fn command(arguments: &[String]) -> Outcome {
                         }
                     }
                     Update::ScreenCommands(_) => {}
+                    Update::TextSender(sender) => texts = Some(sender),
+                    Update::TextReceive(receive) => {
+                        println!("text receive={receive}");
+                        let Some(texts) = &texts else {
+                            continue;
+                        };
+                        if receive && !text_sent {
+                            text_sent = true;
+                            texts
+                                .send((1, "https://tether-secret-phrase.example/".into()))
+                                .await?;
+                        }
+                    }
+                    Update::TextShared(text) => println!("text shared {text}"),
+                    Update::TextResult { accepted, .. } => println!("text result {accepted}"),
                     Update::ScreenState(state) => println!(
                         "screen allowed={} status={:?} can_control={} size={}x{}",
                         state.allowed, state.status, state.can_control, state.width, state.height
