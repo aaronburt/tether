@@ -429,7 +429,7 @@ impl Kind {
                 CALL_CONTROL,
                 SCREEN_VIDEO,
             ],
-            Self::Service(_) => &[CALLS, RING, LOCATION, DND],
+            Self::Service(_) => &[CALLS, PHONE_STATUS, RING, LOCATION, DND],
         }
     }
 }

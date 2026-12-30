@@ -557,7 +557,6 @@ fn link(status: Option<&Status>) -> (&'static str, String) {
 fn apply(app: &AppHandle, generation: u64, update: Update) {
     let shared = app.state();
     let mut toast = None;
-    let mut code = None;
     let mut screen_frame = None;
     let mut ringing = None;
     let mut reply_event = None;
@@ -630,7 +629,6 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 inner.notifications.retain(|entry| entry.key != n.key);
                 if !inner.paused() && inner.preferences.pop_up(&n.app) {
                     let n = inner.preferences.preview(&n);
-                    code = ui::codes::find(&n.title, &n.text);
                     let heading = if n.title.is_empty() {
                         n.app.clone()
                     } else {
@@ -784,7 +782,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
         app.emit(Event::Photos);
     }
     if let Some((title, body, logo)) = toast {
-        toast::show(app, &title, &body, logo.as_deref(), code);
+        toast::show(app, &title, &body, logo.as_deref());
     }
     if let Some(incoming) = ringing {
         toast::ring(app, &caller(&incoming), &incoming);

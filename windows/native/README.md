@@ -33,9 +33,13 @@ the pairing.
 ## Copy sign-in codes
 
 When a notification holds a sign-in code, press **Copy** with the code under it
-in the list or on the Windows pop-up. Only the code is copied. The code is found
+in the list. Only the code is copied. The code is found
 on the PC, by a word such as "code", "OTP" or "PIN" near the number, so an
 unusually worded message may show no button. Privacy mode hides it.
+
+On pop-ups the copy button comes from Windows 11 itself, which
+[adds one](https://support.microsoft.com/help/5027303) to codes in English. On
+Windows 10, or for other languages, copy from the list.
 
 Android 15 and later hides most of these codes from Tether until you turn on
 [Show sensitive notifications](../../android/README.md#sensitive-notifications)

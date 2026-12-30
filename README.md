@@ -36,13 +36,13 @@ a small server that you run and that cannot read any of it.
 | **Incoming calls** | See who is calling and silence or decline the call from the PC | Preview |
 | **Do not disturb** | Switch it on and off from the PC | Preview |
 | **Screen** | Watch the phone's screen and, if you allow it, tap and swipe from the PC | Ready |
-| **Home Assistant** | Use the phone's notifications, calls, location and ringer in automations | Ready |
+| **Home Assistant** | Use the phone's notifications, calls, battery, location and ringer in automations | Ready |
 
 **Ready** features work on a real phone and PC, though a few newer options, such
-as searching and grouping notifications, tapping and swiping from the PC and
-automatic location in Home Assistant, are still being checked there. **Preview**
-features are in the current releases but have not had that check yet. The
-[to do list](docs/todo.md) has the details.
+as searching and grouping notifications, tapping and swiping from the PC, and
+the battery and automatic location in Home Assistant, are still being checked
+there. **Preview** features are in the current releases but have not had that
+check yet. The [to do list](docs/todo.md) has the details.
 
 Paired PCs receive basic phone status automatically. Pick which apps can send
 notifications. Replies and media controls have their own switches and are off by default.
