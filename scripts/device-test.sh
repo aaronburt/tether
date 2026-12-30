@@ -69,7 +69,9 @@ adb shell am instrument -w -r \
 
 for name in rustCoreEncryptsAndDecryptsOnDevice \
     twoDesktopsReceiveWhatThePhoneSendsAndNobodyElseDoes \
-    appsScreenIsClearOfTheSystemBarsAndOpens; do
+    appsScreenIsClearOfTheSystemBarsAndOpens \
+    remoteControlCannotTouchTether \
+    tetherIsBlankInCapturesWhileHidden; do
     grep -q "test=$name" "$work/instrumentation.log"
 done
 grep -q '^OK (' "$work/instrumentation.log"

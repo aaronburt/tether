@@ -24,6 +24,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -50,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Dispatchers
@@ -378,7 +380,7 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                         "Turn on Allow screen sharing to use control"
 
                     screenControlEnabled ->
-                        "Works only while sharing is live. Never reads screen contents"
+                        "Works only while sharing is live. Cannot tap inside Tether"
 
                     !access.screenControlAccess ->
                         "Needs Accessibility gesture access in Android settings"
@@ -529,6 +531,7 @@ private fun RenameDialog(
     var draft by remember(pairing.id) { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = cancel,
+        properties = DialogProperties(securePolicy = OwnScreens.dialogPolicy),
         containerColor = MaterialTheme.colorScheme.background,
         title = { Text("Rename PC", fontWeight = FontWeight.Bold) },
         text = {
@@ -650,6 +653,7 @@ private fun AppsRow(app: TetherApp, resumed: Int, open: () -> Unit) {
 private fun UnpairSheet(name: String, keep: () -> Unit, unpair: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = keep,
+        properties = ModalBottomSheetProperties(securePolicy = OwnScreens.dialogPolicy),
         containerColor = MaterialTheme.colorScheme.background,
     ) {
         Column(

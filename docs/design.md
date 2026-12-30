@@ -303,6 +303,14 @@ connection as `"screen"` and `"screen-control"`. Details and relay math are in
   **Allow screen sharing** is on, `MediaProjection` is live, **Allow screen
   control** is on, and Tether's minimal `AccessibilityService`
   (`canPerformGestures="true"`, no `canRetrieveWindowContent`) is enabled.
+- A PC cannot use control to change what Tether lets it do from inside Tether.
+  The phone drops every `tap` and `swipe` while any Tether screen is visible,
+  including behind a system dialog or in split screen. `back`, `home` and
+  `recents` still work, so the PC can leave.
+  Android's own settings pages are not covered.
+- From the moment the user approves sharing until it stops, Tether's own
+  windows are marked secure, so the PC sees them as blank. This hides them from
+  view; the touch rules above are what stop control.
 - A phone that receives `screen.start` or `screen.stop` without `"screen"`
   negotiated, or `screen.control` without `"screen"` and `"screen-control"`
   negotiated, ends the session. A command arriving while `!can_control` or
