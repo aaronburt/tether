@@ -19,6 +19,8 @@ pub const MAX_COLORS: usize = 3;
 const MAX_RGB: u32 = 0x00ff_ffff;
 pub const ICONS: &str = "icons";
 pub const DISMISS: &str = "dismiss";
+pub const REPLY: &str = "reply";
+pub const MAX_REPLY: usize = 4096;
 pub const MAX_DISMISS: usize = 16;
 pub const CALLS: &str = "calls";
 pub const COLORS: &str = "colors";
@@ -128,6 +130,19 @@ impl NotificationRef {
     pub fn matches(&self, notification: &Notification) -> bool {
         self.key == notification.key && self.time == notification.time
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum ReplyResult {
+    Sent,
+    Gone,
+    Off,
+    Failed,
+}
+
+fn key_fits(key: &str) -> bool {
+    !key.is_empty() && key.len() <= MAX_KEY
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
@@ -417,6 +432,26 @@ pub enum Message {
         id: MessageId,
         items: Vec<NotificationRef>,
     },
+    #[serde(rename = "notification.replyable")]
+    NotificationReplyable {
+        id: MessageId,
+        key: String,
+        time: i64,
+        replyable: bool,
+    },
+    #[serde(rename = "notification.reply")]
+    NotificationReply {
+        id: MessageId,
+        key: String,
+        time: i64,
+        text: String,
+    },
+    #[serde(rename = "notification.replied")]
+    NotificationReplied {
+        id: MessageId,
+        of: MessageId,
+        result: ReplyResult,
+    },
     #[serde(rename = "notifications.pull")]
     NotificationsPull { id: MessageId },
     #[serde(rename = "notifications.item")]
@@ -614,6 +649,36 @@ impl Message {
         Ok(message)
     }
 
+    pub fn notification_replyable(key: String, time: i64, replyable: bool) -> Result<Self, Error> {
+        let message = Self::NotificationReplyable {
+            id: MessageId::generate()?,
+            key,
+            time,
+            replyable,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn notification_reply(key: String, time: i64, text: String) -> Result<Self, Error> {
+        let message = Self::NotificationReply {
+            id: MessageId::generate()?,
+            key,
+            time,
+            text,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn notification_replied(of: MessageId, result: ReplyResult) -> Result<Self, Error> {
+        Ok(Self::NotificationReplied {
+            id: MessageId::generate()?,
+            of,
+            result,
+        })
+    }
+
     pub fn ack(of: MessageId) -> Result<Self, Error> {
         Ok(Self::Ack {
             id: MessageId::generate()?,
@@ -795,6 +860,9 @@ impl Message {
             | Self::NotificationPosted { id, .. }
             | Self::NotificationRemoved { id, .. }
             | Self::NotificationDismiss { id, .. }
+            | Self::NotificationReplyable { id, .. }
+            | Self::NotificationReply { id, .. }
+            | Self::NotificationReplied { id, .. }
             | Self::NotificationsPull { id, .. }
             | Self::NotificationsItem { id, .. }
             | Self::NotificationsComplete { id, .. }
@@ -825,6 +893,7 @@ impl Message {
             Self::Ack { .. }
             | Self::Welcome { .. }
             | Self::NotificationDismiss { .. }
+            | Self::NotificationReply { .. }
             | Self::NotificationsPull { .. }
             | Self::PhoneRing { .. }
             | Self::PhoneLocate { .. }
@@ -870,6 +939,11 @@ impl Message {
                         .iter()
                         .all(|item| !item.key.is_empty() && item.key.len() <= MAX_KEY)
             }
+            Self::NotificationReplyable { key, .. } => key_fits(key),
+            Self::NotificationReply { key, text, .. } => {
+                key_fits(key) && !text.trim().is_empty() && text.len() <= MAX_REPLY
+            }
+            Self::NotificationReplied { of, .. } => of.is_valid(),
             Self::Ack { of, .. } => of.is_valid(),
             Self::AppIcon { app, png, .. } => app.len() <= MAX_APP && png_of(png).is_some(),
             Self::CallLogged {
@@ -970,6 +1044,43 @@ mod tests {
         );
         let batch = Message::dismiss(vec![item; MAX_DISMISS]).unwrap();
         assert_eq!(Message::decode(&batch.encode().unwrap()).unwrap(), batch);
+    }
+
+    #[test]
+    fn replies_are_bounded_and_come_from_the_right_side() {
+        let key = "\u{1}".repeat(MAX_KEY);
+        let text = "\u{1}".repeat(MAX_REPLY - 1) + "a";
+        let reply = Message::notification_reply(key.clone(), i64::MIN, text).unwrap();
+        assert_eq!(reply.sender(), Role::Desktop);
+        assert_eq!(Message::decode(&reply.encode().unwrap()).unwrap(), reply);
+        for (key, text) in [
+            (String::new(), "hi".to_string()),
+            ("x".repeat(MAX_KEY + 1), "hi".to_string()),
+            ("k".into(), String::new()),
+            ("k".into(), " \n ".into()),
+            ("k".into(), "x".repeat(MAX_REPLY + 1)),
+        ] {
+            assert!(Message::notification_reply(key, 0, text).is_err());
+        }
+        assert!(Message::notification_replyable(String::new(), 0, true).is_err());
+        let offer = Message::notification_replyable(key, 0, true).unwrap();
+        assert_eq!(offer.sender(), Role::Phone);
+        let answered =
+            Message::notification_replied(reply.id().clone(), ReplyResult::Gone).unwrap();
+        assert_eq!(answered.sender(), Role::Phone);
+        assert_eq!(
+            Message::decode(&answered.encode().unwrap()).unwrap(),
+            answered
+        );
+        let id = "0".repeat(32);
+        for bad in [
+            format!(r#"{{"type":"notification.replied","id":"{id}","of":"no","result":"sent"}}"#),
+            format!(
+                r#"{{"type":"notification.replied","id":"{id}","of":"{id}","result":"maybe"}}"#
+            ),
+        ] {
+            assert_eq!(Message::decode(bad.as_bytes()), Err(Error::InvalidMessage));
+        }
     }
 
     #[test]

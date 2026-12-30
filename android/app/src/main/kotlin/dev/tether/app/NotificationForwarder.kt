@@ -5,6 +5,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import uniffi.tether_core.Notification as Forwarded
 import uniffi.tether_core.NotificationRef
+import uniffi.tether_core.ReplyResult
 import uniffi.tether_core.notificationSnapshotLimit
 
 fun isMediaPlayer(notification: Notification) =
@@ -13,7 +14,7 @@ fun isMediaPlayer(notification: Notification) =
 class NotificationForwarder : NotificationListenerService() {
     private val app get() = application as TetherApp
     private val shown = mutableMapOf<String, Forwarded>()
-    private val pulled = mutableMapOf<String, Long>()
+    private val pulled = mutableMapOf<String, Forwarded>()
     private val icons = mutableMapOf<String, ByteArray?>()
 
     override fun onListenerConnected() {
@@ -27,8 +28,26 @@ class NotificationForwarder : NotificationListenerService() {
             app.links.notificationForwarder = null
             app.links.refreshMedia()
         }
+        (shown.keys + pulled.keys).forEach { app.links.replyable(it, 0, false) }
         shown.clear()
         pulled.clear()
+    }
+
+    fun reply(key: String, time: Long, text: String): ReplyResult {
+        return try {
+            val posted = getActiveNotifications(arrayOf(key)).orEmpty().firstOrNull()
+                ?: return ReplyResult.GONE
+            val mirrored = listOfNotNull(shown[key], pulled[key]).firstOrNull { it.time == time }
+                ?: return ReplyResult.GONE
+            val current = forwarded(posted) ?: return ReplyResult.GONE
+            if (current.title != mirrored.title || current.text != mirrored.text) {
+                return ReplyResult.GONE
+            }
+            val action = replyAction(posted.notification) ?: return ReplyResult.GONE
+            if (sendReply(this, action, text)) ReplyResult.SENT else ReplyResult.FAILED
+        } catch (_: SecurityException) {
+            ReplyResult.FAILED
+        }
     }
 
     fun dismiss(items: List<NotificationRef>) {
@@ -37,7 +56,7 @@ class NotificationForwarder : NotificationListenerService() {
             val keys = getActiveNotifications(requested.keys.toTypedArray()).orEmpty()
                 .filter { posted ->
                     val wasMirrored = shown[posted.key]?.time == posted.postTime ||
-                        pulled[posted.key] == posted.postTime
+                        pulled[posted.key]?.time == posted.postTime
                     wasMirrored && requested[posted.key] == posted.postTime &&
                         posted.isClearable && eligible(posted)
                 }
@@ -64,11 +83,12 @@ class NotificationForwarder : NotificationListenerService() {
             return null
         }
         return active.sortedByDescending { it.postTime }.asSequence()
-            .mapNotNull { posted -> forwarded(posted)?.let { posted.packageName to it } }
+            .mapNotNull { posted -> forwarded(posted)?.let { posted to it } }
             .take(notificationSnapshotLimit().toInt())
-            .map { (packageName, notification) ->
-                pulled[notification.key] = notification.time
-                sendIcon(packageName, notification.app)
+            .map { (posted, notification) ->
+                pulled[notification.key] = notification
+                sendIcon(posted.packageName, notification.app)
+                offerReply(posted, notification)
                 notification
             }
             .toList()
@@ -77,10 +97,18 @@ class NotificationForwarder : NotificationListenerService() {
     override fun onNotificationPosted(posted: StatusBarNotification) {
         val notification = forwarded(posted) ?: return
         val previous = shown[notification.key]
-        if (previous?.title == notification.title && previous.text == notification.text) return
+        if (previous?.title == notification.title && previous.text == notification.text) {
+            offerReply(posted, previous)
+            return
+        }
         shown[notification.key] = notification
         sendIcon(posted.packageName, notification.app)
         app.links.notify(notification)
+        offerReply(posted, notification)
+    }
+
+    private fun offerReply(posted: StatusBarNotification, mirrored: Forwarded) {
+        app.links.replyable(mirrored.key, mirrored.time, replyAction(posted.notification) != null)
     }
 
     override fun onNotificationRemoved(removed: StatusBarNotification) {
