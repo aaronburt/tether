@@ -22,6 +22,8 @@ several items on an emulator and with test clients, which does not replace one.
 | Item | State | Notes |
 | --- | --- | --- |
 | Clear mirrored notifications on the PC and phone together | Done | Verified by owner on a Windows PC and paired phone |
+| Individual and grouped dismissal, search, app and call filters, sync status, compact layout, sidebar badges and per-app rules | Partly | Tested the interface with sample data. Check live syncing and dismissal with a paired PC and phone. |
+| Windows tray shortcuts and remembered window geometry | Not checked | Verify ring, Do not disturb, pause and resume, window placement and startup in the tray on Windows. |
 | Reloading the desktop restores active mirrored notifications | Done | Verified by owner on a Windows PC and paired phone |
 
 ## Home Assistant agent

@@ -473,6 +473,7 @@ async fn desktop_pulls_on_connect_and_reload_and_accounts_for_an_empty_phone() {
     );
 
     refresh.send(()).await.unwrap();
+    assert!(matches!(desktop.next().await, Update::SyncStarted));
     let request = handset.next_pull().await;
     let cleared = tether_core::NotificationRef {
         key: initial.key.clone(),
@@ -498,13 +499,16 @@ async fn desktop_pulls_on_connect_and_reload_and_accounts_for_an_empty_phone() {
     );
 
     refresh.send(()).await.unwrap();
+    assert!(matches!(desktop.next().await, Update::SyncStarted));
     handset.answer_pull(None).await;
+    assert!(matches!(desktop.next().await, Update::SyncUnavailable));
     let live = notification("arrived while Android had no snapshot");
     let steps = handset.channel.notify(live.clone());
     handset.perform(&steps).await;
     assert!(matches!(desktop.next().await, Update::Posted(item) if item == live));
 
     refresh.send(()).await.unwrap();
+    assert!(matches!(desktop.next().await, Update::SyncStarted));
     handset.answer_pull(Some(vec![])).await;
     assert!(matches!(desktop.next().await, Update::ActiveNotifications(items) if items.is_empty()));
 }

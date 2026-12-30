@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -8,10 +9,28 @@ use tauri::{AppHandle, Manager};
 
 const FILE: &str = "preferences.json";
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppRule {
+    Mute,
+    Hide,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
     pub muted: bool,
+    pub apps: BTreeMap<String, AppRule>,
+}
+
+impl Preferences {
+    pub fn visible(&self, app: &str) -> bool {
+        self.apps.get(app) != Some(&AppRule::Hide)
+    }
+
+    pub fn pop_up(&self, app: &str) -> bool {
+        !self.muted && !self.apps.contains_key(app)
+    }
 }
 
 fn path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -46,9 +65,9 @@ pub fn load(app: &AppHandle) -> Preferences {
     path(app).map(|path| load_from(&path)).unwrap_or_default()
 }
 
-pub fn save(app: &AppHandle, preferences: Preferences) -> Result<(), String> {
+pub fn save(app: &AppHandle, preferences: &Preferences) -> Result<(), String> {
     let path = path(app)?;
-    save_to(&path, &preferences)
+    save_to(&path, preferences)
 }
 
 #[cfg(test)]
@@ -63,7 +82,7 @@ mod tests {
     fn missing_file_defaults_to_unmuted() {
         let dir = test_dir("missing");
         let _ = fs::remove_dir_all(&dir);
-        assert_eq!(load_from(&dir.join(FILE)), Preferences { muted: false });
+        assert_eq!(load_from(&dir.join(FILE)), Preferences::default());
     }
 
     #[test]
@@ -73,7 +92,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join(FILE);
         fs::write(&file, "{not valid json").unwrap();
-        assert_eq!(load_from(&file), Preferences { muted: false });
+        assert_eq!(load_from(&file), Preferences::default());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -84,8 +103,24 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join(FILE);
         fs::write(&file, "{}").unwrap();
-        assert_eq!(load_from(&file), Preferences { muted: false });
+        assert_eq!(load_from(&file), Preferences::default());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn app_rules_survive_global_mute_changes_and_upgrade() {
+        let mut settings: Preferences = serde_json::from_str(r#"{"muted":true}"#).unwrap();
+        assert!(!settings.pop_up("Chat"));
+        settings.apps.insert("Chat".into(), AppRule::Mute);
+        settings.apps.insert("Games".into(), AppRule::Hide);
+        settings.muted = false;
+        let restored: Preferences =
+            serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+        assert!(restored.visible("Chat"));
+        assert!(!restored.pop_up("Chat"));
+        assert!(!restored.visible("Games"));
+        assert!(!restored.pop_up("Games"));
+        assert!(restored.pop_up("Calendar"));
     }
 
     #[test]
@@ -93,10 +128,23 @@ mod tests {
         let dir = test_dir("roundtrip");
         let _ = fs::remove_dir_all(&dir);
         let file = dir.join(FILE);
-        save_to(&file, &Preferences { muted: true }).unwrap();
-        assert_eq!(load_from(&file), Preferences { muted: true });
-        save_to(&file, &Preferences { muted: false }).unwrap();
-        assert_eq!(load_from(&file), Preferences { muted: false });
+        save_to(
+            &file,
+            &Preferences {
+                muted: true,
+                ..Preferences::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            load_from(&file),
+            Preferences {
+                muted: true,
+                ..Preferences::default()
+            }
+        );
+        save_to(&file, &Preferences::default()).unwrap();
+        assert_eq!(load_from(&file), Preferences::default());
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -112,22 +112,6 @@ function picture(app) {
   return image;
 }
 
-function item(notification) {
-  const row = document.createElement("li");
-  const initial = picture(notification.app);
-  initial.setAttribute("aria-hidden", "true");
-  const meta = element("div", "meta", "");
-  if (notification.title) meta.append(element("strong", "", notification.title));
-  meta.append(
-    element("span", "app", notification.app),
-    element("time", "", when(notification.time)),
-  );
-  const body = document.createElement("div");
-  body.append(meta, element("div", "text", notification.text));
-  row.append(initial, body);
-  return row;
-}
-
 function callItem(call) {
   const row = document.createElement("li");
   const kind = Object.hasOwn(CALL_KIND, call.kind) ? call.kind : "other";
@@ -247,12 +231,14 @@ function show() {
     ["nav-find", onFind],
     ["nav-calls", onCalls],
     ["nav-screen", onScreen],
+    ["nav-settings", onSettings],
     ["avatar", onSettings],
   ]) {
     if (current) byId(id).setAttribute("aria-current", "page");
     else byId(id).removeAttribute("aria-current");
   }
   byId("avatar").parentElement.classList.toggle("current", onSettings);
+  updateBadges();
   if (screen === "find-view") showFind();
   if (screen === "screen-view") showScreen();
 }
@@ -311,16 +297,14 @@ function render(next) {
   if (byId("qr").getAttribute("src") !== source) byId("qr").setAttribute("src", source);
   byId("pairing-waits").hidden = view.link === "waiting" || view.link === "secured";
 
-  const clear = byId("clear-notifications");
-  clear.disabled = !view.can_clear || !view.notifications.length;
-  clear.title = view.can_clear
-    ? "Clear mirrored notifications on this PC and your phone"
-    : "Connect a phone with an updated version of Tether to clear notifications";
-  byId("empty").hidden = view.notifications.length > 0;
-  byId("notifications").replaceChildren(...view.notifications.map(item));
-
-  byId("calls-empty").hidden = view.calls.length > 0;
-  byId("calls").replaceChildren(...view.calls.map(callItem));
+  for (const button of document.querySelectorAll(".nav button:not(#collapse)")) {
+    const label = button.querySelector("span").textContent;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+  }
+  byId("avatar").title = STATUS[view.link] + " · " + detail();
+  byId("connection-detail").textContent = detail();
+  renderInbox();
 
   byId("phone-title").textContent = view.paired ? "Your phone is paired" : "No phone paired yet";
   byId("phone-text").textContent = view.paired
@@ -329,7 +313,8 @@ function render(next) {
   byId("relay-state").textContent = relayState();
   byId("relay").textContent = view.relay ?? "";
   byId("relay-warning").hidden = !(view.relay ?? "").toLowerCase().startsWith("ws://");
-  byId("mute-popups").checked = Boolean(view.muted);
+  byId("mute-popups").checked = Boolean(view.preferences.muted);
+  byId("pause-note").hidden = !view.paused;
   byId("autostart").checked = Boolean(view.autostart);
   showDnd();
   showScreen();
@@ -670,14 +655,8 @@ byId("zoom-out").addEventListener("click", () => map?.zoomBy(-1));
 byId("avatar").addEventListener("click", () => {
   open(section === "settings" ? (view?.qr ? "home" : lastSection) : "settings");
 });
-byId("clear-notifications").addEventListener("click", async () => {
-  report();
-  try {
-    await invoke("clear_notifications");
-  } catch (error) {
-    report(String(error));
-  }
-});
+byId("nav-settings").addEventListener("click", () => open("settings"));
+setupInbox();
 byId("unpair").addEventListener("click", unpair);
 byId("check-updates").addEventListener("click", checkForUpdates);
 for (const control of document.querySelectorAll('input[type="checkbox"][switch]')) {
@@ -691,7 +670,7 @@ byId("mute-popups").addEventListener("change", async (event) => {
   try {
     await invoke("set_muted", { muted: next });
   } catch (error) {
-    toggle.checked = Boolean(view?.muted);
+    toggle.checked = Boolean(view?.preferences.muted);
     report(String(error));
   } finally {
     toggle.disabled = false;
@@ -745,11 +724,11 @@ byId("update-install").addEventListener("click", (event) => {
 });
 
 document.addEventListener("contextmenu", (event) => {
-  if (!event.target.closest("textarea") && String(getSelection()) === "") event.preventDefault();
+  if (!event.target.closest("textarea, input") && String(getSelection()) === "") event.preventDefault();
 });
 
 listen("screen-frame", (event) => handleScreenFrame(event.payload));
 listen("state", (event) => render(event.payload))
   .then(() => invoke("view"))
   .then(render)
-  .then(() => invoke("refresh_notifications"));
+  .then(() => command("refresh_notifications"));

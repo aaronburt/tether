@@ -10,7 +10,7 @@ flowchart LR
     List <--> Calls
     List <--> Find[Find phone]
     List <--> Screen
-    List <--> Settings[Settings via avatar]
+    List <--> Settings[Settings via sidebar or avatar]
     Calls <--> Settings
     Settings -->|Unpair, confirm| Setup
   end
@@ -24,7 +24,7 @@ flowchart LR
 
 ## Windows
 
-These are the shipped interface files rendered at 960 by 540 in Chromium on Linux
+The pictures below show the earlier sidebar and controls rendered at 960 by 540 in Chromium on Linux
 with made-up data, so the font is not Segoe UI and the pairing code is a
 placeholder.
 
@@ -32,11 +32,11 @@ placeholder.
 | --- | --- |
 | Setup | Paste a setup key from the relay's page, once |
 | Pair your phone | Show the code for the phone to scan |
-| Notifications | What arrived, newest first |
-| Calls | Recent calls from the phone, newest first |
+| Notifications | Search, filter, group and clear alerts, manage individual apps and refresh from the phone |
+| Calls | Recent calls from the phone, newest first, searchable by name or number and filterable by type |
 | Find phone | Ring the phone, and ask for its position on an OpenStreetMap map (no picture yet) |
 | Screen | View the phone screen live over the relay after per-session approval on the phone; read-only unless screen control is also enabled, then supports tap, drag, scroll, Back, Home and Recents (no picture yet) |
-| Settings | Check for updates, mute pop-ups, control Do not disturb, toggle Start with Windows, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from the phone avatar in the sidebar foot) |
+| Settings | Check for updates, mute pop-ups, restore hidden or muted apps, control Do not disturb, toggle Start with Windows, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from Settings or the phone avatar) |
 
 ### Setup
 ![Setup](screens/windows/setup.png)
