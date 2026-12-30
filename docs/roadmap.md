@@ -28,8 +28,10 @@ which is milestone 6.
 The owner also requested replying to notifications from the PC, behind its own
 switch on the phone.
 
-Later, not yet ordered: SMS, two-factor codes
-through Shizuku and a Linux desktop build.
+The owner also requested two-factor codes and other hidden notification text
+through Shizuku, behind its own switch on the phone.
+
+Later, not yet ordered: SMS and a Linux desktop build.
 
 A phone may also pair with services. The first is the
 [Home Assistant agent](../agent/README.md), built on the owner's request.

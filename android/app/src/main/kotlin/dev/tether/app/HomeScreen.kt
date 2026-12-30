@@ -405,6 +405,9 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                     }
                 },
             )
+            if (SensitiveAccess.supported) {
+                SensitiveRow(app, resumed)
+            }
             SwitchRow(
                 title = "Allow replies from PCs",
                 summary = if (allowReply) {
@@ -665,7 +668,7 @@ private fun RenameDialog(
 }
 
 @Composable
-private fun SwitchRow(
+internal fun SwitchRow(
     title: String,
     summary: String,
     enabled: Boolean,

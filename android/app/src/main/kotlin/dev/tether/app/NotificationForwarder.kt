@@ -1,6 +1,7 @@
 package dev.tether.app
 
 import android.app.Notification
+import android.content.ComponentName
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import uniffi.tether_core.Notification as Forwarded
@@ -31,6 +32,11 @@ class NotificationForwarder : NotificationListenerService() {
         (shown.keys + pulled.keys).forEach { app.links.replyable(it, 0, false) }
         shown.clear()
         pulled.clear()
+    }
+
+    fun reconnect() {
+        requestUnbind()
+        requestRebind(ComponentName(this, NotificationForwarder::class.java))
     }
 
     fun reply(key: String, time: Long, text: String): ReplyResult {
