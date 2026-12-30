@@ -208,7 +208,7 @@ async fn a_setup_key_leads_to_a_device_that_works_both_ways() {
     for component in [
         "notification",
         "call",
-        "ring",
+        "ringer",
         "locate",
         "location",
         "auto_location",
@@ -282,8 +282,25 @@ async fn a_setup_key_leads_to_a_device_that_works_both_ways() {
     assert_eq!(heard["event_type"], "missed");
     assert_eq!(heard["time"], later);
 
+    assert_eq!(config["cmps"]["ringer"]["p"], "switch");
+    for button in ["ring", "stop"] {
+        assert_eq!(config["cmps"][button], json!({ "p": "button" }), "{button}");
+    }
+
     agent.command(&format!("{base}/ring/set"), b"start");
     phone.until(Step::Ring { ring: true }).await;
+    for ringing in [true, false] {
+        let steps = phone.channel.set_find(FindState {
+            ring: true,
+            ringing,
+            location: true,
+        });
+        phone.perform(steps).await;
+        let wanted = if ringing { "ON" } else { "OFF" };
+        while published(&mut queued, "/ring/state").await.payload != wanted {}
+    }
+    agent.command(&format!("{base}/ring/set"), b"stop");
+    phone.until(Step::Ring { ring: false }).await;
     agent.command(&format!("{base}/dnd/set"), b"ON");
     phone.until(Step::SetDnd { on: true }).await;
     agent.command(&format!("{base}/location/set"), b"locate");

@@ -141,13 +141,16 @@ impl Device {
                 "payload_on": "online",
                 "payload_off": "offline",
             })),
-            "ring": self.component("button", "ring", "Ring phone", &["phone", "ring/available"], json!({
+            "ring": { "p": "button" },
+            "stop": { "p": "button" },
+            "ringer": self.component("switch", "ringer", "Ring phone", &["phone", "ring/available"], json!({
+                "state_topic": self.topic("ring/state"),
                 "command_topic": self.topic("ring/set"),
-                "payload_press": "start",
-            })),
-            "stop": self.component("button", "stop", "Stop ringing", &["phone", "ring/available"], json!({
-                "command_topic": self.topic("ring/set"),
-                "payload_press": "stop",
+                "payload_on": "start",
+                "payload_off": "stop",
+                "state_on": "ON",
+                "state_off": "OFF",
+                "icon": "mdi:phone-ring",
             })),
             "ringing": self.component("binary_sensor", "ringing", "Ringing", &["phone", "ring/available"], json!({
                 "state_topic": self.topic("ring/state"),
