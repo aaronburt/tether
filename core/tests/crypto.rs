@@ -3,7 +3,7 @@ use tether_core::{
     CallAction, CallEntry, CallKind, CallState, ChannelId, DndState, Error, IncomingCall,
     Initiator, KeyPair, MAX_FRAME, MAX_SCREEN_CHUNK, Message, Notification, PhoneNetwork,
     PhoneStatus, PowerState, Responder, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus,
-    Secret, Session, core_self_test,
+    ScreenVideoChunk, Secret, Session, core_self_test,
 };
 
 struct Desktop {
@@ -291,6 +291,83 @@ fn each_side_may_only_send_its_own_message_types() {
     })
     .unwrap();
     assert_eq!(link.desktop.send(&screen_frame), Err(Error::InvalidMessage));
+    let screen_video = Message::screen_video(video_part(0, 1, b"\0\0\0\x01\x65".to_vec())).unwrap();
+    assert_eq!(link.desktop.send(&screen_video), Err(Error::InvalidMessage));
+    for feedback in [
+        Message::screen_seen(1).unwrap(),
+        Message::screen_refresh().unwrap(),
+    ] {
+        assert_eq!(link.phone.send(&feedback), Err(Error::InvalidMessage));
+    }
+}
+
+fn video_part(chunk: u16, total: u16, data: Vec<u8>) -> ScreenVideoChunk {
+    ScreenVideoChunk {
+        frame_id: 7,
+        chunk,
+        total,
+        width: 720,
+        height: 1600,
+        key: true,
+        data,
+    }
+}
+
+#[test]
+fn screen_video_is_sealed_and_strictly_bounded() {
+    let phone = KeyPair::generate().unwrap();
+    let desktop = Desktop::new();
+    let video = Message::screen_video(video_part(0, 1, b"\0\0\0\x01\x65abc".to_vec())).unwrap();
+
+    let mut link = connect(&phone, &desktop);
+    let mut altered = link.phone.send(&video).unwrap();
+    altered[0] ^= 1;
+    assert_eq!(link.desktop.receive(&altered), Err(Error::Decrypt));
+
+    let mut link = connect(&phone, &desktop);
+    let sealed = link.phone.send(&video).unwrap();
+    for phrase in ["screen.video", "frame_id", "AAAAAWVhYmM="] {
+        assert!(!contains(&sealed, phrase.as_bytes()), "{phrase}");
+    }
+    assert_eq!(link.desktop.receive(&sealed).unwrap(), video);
+    assert_eq!(link.desktop.receive(&sealed), Err(Error::Decrypt));
+
+    for feedback in [
+        Message::screen_seen(u32::MAX).unwrap(),
+        Message::screen_refresh().unwrap(),
+    ] {
+        let mut link = connect(&phone, &desktop);
+        let sealed = link.desktop.send(&feedback).unwrap();
+        assert!(!contains(&sealed, b"screen."));
+        assert_eq!(link.phone.receive(&sealed).unwrap(), feedback);
+        assert_eq!(link.phone.receive(&sealed), Err(Error::Decrypt));
+    }
+
+    let mut full = vec![0x41u8; MAX_SCREEN_CHUNK];
+    full[..4].copy_from_slice(b"\0\0\0\x01");
+    assert!(Message::screen_video(video_part(0, 8, full.clone())).is_ok());
+    assert!(Message::screen_video(video_part(0, 1, b"\0\0\x01\x65".to_vec())).is_ok());
+    assert!(Message::screen_video(video_part(1, 2, b"tail".to_vec())).is_ok());
+    full.push(0);
+    let start = b"\0\0\0\x01".to_vec();
+    for refused in [
+        video_part(0, 1, full),
+        video_part(0, 1, Vec::new()),
+        video_part(0, 1, b"\xff\xd8\xff\xe0".to_vec()),
+        video_part(0, 0, start.clone()),
+        video_part(0, 9, start.clone()),
+        video_part(2, 2, start.clone()),
+        ScreenVideoChunk {
+            width: 1,
+            ..video_part(0, 1, start.clone())
+        },
+        ScreenVideoChunk {
+            height: 4097,
+            ..video_part(0, 1, start)
+        },
+    ] {
+        assert_eq!(Message::screen_video(refused), Err(Error::InvalidMessage));
+    }
 }
 
 #[test]

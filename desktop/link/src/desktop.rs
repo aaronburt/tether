@@ -10,7 +10,7 @@ use tether_core::{
     MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification,
     NotificationRef, PHONE_STATUS, PHOTOS, PROTOCOL_VERSION, PendingPeer, PhoneStatus, Photo,
     REPLY, RING, Refusal, RelayEvent, ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL,
-    SHARE_TEXT, ScreenState, ScreenStatus, Session,
+    SCREEN_VIDEO, SHARE_TEXT, ScreenState, ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
@@ -19,6 +19,7 @@ use crate::{
     photos::{PhotoCommand, PhotoUpdate, Photos},
     screen::{IncomingChunk, Reassembler, ScreenCommand, ScreenFrame},
     socket::{Incoming, Socket},
+    video::{ScreenVideo, VideoJoiner, VideoPart},
 };
 
 const REMEMBERED: usize = 1000;
@@ -81,6 +82,7 @@ pub enum Update {
     ScreenCommands(mpsc::Sender<ScreenCommand>),
     ScreenState(ScreenState),
     ScreenFrame(ScreenFrame),
+    ScreenVideo(ScreenVideo),
     TextSender(mpsc::Sender<(u64, String)>),
     TextReceive(bool),
     TextShared(String),
@@ -188,6 +190,8 @@ struct SecuredPhone {
     screen_commands: mpsc::Receiver<ScreenCommand>,
     can_screen: bool,
     can_control_screen: bool,
+    can_play_video: bool,
+    video: VideoJoiner,
     screen: ScreenState,
     reassembler: Reassembler,
     text_commands: mpsc::Receiver<(u64, String)>,
@@ -232,6 +236,8 @@ impl SecuredPhone {
             screen_commands: closed(),
             can_screen: false,
             can_control_screen: false,
+            can_play_video: false,
+            video: VideoJoiner::default(),
             screen: ScreenState::default(),
             reassembler: Reassembler::default(),
             text_commands: closed(),
@@ -338,6 +344,10 @@ impl SecuredPhone {
         Ok(true)
     }
 
+    fn screen_is_live(&self) -> bool {
+        self.screen.allowed && self.screen.status == ScreenStatus::Live
+    }
+
     async fn screen_command(
         &mut self,
         socket: &mut Socket,
@@ -348,6 +358,9 @@ impl SecuredPhone {
                 Message::screen_start()?
             }
             ScreenCommand::Stop if self.can_screen => Message::screen_stop()?,
+            ScreenCommand::Refresh if self.can_play_video && self.screen_is_live() => {
+                Message::screen_refresh()?
+            }
             ScreenCommand::Control(control)
                 if self.can_control_screen
                     && self.screen.allowed
@@ -386,13 +399,18 @@ impl SecuredPhone {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Kind {
     Pc,
+    VideoPc,
     Service(String),
 }
 
 impl Kind {
+    fn lacks(&self, feature: &str) -> bool {
+        *self == Self::Pc && feature == SCREEN_VIDEO
+    }
+
     fn wants(&self) -> &'static [&'static str] {
         match self {
-            Self::Pc => &[
+            Self::Pc | Self::VideoPc => &[
                 ICONS,
                 CALLS,
                 COLORS,
@@ -409,6 +427,7 @@ impl Kind {
                 SHARE_TEXT,
                 PHOTOS,
                 CALL_CONTROL,
+                SCREEN_VIDEO,
             ],
             Self::Service(_) => &[CALLS, PHONE_STATUS, RING, LOCATION, DND],
         }
@@ -472,6 +491,15 @@ pub async fn run_with_notification_refresh(
     refresh: mpsc::Receiver<()>,
 ) -> Infallible {
     drive(Kind::Pc, pairing, updates, timing, refresh).await
+}
+
+pub async fn run_with_video(
+    pairing: Pairing,
+    updates: mpsc::Sender<Update>,
+    timing: Timing,
+    refresh: mpsc::Receiver<()>,
+) -> Infallible {
+    drive(Kind::VideoPc, pairing, updates, timing, refresh).await
 }
 
 pub async fn run_service(
@@ -686,6 +714,7 @@ impl Desktop {
             .wants()
             .iter()
             .copied()
+            .filter(|feature| !self.kind.lacks(feature))
             .filter(|feature| offered.iter().any(|name| name == feature) && !phone.has(feature))
             .collect();
         let mut welcome: Vec<String> = added.iter().copied().map(String::from).collect();
@@ -714,6 +743,7 @@ impl Desktop {
         phone.can_control_calls = phone.has(CALL_CONTROL);
         phone.can_screen = phone.has(SCREEN);
         phone.can_control_screen = phone.can_screen && phone.has(SCREEN_CONTROL);
+        phone.can_play_video = phone.can_screen && phone.has(SCREEN_VIDEO);
         phone.can_share_text = phone.has(SHARE_TEXT);
 
         if adds(DISMISS) {
@@ -951,6 +981,7 @@ impl Desktop {
                             };
                             if state.status != ScreenStatus::Live {
                                 phone.reassembler.reset();
+                                phone.video.reset();
                             }
                             if phone.screen != state {
                                 phone.screen = state;
@@ -984,6 +1015,41 @@ impl Desktop {
                             )
                         {
                             self.tell(Update::ScreenFrame(assembled)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::ScreenVideo {
+                        frame_id,
+                        chunk,
+                        total,
+                        width,
+                        height,
+                        key,
+                        data,
+                        ..
+                    } => {
+                        if !phone.can_play_video || !phone.screen_is_live() {
+                            return Ok(Phone::Secured(phone));
+                        }
+                        let joined = phone.video.push(VideoPart {
+                            frame_id,
+                            chunk,
+                            total,
+                            width,
+                            height,
+                            key,
+                            data: &data,
+                        });
+                        if chunk + 1 == total {
+                            let seen = Message::screen_seen(frame_id)?;
+                            socket.send(phone.session.send(&seen)?).await?;
+                        }
+                        if phone.video.wants_refresh(std::time::Instant::now()) {
+                            let refresh = Message::screen_refresh()?;
+                            socket.send(phone.session.send(&refresh)?).await?;
+                        }
+                        if let Some(video) = joined {
+                            self.tell(Update::ScreenVideo(video)).await;
                         }
                         return Ok(Phone::Secured(phone));
                     }

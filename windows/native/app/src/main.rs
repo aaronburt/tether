@@ -16,6 +16,7 @@ mod shared;
 mod sidebar;
 mod theme;
 mod tray;
+mod video;
 mod window;
 
 use std::{path::PathBuf, process::ExitCode};

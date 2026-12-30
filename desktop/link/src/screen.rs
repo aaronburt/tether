@@ -11,6 +11,7 @@ const JPEG_SOI: &[u8] = b"\xff\xd8";
 pub enum ScreenCommand {
     Start,
     Stop,
+    Refresh,
     Control(ScreenControl),
 }
 

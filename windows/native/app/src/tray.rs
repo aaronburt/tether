@@ -9,6 +9,7 @@ use windows_reactor::{
 use crate::{
     Start,
     bridge::{self, Signal},
+    video,
     window::{Input, Session, Window},
 };
 
@@ -45,6 +46,7 @@ impl Application for Tray {
             input.identity.clone(),
             RELEASE,
             Some(&input.icon),
+            video::player(),
             bridge::deliver,
         );
         if !input.hidden {
