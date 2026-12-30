@@ -32,12 +32,13 @@ a small server that you run and that cannot read any of it.
 | **Media controls** | See artwork and control playback and volume from the sidebar when enabled on Android | Preview |
 | **Find phone** | Ring the phone, even on silent, and see it on a map | Ready |
 | **Do not disturb** | Switch it on and off from the PC | Preview |
-| **Screen** | Watch the phone's screen and, if you allow it, tap and swipe from the PC | Preview |
-| **Home Assistant** | Use the phone's notifications, calls, location and ringer in automations | Preview |
+| **Screen** | Watch the phone's screen and, if you allow it, tap and swipe from the PC | Ready |
+| **Home Assistant** | Use the phone's notifications, calls, location and ringer in automations | Ready |
 
 **Ready** features work on a real phone and PC, though a few newer options, such
-as searching and grouping, are still being checked there. **Preview** features are
-in the current releases but have not had that check yet. The
+as searching and grouping notifications, tapping and swiping from the PC and
+automatic location in Home Assistant, are still being checked there. **Preview**
+features are in the current releases but have not had that check yet. The
 [to do list](docs/todo.md) has the details.
 
 Paired PCs receive basic phone status automatically. Pick which apps can send
