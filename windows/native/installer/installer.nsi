@@ -1,12 +1,24 @@
 Unicode true
 !include MUI2.nsh
 !include LogicLib.nsh
+!include FileFunc.nsh
 !include WinVer.nsh
 !include x64.nsh
 
-!define NAME "Tether Native"
-!define ID "dev.tether.native"
-!define PROGRAM "tether-native.exe"
+!if "${EDITION}" == "replacing"
+  !define REPLACING
+  !define NAME "Tether"
+  !define ID "dev.tether.desktop"
+  !define PROGRAM "tether-desktop.exe"
+  !define FOLDER "$LOCALAPPDATA\Tether"
+  !define WELCOME "This installs ${NAME} ${VERSION} for your Windows account and keeps your pairing and settings. If ${NAME} is open, it closes first."
+!else
+  !define NAME "Tether Native"
+  !define ID "dev.tether.native"
+  !define PROGRAM "tether-native.exe"
+  !define FOLDER "$LOCALAPPDATA\Programs\Tether Native"
+  !define WELCOME "This installs ${NAME} ${VERSION} for your Windows account.$\r$\n$\r$\nIt runs beside Tether and does not change it. If ${NAME} is open, it closes first."
+!endif
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 !define MESSAGE_WINDOWS -3
@@ -16,7 +28,11 @@ Unicode true
 Name "${NAME}"
 OutFile "${OUT}"
 RequestExecutionLevel user
-SetCompressor /SOLID lzma
+!if "${PACKING}" == "quick"
+  SetCompressor zlib
+!else
+  SetCompressor /SOLID lzma
+!endif
 ManifestDPIAware true
 VIProductVersion "${VERSION}.0.0"
 VIAddVersionKey ProductName "${NAME}"
@@ -25,13 +41,18 @@ VIAddVersionKey FileVersion "${VERSION}"
 VIAddVersionKey FileDescription "${NAME} installer"
 VIAddVersionKey LegalCopyright ""
 
+Var Passive
+Var Restart
+
 !define MUI_ICON "app/icons/icon.ico"
 !define MUI_UNICON "app/icons/icon.ico"
-!define MUI_WELCOMEPAGE_TEXT "This installs ${NAME} ${VERSION} for your Windows account.$\r$\n$\r$\nIt runs beside Tether and does not change it. If ${NAME} is open, it closes first."
+!define MUI_WELCOMEPAGE_TEXT "${WELCOME}"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${PROGRAM}"
 !define MUI_FINISHPAGE_RUN_TEXT "Open ${NAME}"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenPassive
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenPassive
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -54,10 +75,30 @@ VIAddVersionKey LegalCopyright ""
 
 !macro CHOOSE_FOLDER
   SetRegView 64
-  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${NAME}"
+  StrCpy $INSTDIR "${FOLDER}"
+!macroend
+
+Function SkipWhenPassive
+  ${If} $Passive == yes
+    Abort
+  ${EndIf}
+FunctionEnd
+
+!macro READ_OPTION NAME VARIABLE
+  ClearErrors
+  ${GetOptions} $R0 "${NAME}" $R1
+  ${IfNot} ${Errors}
+    StrCpy ${VARIABLE} yes
+  ${EndIf}
 !macroend
 
 Function .onInit
+  ${GetParameters} $R0
+  !insertmacro READ_OPTION "/P" $Passive
+  !insertmacro READ_OPTION "/R" $Restart
+  ${If} $Passive == yes
+    SetAutoClose true
+  ${EndIf}
   ${IfNot} ${RunningX64}
   ${OrIfNot} ${AtLeastWin10}
   ${OrIfNot} ${AtLeastBuild} 17763
@@ -68,12 +109,49 @@ Function .onInit
   !insertmacro CHOOSE_FOLDER
 FunctionEnd
 
+Function .onInstSuccess
+  ${If} $Restart == yes
+    Exec '"$INSTDIR\${PROGRAM}"'
+  ${EndIf}
+FunctionEnd
+
 Function un.onInit
   !insertmacro CHOOSE_FOLDER
 FunctionEnd
 
+!ifdef REPLACING
+!macro CLOSE_REPLACED
+  nsExec::Exec 'taskkill /F /IM "${PROGRAM}"'
+  Pop $0
+  Sleep 500
+!macroend
+
+!macro REMOVE_REPLACED
+  ReadRegStr $0 HKCU "${UNINSTALL}" InstallLocation
+  ${If} $0 != ""
+    StrCpy $1 $0 1
+    ${If} $1 == '"'
+      StrCpy $0 $0 -1 1
+    ${EndIf}
+    ${If} $0 != $INSTDIR
+    ${AndIf} ${FileExists} "$0\uninstall.exe"
+      ExecWait '"$0\uninstall.exe" /S /UPDATE _?=$0'
+      Delete "$0\uninstall.exe"
+      RMDir "$0"
+    ${EndIf}
+  ${EndIf}
+  DeleteRegKey HKCU "${UNINSTALL}"
+  ${If} ${FileExists} "$DESKTOP\${NAME}.lnk"
+    CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\${PROGRAM}"
+  ${EndIf}
+!macroend
+!endif
+
 Section
   !insertmacro CLOSE_RUNNING
+  !ifdef REPLACING
+    !insertmacro CLOSE_REPLACED
+  !endif
   RMDir /r "$INSTDIR.old"
   ${If} ${FileExists} "$INSTDIR\*"
     ClearErrors
@@ -98,6 +176,9 @@ Section
     Quit
   ${EndIf}
   RMDir /r "$INSTDIR.old"
+  !ifdef REPLACING
+    !insertmacro REMOVE_REPLACED
+  !endif
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${PROGRAM}"
 
   ReadRegStr $0 HKCU "${RUN}" "${NAME}"
@@ -123,6 +204,9 @@ Section Uninstall
   !insertmacro CLOSE_RUNNING
   RMDir /r "$INSTDIR"
   Delete "$SMPROGRAMS\${NAME}.lnk"
+  !ifdef REPLACING
+    Delete "$DESKTOP\${NAME}.lnk"
+  !endif
   DeleteRegValue HKCU "${RUN}" "${NAME}"
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\${ID}"
   DeleteRegKey HKCU "${UNINSTALL}"

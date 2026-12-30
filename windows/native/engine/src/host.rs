@@ -7,7 +7,7 @@ use rustls::crypto::CryptoProvider;
 use tokio::runtime::Runtime;
 pub use tokio::task::JoinHandle;
 
-use crate::{ReplyEvent, ScreenFrameEvent, Shared};
+use crate::{Release, ReplyEvent, ScreenFrameEvent, Shared};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -28,16 +28,34 @@ pub struct Folders {
     pub downloads: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edition {
+    Beside,
+    Replacing,
+}
+
+impl Edition {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "beside" => Some(Self::Beside),
+            "replacing" => Some(Self::Replacing),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Identity {
+    pub edition: Edition,
     pub name: String,
     pub id: String,
     pub vault: String,
+    pub installer: &'static str,
     pub folders: Folders,
 }
 
 impl Identity {
-    pub fn new(profile: Option<&str>) -> Result<Self, String> {
+    pub fn new(edition: Edition, profile: Option<&str>) -> Result<Self, String> {
         let suffix = match profile {
             None => String::new(),
             Some(profile)
@@ -49,14 +67,20 @@ impl Identity {
             }
             Some(_) => return Err("A profile name can only hold letters and digits.".into()),
         };
-        let id = format!("dev.tether.native{suffix}");
+        let (name, id, installer) = match edition {
+            Edition::Beside => ("Tether Native", "dev.tether.native", "tether-native-"),
+            Edition::Replacing => ("Tether", "dev.tether.desktop", "Tether_"),
+        };
+        let id = format!("{id}{suffix}");
         let folder = |base: Option<PathBuf>| {
             base.map(|base| base.join(&id))
                 .ok_or("Could not find your user folders.")
         };
         Ok(Self {
-            name: format!("Tether Native{}", suffix.replace('.', " ")),
-            vault: format!("Tether Native{suffix}"),
+            edition,
+            name: format!("{name}{}", suffix.replace('.', " ")),
+            vault: format!("{name}{suffix}"),
+            installer,
             folders: Folders {
                 config: folder(dirs::config_dir())?,
                 cache: folder(dirs::cache_dir())?,
@@ -70,6 +94,7 @@ impl Identity {
 struct Host {
     shared: Shared,
     identity: Identity,
+    release: Release,
     events: Box<dyn Fn(Event) + Send + Sync>,
 }
 
@@ -77,10 +102,15 @@ struct Host {
 pub struct AppHandle(Arc<Host>);
 
 impl AppHandle {
-    pub(crate) fn new(identity: Identity, events: impl Fn(Event) + Send + Sync + 'static) -> Self {
+    pub(crate) fn new(
+        identity: Identity,
+        release: Release,
+        events: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Self {
         Self(Arc::new(Host {
             shared: Shared::default(),
             identity,
+            release,
             events: Box::new(events),
         }))
     }
@@ -91,6 +121,10 @@ impl AppHandle {
 
     pub fn identity(&self) -> &Identity {
         &self.0.identity
+    }
+
+    pub fn release(&self) -> &Release {
+        &self.0.release
     }
 
     pub(crate) fn emit(&self, event: Event) {
@@ -124,9 +158,9 @@ pub fn spawn<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) 
     runtime().spawn(work)
 }
 
-pub async fn settled(
-    work: impl Future<Output = Result<(), String>> + Send + 'static,
-) -> Result<(), String> {
+pub async fn settled<T: Send + 'static>(
+    work: impl Future<Output = Result<T, String>> + Send + 'static,
+) -> Result<T, String> {
     spawn(work)
         .await
         .unwrap_or_else(|_| Err("Tether stopped unexpectedly while doing this. Try again.".into()))
@@ -145,15 +179,15 @@ mod tests {
 
     #[test]
     fn work_that_stops_unexpectedly_still_gives_a_reason() {
-        let stopped = runtime().block_on(settled(async { panic!("a problem") }));
+        let stopped = runtime().block_on(settled::<()>(async { panic!("a problem") }));
         assert!(stopped.is_err_and(|reason| !reason.is_empty()));
         assert_eq!(runtime().block_on(settled(async { Ok(()) })), Ok(()));
     }
 
     #[test]
-    fn nothing_is_shared_with_the_installed_app_or_between_profiles() {
-        let plain = Identity::new(None).unwrap();
-        let stage = Identity::new(Some("stage")).unwrap();
+    fn the_app_beside_the_current_one_shares_nothing_with_it_or_between_profiles() {
+        let plain = Identity::new(Edition::Beside, None).unwrap();
+        let stage = Identity::new(Edition::Beside, Some("stage")).unwrap();
         for (identity, other) in [(&plain, &stage), (&stage, &plain)] {
             assert_ne!(identity.vault, "Tether");
             assert_ne!(identity.id, "dev.tether.desktop");
@@ -164,7 +198,19 @@ mod tests {
             assert!(identity.folders.cache.ends_with(&identity.id));
         }
         for bad in ["", "..", "a/b", "a\\b", "a b"] {
-            assert!(Identity::new(Some(bad)).is_err());
+            assert!(Identity::new(Edition::Beside, Some(bad)).is_err());
         }
+    }
+
+    #[test]
+    fn the_app_that_replaces_the_current_one_finds_what_it_saved() {
+        let plain = Identity::new(Edition::Replacing, None).unwrap();
+        assert_eq!(plain.name, "Tether");
+        assert_eq!(plain.vault, "Tether");
+        assert_eq!(plain.id, "dev.tether.desktop");
+        assert!(plain.folders.config.ends_with("dev.tether.desktop"));
+        let stage = Identity::new(Edition::Replacing, Some("stage")).unwrap();
+        assert_ne!(stage.vault, plain.vault);
+        assert_ne!(stage.id, plain.id);
     }
 }

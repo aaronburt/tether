@@ -140,7 +140,7 @@ Tether has not had an independent security audit. The
 | Part | How |
 | --- | --- |
 | Windows app | [Updates itself](desktop/README.md#updates) after you confirm |
-| Native Windows app | [Run a newer installer](windows/native/README.md#update) |
+| Native Windows app | [Updates itself](windows/native/README.md#update) after you confirm |
 | Android app | [Obtainium](android/README.md#automatic-updates) |
 | Relay | `docker compose pull && docker compose up -d` ([guide](server/README.md#update)) |
 

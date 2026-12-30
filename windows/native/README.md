@@ -16,9 +16,16 @@ key, like another PC. If both run, both show each notification.
 
 ## Update
 
-It does not update itself yet. Run a newer installer: it closes the app, replaces
-it and keeps your pairing and settings. Its own version is under
-**Settings → About**, with the version of the Windows app that it matches.
+It looks for a new release when it starts and every six hours, tells you when
+there is one and installs it when you press **Update and restart**. It accepts
+only an installer of this app, signed with the project's
+[update key](../../desktop/README.md#update-signing), as the version that was
+signed. Your pairing and settings stay.
+
+Version 0.1 cannot update itself. Run a newer installer once.
+
+Its own version is under **Settings → About**, with the version of the Windows
+app that it matches and a button to check for updates.
 
 ## Uninstall
 
@@ -116,9 +123,10 @@ fonts or symbols, run `app/build-fonts.py`.
 folder, `core/` or `desktop/link/`. They check and test the code, build the
 installer, and on Windows install it beside the released app, upgrade it while it
 runs, remove it and install it again, checking that the pairing stays and that the
-released app is untouched. Then they picture each screen of the installed app in
+released app is untouched. Another job offers an installed copy an altered, a
+replayed and a genuine update, and only the last may install. Then they picture each screen of the installed app in
 dark and light. The pictures and the installer are attached to each run.
 
 A merge into `main` that changes the app releases it as `native-v0.N`, with a
-number of its own. It never writes to `desktop-updates`, which installed copies
-of the current app read.
+number of its own. Installed copies read `latest.json` from the `native-updates`
+release. It never writes to `desktop-updates`, which the current app reads.

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use tether_native_engine::{
-    self as engine,
+    self as engine, Edition,
     alerts::AlertSettings,
     preferences::AppRule,
     ui::{clock, text},
@@ -32,6 +32,10 @@ pub enum Setting {
     AskUnpair,
     Answer(bool),
     UnpairDone(Result<(), String>),
+    CheckForUpdates,
+    Checked(Result<Option<String>, String>),
+    InstallUpdate,
+    NotInstalled(String),
     Tick,
 }
 
@@ -42,6 +46,15 @@ pub enum Leaving {
     Asking,
     Working,
     RelayFailed(String),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Updating {
+    #[default]
+    Idle,
+    Checking,
+    Latest,
+    Installing,
 }
 
 impl Window {
@@ -80,9 +93,48 @@ impl Window {
             Setting::UnpairDone(result) => {
                 self.leaving = result.err().map_or(Leaving::No, Leaving::RelayFailed);
             }
+            Setting::CheckForUpdates => {
+                self.updating = Updating::Checking;
+                let done = context.completion();
+                let work = engine::check_for_updates(self.app());
+                engine::spawn(async move {
+                    let result = engine::settled(work).await;
+                    let _ = done.complete(Message::Setting(Setting::Checked(result)));
+                });
+            }
+            Setting::Checked(result) => {
+                self.updating = match &result {
+                    Ok(None) => Updating::Latest,
+                    _ => Updating::Idle,
+                };
+                self.run(result);
+            }
+            Setting::InstallUpdate => {
+                self.updating = Updating::Installing;
+                let done = context.completion();
+                let work = engine::install_update(self.app());
+                engine::spawn(async move {
+                    if let Err(problem) = engine::settled(work).await {
+                        let _ = done.complete(Message::Setting(Setting::NotInstalled(problem)));
+                    }
+                });
+            }
+            Setting::NotInstalled(problem) => {
+                self.updating = Updating::Idle;
+                self.run::<()>(Err(problem));
+            }
             Setting::Tick => self.ticking = None,
         }
         self.tick(context);
+    }
+
+    fn about(&self) -> String {
+        let identity = self.session.app.identity();
+        let own = format!("{} {}", identity.name, env!("TETHER_VERSION"));
+        match identity.edition {
+            Edition::Beside => format!("{own}, matching Tether {}", self.state.version),
+            Edition::Replacing => own,
+        }
     }
 
     pub fn tick(&mut self, context: &ComponentContext<Self>) {
@@ -498,19 +550,32 @@ impl Window {
         let about = self.row(
             glyphs::INFO,
             vec![
-                parts::strong(
-                    format!(
-                        "{} {}, matching Tether {}",
-                        self.session.app.identity().name,
-                        env!("TETHER_VERSION"),
-                        state.version
-                    ),
-                    p.ink,
+                parts::strong(self.about(), p.ink).into(),
+                parts::note(
+                    match (&state.update, self.updating) {
+                        (Some(version), _) => format!("Version {version} is available."),
+                        (None, Updating::Latest) => "You're up to date.".into(),
+                        _ => "Closing the window leaves Tether in the tray.".into(),
+                    },
+                    p.soft,
                 )
+                .automation_id("update-status")
+                .automation_live_setting(AutomationLiveSetting::Polite)
                 .into(),
-                parts::note("Closing the window leaves Tether in the tray. This app does not update itself yet.", p.soft).into(),
             ],
-            parts::nothing(),
+            parts::button(
+                p,
+                Kind::Primary,
+                if self.updating == Updating::Checking {
+                    "Checking"
+                } else {
+                    "Check for updates"
+                },
+                matches!(self.updating, Updating::Idle | Updating::Latest),
+            )
+            .automation_id("check-updates")
+            .on_click(ctx.message(Message::Setting(Setting::CheckForUpdates)))
+            .into(),
         );
         let page = parts::down(24.0).automation_id("settings").children(vec![
             self.group("Phone", vec![phone]),

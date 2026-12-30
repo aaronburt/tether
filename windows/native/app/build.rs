@@ -1,21 +1,39 @@
+const RELEASES: &str = "https://github.com/aaronburt/tether/releases/download";
+
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
-    println!("cargo::rerun-if-env-changed=TETHER_VERSION");
-    let version = std::env::var("TETHER_VERSION").unwrap_or_else(|_| "0.0".into());
-    println!("cargo::rustc-env=TETHER_VERSION={version}");
-    #[cfg(windows)]
-    windows(&version);
+    let setting = |name: &str, otherwise: &str| {
+        println!("cargo::rerun-if-env-changed={name}");
+        let value = std::env::var(name).unwrap_or_else(|_| otherwise.into());
+        println!("cargo::rustc-env={name}={value}");
+        value
+    };
+    let version = setting("TETHER_VERSION", "0.0");
+    let (name, feed) = match setting("TETHER_EDITION", "beside").as_str() {
+        "beside" => ("Tether Native", "native-updates"),
+        "replacing" => ("Tether", "desktop-updates"),
+        other => panic!("there is no edition {other}"),
+    };
+    setting("TETHER_UPDATE_KEY", "");
+    setting(
+        "TETHER_UPDATE_FEED",
+        &format!("{RELEASES}/{feed}/latest.json"),
+    );
+    windows(name, &version);
 }
 
+#[cfg(not(windows))]
+fn windows(_: &str, _: &str) {}
+
 #[cfg(windows)]
-fn windows(version: &str) {
+fn windows(name: &str, version: &str) {
     use std::{env, fs, path::Path};
 
     windows_reactor_setup::as_self_contained();
     winresource::WindowsResource::new()
         .set_icon("icons/icon.ico")
-        .set("ProductName", "Tether Native")
-        .set("FileDescription", "Tether Native")
+        .set("ProductName", name)
+        .set("FileDescription", name)
         .set("ProductVersion", version)
         .set("FileVersion", version)
         .compile()
