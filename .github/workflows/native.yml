@@ -61,6 +61,29 @@ jobs:
           name: tether-native-update-screens
           path: windows/native/target/check/update
 
+  replace:
+    name: Replaces the current app and gives way to it again
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: ./fetch-reactor.sh
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            windows/native
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: check/replace.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: tether-native-replacement-screens
+          path: windows/native/target/check/replace
+
   installer:
     name: Installer and every screen
     runs-on: windows-latest

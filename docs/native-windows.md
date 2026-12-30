@@ -2,7 +2,8 @@
 
 The owner wants the [native Windows app](../windows/native/README.md) to replace
 the one in `desktop/` once it does everything that one does. Until then both are
-released, side by side, and nothing here has started.
+released, side by side. The replacement is built and tested in CI. It has not been
+released, and that needs the owner's word, because it reaches every installed copy.
 
 ## Before the switch
 
@@ -13,44 +14,47 @@ released, side by side, and nothing here has started.
 | An `.msi` | Only an `.exe`. PCs that installed the current app from its `.msi` need one, or have to be told to reinstall |
 | A library that is not a preview | Microsoft calls `windows-reactor` experimental. It is pinned to one revision in `windows/native/reactor-revision` |
 
-## Keep the pairing
+## Two editions of one program
 
-Nobody should have to pair again. Both apps already store the same pairing format
-through `tether-link`, so the replacement can read what the current app saved:
+`TETHER_EDITION` decides at build time which one comes out:
 
-| What | Current app | Native app |
+| | `beside`, released today | `replacing` |
 | --- | --- | --- |
-| Pairing in Windows Credential Manager | `Tether` | `Tether Native` |
-| Settings and window position | `%APPDATA%\dev.tether.desktop` | `%APPDATA%\dev.tether.native` |
-| Start with Windows entry | `Tether` | `Tether Native` |
-| Program folder | `%LOCALAPPDATA%\Tether` | `%LOCALAPPDATA%\Programs\Tether Native` |
+| Name | Tether Native | Tether |
+| Program | `%LOCALAPPDATA%\Programs\Tether Native\tether-native.exe` | `%LOCALAPPDATA%\Tether\tether-desktop.exe` |
+| Pairing in Credential Manager | `Tether Native` | `Tether` |
+| Settings | `%APPDATA%\dev.tether.native` | `%APPDATA%\dev.tether.desktop` |
+| Startup and uninstall entries | `Tether Native` | `Tether` |
+| Update feed | `native-updates` | `desktop-updates` |
 
-A pairing belongs to one running app: the relay and the phone see it as one PC.
-So the current app has to stop for good before the native app uses its pairing,
-and someone who ran both keeps the current app's pairing and unpairs the other.
+The replacing edition uses what the current app saved, in the same place and
+format. Nothing is copied or converted, so nobody pairs again, and going back
+finds it all there too. Only the window position, the sidebar and the list view
+start from their defaults.
+
+Someone who also has Tether Native keeps it as a second app with its own pairing,
+and can unpair and remove it.
 
 ## Deliver it
 
-Installed copies read `latest.json` from the `desktop-updates` release and run
-only an installer signed with the project's update key, as the version that was
-signed. The switch can use that same path:
+Installed copies read `latest.json` from `desktop-updates` and run only an
+installer signed with the project's update key, as the version that was signed.
+The current app starts it with `/P /R /UPDATE`, for progress only and restart
+afterwards, which the native installer understands.
 
-1. Release the native installer as the next `desktop-v` version, sign it with the
-   update key and list it in `latest.json`. The feed never lists it before then.
-2. The current app starts its update with `/P /R`, for progress only and restart
-   afterwards. The native installer uses NSIS too, but does not handle these yet.
-3. That installer closes and removes the current app, copies the pairing,
-   settings and startup choice, and opens the native app.
-4. Extend `scripts/update-test.sh` to update a paired copy of the current app to
-   the native one, and to refuse an altered or wrongly signed one.
+To switch, `release-desktop.sh` has to publish the replacing edition as the next
+`desktop-v` version. PCs that installed the `.msi` need a decision first: that
+entry in `latest.json` can stay on the last current app until there is a native
+one.
 
 ## A way back
 
 The updater only moves to a higher version. Going back means releasing the
-current app again under a higher number, so:
+current app again under a higher number. The replacing edition reads the same feed
+and installs it like any update. `desktop/` therefore has to keep building until
+the native app has replaced it on real PCs for a while.
 
-- Copy the pairing and settings instead of moving them, and keep the old ones
-  until a later release.
-- Keep `desktop/` building and tested until the native app has replaced it on
-  real PCs for a while.
-- Test the way back in CI together with the switch.
+`windows/native/check/replace.sh` runs in CI on Windows. It installs the current
+app, pairs it, lets it update itself to the replacing edition and back to a newer
+current app, and checks after each step that the pairing, a setting, the startup
+entry and the shortcut are still there.

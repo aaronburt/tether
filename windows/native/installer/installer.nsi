@@ -5,9 +5,20 @@ Unicode true
 !include WinVer.nsh
 !include x64.nsh
 
-!define NAME "Tether Native"
-!define ID "dev.tether.native"
-!define PROGRAM "tether-native.exe"
+!if "${EDITION}" == "replacing"
+  !define REPLACING
+  !define NAME "Tether"
+  !define ID "dev.tether.desktop"
+  !define PROGRAM "tether-desktop.exe"
+  !define FOLDER "$LOCALAPPDATA\Tether"
+  !define WELCOME "This installs ${NAME} ${VERSION} for your Windows account and keeps your pairing and settings. If ${NAME} is open, it closes first."
+!else
+  !define NAME "Tether Native"
+  !define ID "dev.tether.native"
+  !define PROGRAM "tether-native.exe"
+  !define FOLDER "$LOCALAPPDATA\Programs\Tether Native"
+  !define WELCOME "This installs ${NAME} ${VERSION} for your Windows account.$\r$\n$\r$\nIt runs beside Tether and does not change it. If ${NAME} is open, it closes first."
+!endif
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 !define MESSAGE_WINDOWS -3
@@ -31,7 +42,7 @@ Var Restart
 
 !define MUI_ICON "app/icons/icon.ico"
 !define MUI_UNICON "app/icons/icon.ico"
-!define MUI_WELCOMEPAGE_TEXT "This installs ${NAME} ${VERSION} for your Windows account.$\r$\n$\r$\nIt runs beside Tether and does not change it. If ${NAME} is open, it closes first."
+!define MUI_WELCOMEPAGE_TEXT "${WELCOME}"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${PROGRAM}"
 !define MUI_FINISHPAGE_RUN_TEXT "Open ${NAME}"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenPassive
@@ -60,7 +71,7 @@ Var Restart
 
 !macro CHOOSE_FOLDER
   SetRegView 64
-  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${NAME}"
+  StrCpy $INSTDIR "${FOLDER}"
 !macroend
 
 Function SkipWhenPassive
@@ -104,8 +115,39 @@ Function un.onInit
   !insertmacro CHOOSE_FOLDER
 FunctionEnd
 
+!ifdef REPLACING
+!macro CLOSE_REPLACED
+  nsExec::Exec 'taskkill /F /IM "${PROGRAM}"'
+  Pop $0
+  Sleep 500
+!macroend
+
+!macro REMOVE_REPLACED
+  ReadRegStr $0 HKCU "${UNINSTALL}" InstallLocation
+  ${If} $0 != ""
+    StrCpy $1 $0 1
+    ${If} $1 == '"'
+      StrCpy $0 $0 -1 1
+    ${EndIf}
+    ${If} $0 != $INSTDIR
+    ${AndIf} ${FileExists} "$0\uninstall.exe"
+      ExecWait '"$0\uninstall.exe" /S /UPDATE _?=$0'
+      Delete "$0\uninstall.exe"
+      RMDir "$0"
+    ${EndIf}
+  ${EndIf}
+  DeleteRegKey HKCU "${UNINSTALL}"
+  ${If} ${FileExists} "$DESKTOP\${NAME}.lnk"
+    CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\${PROGRAM}"
+  ${EndIf}
+!macroend
+!endif
+
 Section
   !insertmacro CLOSE_RUNNING
+  !ifdef REPLACING
+    !insertmacro CLOSE_REPLACED
+  !endif
   RMDir /r "$INSTDIR.old"
   ${If} ${FileExists} "$INSTDIR\*"
     ClearErrors
@@ -130,6 +172,9 @@ Section
     Quit
   ${EndIf}
   RMDir /r "$INSTDIR.old"
+  !ifdef REPLACING
+    !insertmacro REMOVE_REPLACED
+  !endif
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${PROGRAM}"
 
   ReadRegStr $0 HKCU "${RUN}" "${NAME}"
@@ -155,6 +200,9 @@ Section Uninstall
   !insertmacro CLOSE_RUNNING
   RMDir /r "$INSTDIR"
   Delete "$SMPROGRAMS\${NAME}.lnk"
+  !ifdef REPLACING
+    Delete "$DESKTOP\${NAME}.lnk"
+  !endif
   DeleteRegValue HKCU "${RUN}" "${NAME}"
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\${ID}"
   DeleteRegKey HKCU "${UNINSTALL}"

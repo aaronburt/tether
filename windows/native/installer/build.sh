@@ -3,7 +3,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 version="${1:?version, such as 0.1}"
+edition="${TETHER_EDITION:-beside}"
 work=target/installer
+case "$edition" in
+  beside) installer=$work/tether-native-$version-setup.exe ;;
+  replacing) installer=$work/Tether_$version.0_x64-setup.exe ;;
+  *) echo "there is no edition $edition" >&2; exit 1 ;;
+esac
 files=$work/files
 
 if ! command -v makensis > /dev/null; then
@@ -26,5 +32,9 @@ for path in target/release/*; do
   esac
 done
 
-makensis -V2 -WX -NOCD "-DVERSION=$version" "-DFILES=$files" "-DOUT=$work/tether-native-$version-setup.exe" installer/installer.nsi
-echo "$work/tether-native-$version-setup.exe"
+if [[ $edition == replacing ]]; then
+  mv "$files/tether-native.exe" "$files/tether-desktop.exe"
+fi
+
+makensis -V2 -WX -NOCD "-DVERSION=$version" "-DEDITION=$edition" "-DFILES=$files" "-DOUT=$installer" installer/installer.nsi
+echo "$installer"

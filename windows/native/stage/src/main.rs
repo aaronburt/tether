@@ -7,12 +7,11 @@ use phone::{Cue, Phone};
 use secure::Secure;
 use tether_core::SetupKey;
 use tether_link::Pairing;
-use tether_native_engine::Identity;
+use tether_native_engine::{Edition, Identity};
 use tether_relay::{Limits, Relay};
 use tokio::{net::TcpListener, sync::broadcast};
 
 const PROFILE: &str = "stage";
-const INSTALLED_VAULT: &str = "Tether";
 const ADDRESS: &str = "127.0.0.1:47800";
 const SECURE_ADDRESS: &str = "127.0.0.1:47801";
 const SECURE_RELAY: &str = "wss://localhost:47801/";
@@ -30,9 +29,9 @@ fn save(_: &str, _: &Pairing) -> Result<(), Problem> {
 }
 
 fn vaults() -> Result<Vec<String>, Problem> {
-    let mut vaults = vec![Identity::new(Some(PROFILE))?.vault];
+    let mut vaults = vec![Identity::new(Edition::Beside, Some(PROFILE))?.vault];
     if std::env::args().any(|word| word == "--replace-installed-pairing") {
-        vaults.push(INSTALLED_VAULT.into());
+        vaults.push(Identity::new(Edition::Replacing, None)?.vault);
     }
     Ok(vaults)
 }

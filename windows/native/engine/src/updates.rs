@@ -17,7 +17,6 @@ const DOWNLOAD: Duration = Duration::from_secs(15 * 60);
 const LARGEST_FEED: u64 = 64 * 1024;
 const LARGEST_INSTALLER: u64 = 200 * 1024 * 1024;
 const PLATFORM: &str = "windows-x86_64-nsis";
-const INSTALLER: &str = "tether-native-";
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Release {
@@ -89,7 +88,7 @@ fn decoded(text: &str) -> Option<String> {
     String::from_utf8(STANDARD.decode(text.trim()).ok()?).ok()
 }
 
-fn verify(installer: &[u8], offer: &Offer, key: &str) -> Result<(), String> {
+fn verify(installer: &[u8], offer: &Offer, key: &str, name: &str) -> Result<(), String> {
     let key = decoded(key)
         .and_then(|key| PublicKey::decode(&key).ok())
         .ok_or("this build has no usable update key")?;
@@ -107,7 +106,7 @@ fn verify(installer: &[u8], offer: &Offer, key: &str) -> Result<(), String> {
     if signed("version:").and_then(Version::parse) != Some(offer.version) {
         return Err("it was signed as another version".into());
     }
-    if !signed("file:").is_some_and(|file| file.starts_with(INSTALLER)) {
+    if !signed("file:").is_some_and(|file| file.starts_with(name)) {
         return Err("it was signed as another app".into());
     }
     Ok(())
@@ -185,7 +184,11 @@ pub async fn check_for_updates(app: AppHandle) -> Result<Option<String>, String>
 fn store(app: &AppHandle, offer: &Offer, installer: &[u8]) -> Result<PathBuf, String> {
     let folder = app.identity().folders.cache.join("update");
     let _ = fs::remove_dir_all(&folder);
-    let path = folder.join(format!("{INSTALLER}{}-setup.exe", offer.version.short()));
+    let path = folder.join(format!(
+        "{}{}-setup.exe",
+        app.identity().installer,
+        offer.version.short()
+    ));
     fs::create_dir_all(&folder)
         .and_then(|()| fs::write(&path, installer))
         .map_err(|error| error.to_string())?;
@@ -200,10 +203,10 @@ async fn install(app: &AppHandle) -> Result<(), String> {
     runtime()
         .spawn_blocking(move || {
             let installer = fetch(&offer.package.url, LARGEST_INSTALLER, DOWNLOAD)?;
-            verify(&installer, &offer, key)?;
+            verify(&installer, &offer, key, app.identity().installer)?;
             let path = store(&app, &offer, &installer)?;
             Command::new(path)
-                .args(["/P", "/R"])
+                .args(["/P", "/R", "/UPDATE"])
                 .spawn()
                 .map_err(|error| error.to_string())?;
             app.emit(Event::Quit);
@@ -227,6 +230,7 @@ mod tests {
     const SIGNED: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTcXl2Q1UrSXY4TXloWGpSNjYxRnNraFZZeWsvVTk4ZFd1akVFL3NOM3VSdVlnL3hld1l1T3NhcDFnY3BCekJTUUIrU21mWS9GVDlvam9kZFkzRy80L0RWZlB6MnFldkFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjMxMjU1CWZpbGU6dGV0aGVyLW5hdGl2ZS0wLjItc2V0dXAuZXhlCXZlcnNpb246MC4yLjAKVnUzTm1kK0JTYXhnTE82YUVmT1lqL3hwcUVSQmdKMkx2d3Q5R1RpckdLM25JWTl4RTA4VGlGRFFDOXNMV2NIWVdoQlJpMklhd2xuc1lZVCt4NFVyQ0E9PQo=";
     const UNVERSIONED: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTcXl2Q1UrSXY4TXdYSC8yaFdxSHdjV3Npa3laWk1MRzk5Y1k1MkdvVG1PSmFWTTE4a0xhbzM3R3VQc3VSQnQ2aXZ2TVdRZUF0RXFlSHcxR2VGakdwY1Bqb21jR3RpL2cwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjMxMjU2CWZpbGU6dGV0aGVyLW5hdGl2ZS0wLjItc2V0dXAuZXhlCmZzUk1udncrRjE2dHcvWCtHei81M2FUUy9PWGozYzRrTXVoMk1pTnVQWlJTK2xqV1dkbDBheWQzMXVmcm5WbHJpOFVia2pDUFdUZFc1OGtkYmk2ekJnPT0K";
     const CURRENT_APP: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTcXl2Q1UrSXY4TTRKZGJyeGZhUFhCcmc3WUdJY2krOEJXYjQxV2wxYURiZGNFOStqWnQvbHNCQXVhUzMyZy9qNHFjWjNyR0c4a01GdUVUbjlWSk40Vnkvb2Nqa3JrR3dZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjMxMjU1CWZpbGU6VGV0aGVyXzAuMi4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjIuMApMbmRiUTBKUVAwZUN6RnBtQXJ2dDI2N284Rm5TeDVTSjhrTTBZSzRCZEUrTWJSTzY4SENMalEvZ0dKVWVXWE9lczZSMG85R3dHcnBFZGV1eEM3SEdEZz09Cg==";
+    const NAME: &str = "tether-native-";
     const INSTALLER_BYTES: &[u8] = b"an installer\n";
 
     fn feed(version: &str) -> Vec<u8> {
@@ -266,15 +270,26 @@ mod tests {
     #[test]
     fn a_signed_installer_is_accepted_as_its_own_version_only() {
         assert_eq!(
-            verify(INSTALLER_BYTES, &offered(Version(0, 2, 0), SIGNED), KEY),
+            verify(
+                INSTALLER_BYTES,
+                &offered(Version(0, 2, 0), SIGNED),
+                KEY,
+                NAME
+            ),
             Ok(())
         );
-        let replayed = verify(INSTALLER_BYTES, &offered(Version(0, 3, 0), SIGNED), KEY);
+        let replayed = verify(
+            INSTALLER_BYTES,
+            &offered(Version(0, 3, 0), SIGNED),
+            KEY,
+            NAME,
+        );
         assert_eq!(replayed, Err("it was signed as another version".into()));
         let silent = verify(
             INSTALLER_BYTES,
             &offered(Version(0, 2, 0), UNVERSIONED),
             KEY,
+            NAME,
         );
         assert_eq!(silent, Err("it was signed as another version".into()));
     }
@@ -282,14 +297,15 @@ mod tests {
     #[test]
     fn altered_unsigned_and_foreign_installers_are_refused() {
         let right = offered(Version(0, 2, 0), SIGNED);
-        assert!(verify(b"an altered installer\n", &right, KEY).is_err());
-        assert!(verify(INSTALLER_BYTES, &offered(Version(0, 2, 0), ""), KEY).is_err());
-        assert!(verify(INSTALLER_BYTES, &right, "").is_err());
-        assert!(verify(INSTALLER_BYTES, &right, "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBDNDdFNkI0NEFCMzg4QTYKUldTbWlMTkt0T1pIRE9DTDRVVVBFdWxXZFdVVitaS2NCQUVYUjg2Y21oNnhUSVpuMEFyOFpmSEsK").is_err());
+        assert!(verify(b"an altered installer\n", &right, KEY, NAME).is_err());
+        assert!(verify(INSTALLER_BYTES, &offered(Version(0, 2, 0), ""), KEY, NAME).is_err());
+        assert!(verify(INSTALLER_BYTES, &right, "", NAME).is_err());
+        assert!(verify(INSTALLER_BYTES, &right, "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBDNDdFNkI0NEFCMzg4QTYKUldTbWlMTkt0T1pIRE9DTDRVVVBFdWxXZFdVVitaS2NCQUVYUjg2Y21oNnhUSVpuMEFyOFpmSEsK", NAME).is_err());
         let current = verify(
             INSTALLER_BYTES,
             &offered(Version(0, 2, 0), CURRENT_APP),
             KEY,
+            NAME,
         );
         assert_eq!(current, Err("it was signed as another app".into()));
     }

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use tether_native_engine::{
-    self as engine,
+    self as engine, Edition,
     alerts::AlertSettings,
     preferences::AppRule,
     ui::{clock, text},
@@ -126,6 +126,15 @@ impl Window {
             Setting::Tick => self.ticking = None,
         }
         self.tick(context);
+    }
+
+    fn about(&self) -> String {
+        let identity = self.session.app.identity();
+        let own = format!("{} {}", identity.name, env!("TETHER_VERSION"));
+        match identity.edition {
+            Edition::Beside => format!("{own}, matching Tether {}", self.state.version),
+            Edition::Replacing => own,
+        }
     }
 
     pub fn tick(&mut self, context: &ComponentContext<Self>) {
@@ -541,16 +550,7 @@ impl Window {
         let about = self.row(
             glyphs::INFO,
             vec![
-                parts::strong(
-                    format!(
-                        "{} {}, matching Tether {}",
-                        self.session.app.identity().name,
-                        env!("TETHER_VERSION"),
-                        state.version
-                    ),
-                    p.ink,
-                )
-                .into(),
+                parts::strong(self.about(), p.ink).into(),
                 parts::note(
                     match (&state.update, self.updating) {
                         (Some(version), _) => format!("Version {version} is available."),

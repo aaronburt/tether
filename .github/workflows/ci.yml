@@ -112,7 +112,7 @@ jobs:
                   e2e=true
                   agent=true
                   ;;
-                desktop/*|scripts/update-test.sh|scripts/release-desktop.sh)
+                desktop/*|scripts/update-test.sh|scripts/desktop-test-build.sh|scripts/release-desktop.sh)
                   desktop=true
                   ;;
                 windows/native/*|.github/workflows/native.yml|scripts/release-native.sh)
