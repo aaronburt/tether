@@ -53,6 +53,9 @@ try {
                     foreach ($part in $steps[$name]) { Press-Part $window $part }
                     & $act $name | Out-Null
                     if ($name -in 'photos', 'find-phone', 'screen', 'screen-stopped') { Start-Sleep -Seconds 4 }
+                    if ($name -eq 'find-phone' -and -not (Get-ChildItem "$env:LOCALAPPDATA/dev.tether.native.stage/tiles" -ErrorAction SilentlyContinue)) {
+                        $failures += "find-phone-${look}: the map downloaded no tiles"
+                    }
                     if ($name -eq 'full-screen') {
                         Start-Sleep -Seconds 2
                         Save-Screen "$Out/$name-$look.png"

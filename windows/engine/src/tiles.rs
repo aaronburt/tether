@@ -7,6 +7,7 @@ use std::{
 
 use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
 use tokio::sync::Semaphore;
+use ureq::tls::{RootCerts, TlsConfig};
 
 use crate::{AppHandle, host::runtime, ui::map::Tile};
 
@@ -69,6 +70,11 @@ fn download(tile: Tile) -> Result<Vec<u8>, String> {
         .config()
         .timeout_global(Some(TIMEOUT))
         .user_agent(AGENT)
+        .tls_config(
+            TlsConfig::builder()
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
         .build()
         .call()
         .map_err(|error| error.to_string())?;
