@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 
 use tether_native_engine::{
     self as engine,
@@ -123,51 +123,61 @@ impl Window {
     }
 
     fn grid(&self, ctx: &ViewContext<Self>) -> View {
-        let p = &self.p;
+        let p = self.p;
         let side = self.side();
         let width = (self.stage(0.0).0 - 2.0 * side - 14.0).clamp(SMALLEST, WIDEST);
         let columns = ((width + GAP) / (SMALLEST + GAP)).floor().max(1.0);
         let size = ((width + GAP) / columns - GAP).floor();
         let now = clock::now();
-        let tile = |photo: &PhotoView| -> View {
-            let taken = clock::when(photo.time, now);
-            parts::bare_button(p, Kind::Quiet, true)
-                .width(size)
-                .height(size)
-                .padding(0.0)
-                .automation_name(format!("Open photo from {taken}"))
-                .on_click(ctx.message(Message::Photos(Browsing::Open(photo.id))))
-                .content(
-                    Image::new()
-                        .source_data(EncodedImage::new(photo.thumbnail.clone()))
-                        .stretch(Stretch::UniformToFill)
-                        .width(size - 2.0)
-                        .height(size - 2.0),
-                )
-                .tooltip(taken)
+        let photos: Rc<Vec<_>> = Rc::new(
+            self.album
+                .items
+                .iter()
+                .map(|photo| {
+                    let open = ctx.message(Message::Photos(Browsing::Open(photo.id)));
+                    (photo.clone(), open)
+                })
+                .collect(),
+        );
+        let columns = columns as usize;
+        let keys = Rc::clone(&photos);
+        let row = move |index: usize| {
+            let from = index * columns;
+            let until = (from + columns).min(photos.len());
+            parts::across(GAP)
+                .margin(Thickness::new(0.0, 0.0, 0.0, GAP))
+                .keyed_children(photos[from..until].iter().map(|(photo, open)| {
+                    let taken = clock::when(photo.time, now);
+                    let tile = parts::bare_button(&p, Kind::Quiet, true)
+                        .width(size)
+                        .height(size)
+                        .padding(0.0)
+                        .automation_name(format!("Open photo from {taken}"))
+                        .on_click(open.clone())
+                        .content(
+                            Image::new()
+                                .source_data(EncodedImage::new(photo.thumbnail.clone()))
+                                .stretch(Stretch::UniformToFill)
+                                .width(size - 2.0)
+                                .height(size - 2.0),
+                        )
+                        .tooltip(taken);
+                    keyed(photo.id.to_string(), tile)
+                }))
         };
-        let rows = self
-            .album
-            .items
-            .chunks(columns as usize)
-            .map(|row| {
-                keyed(
-                    row[0].id.to_string(),
-                    parts::across(GAP).keyed_children(
-                        row.iter()
-                            .map(|photo| keyed(photo.id.to_string(), tile(photo))),
-                    ),
-                )
-            })
-            .collect::<Vec<_>>();
         ScrollViewer::new()
             .content(
-                parts::down(GAP)
+                Border::new()
                     .margin(Thickness::new(side, 16.0, side, 24.0))
                     .horizontal_alignment(HorizontalAlignment::Left)
                     .automation_id("photo-grid")
                     .automation_name("Recent photos")
-                    .keyed_children(rows),
+                    .content(ItemsRepeater::new().virtual_source(VirtualSource::new(
+                        parts::revision(keys.iter().step_by(columns).map(|(photo, _)| photo.id)),
+                        keys.len().div_ceil(columns),
+                        move |index| Key::from(keys[index * columns].0.id),
+                        row,
+                    ))),
             )
             .into()
     }

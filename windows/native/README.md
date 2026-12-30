@@ -136,9 +136,11 @@ GitHub Windows machine on 2026-12-30:
 | Tether 0.33 | 78 MB in 7 processes | 79 MB |
 | Native | 30 MB in 1 process | 29 MB |
 
-After opening every screen, the map, the photos and the live phone screen, the
-native app holds 47 MB, and 43 MB in the tray. The nightly run measures this
-again and attaches `memory.txt`.
+After opening every screen, with 50 calls, 48 photos, the map and the live phone
+screen, the native app holds 52 MB, and 50 MB in the tray. Calls and photos build
+only the rows that show, because WinUI keeps most of the memory of a row after
+its screen is left. The nightly run measures this again and attaches
+`memory.txt`.
 
 ## Keep up with the current app
 

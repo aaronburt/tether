@@ -1,4 +1,7 @@
-use std::sync::Arc;
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::Arc,
+};
 
 use tether_native_engine::ui::inbox::{initial, tint};
 use windows_reactor::*;
@@ -249,3 +252,9 @@ macro_rules! placed {
 }
 
 placed!(Image, Ellipse);
+
+pub fn revision<T: Hash>(keys: impl Iterator<Item = T>) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    keys.for_each(|key| key.hash(&mut hasher));
+    hasher.finish()
+}
