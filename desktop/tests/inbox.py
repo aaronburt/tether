@@ -45,7 +45,7 @@ window.__TAURI__ = {
 
 def load_ui(page):
     page.route("http://localhost/**", lambda route: route.fulfill(
-        path=UI.parent / route.request.url.split("/")[-1]
+        path=UI.parent / route.request.url.removeprefix("http://localhost/")
     ))
     page.add_init_script(MOCK)
     page.goto("http://localhost/index.html")
@@ -53,13 +53,24 @@ def load_ui(page):
 
 def check_phone_status(page):
     sidebar = page.locator("#sidebar")
-    assert sidebar.bounding_box()["width"] == 192
-    for ids in [("nav-home", "nav-calls", "nav-find", "nav-screen"), ("privacy", "nav-settings", "collapse")]:
-        buttons = [page.locator("#" + name) for name in ids]
-        assert len({button.bounding_box()["y"] for button in buttons}) == 1
-        for button in buttons:
-            assert button.get_attribute("aria-label") and button.get_attribute("title")
-            assert button.bounding_box()["width"] == 36
+    expanded = 256 if page.viewport_size["width"] >= 900 else 216
+    assert sidebar.bounding_box()["width"] == expanded
+    sections = ["nav-home", "nav-calls", "nav-find", "nav-screen", "nav-shared", "nav-photos"]
+    utilities = ["privacy", "nav-settings", "collapse"]
+    for name in sections + utilities:
+        button = page.locator("#" + name)
+        assert button.get_attribute("aria-label") and button.get_attribute("title")
+    assert len({page.locator("#" + name).bounding_box()["y"] for name in sections}) == len(sections)
+    assert len({page.locator("#" + name).bounding_box()["y"] for name in utilities}) == 1
+
+    def assert_every_button_in_view():
+        frame = sidebar.bounding_box()
+        for name in sections + utilities:
+            box = page.locator("#" + name).bounding_box()
+            assert box["x"] >= frame["x"] and box["x"] + box["width"] <= frame["x"] + frame["width"], name
+            assert box["y"] >= frame["y"] and box["y"] + box["height"] <= frame["y"] + frame["height"], name
+
+    assert_every_button_in_view()
     assert page.locator(".me").bounding_box()["y"] < page.locator("#nav-home").bounding_box()["y"]
     readings = page.locator("#phone-readings")
     avatar = page.locator("#avatar")
@@ -78,7 +89,8 @@ def check_phone_status(page):
     expect(page.locator("#network-icon")).to_have_attribute("href", "#i-wifi")
     expect(page.locator("#battery.charging")).to_be_visible()
     page.click("#collapse")
-    assert sidebar.bounding_box()["width"] == 60
+    assert sidebar.bounding_box()["width"] == 61
+    assert_every_button_in_view()
     expect(level).to_be_visible()
     expect(page.locator("#network")).to_be_hidden()
     page.evaluate('Object.assign(state.phone_status, {battery: 0, power: "on_battery", network: "mobile"}); send()')
@@ -327,7 +339,9 @@ def check_inbox(page):
     page.click("#nav-home")
     page.click("#group")
     expect(page.locator(".app-group")).to_have_count(0)
+    page.click("#view-options")
     page.click("#compact")
+    page.keyboard.press("Escape")
     page.click("#collapse")
     page.reload()
     expect(page.locator("#collapse")).to_have_attribute("aria-expanded", "false")

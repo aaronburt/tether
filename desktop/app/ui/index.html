@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <title>Tether</title>
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="fonts.css">
     <link rel="stylesheet" href="style.css">
     <script src="map.js" defer></script>
     <script src="replies.js" defer></script>
@@ -16,47 +18,65 @@
   </head>
   <body>
     <svg xmlns="http://www.w3.org/2000/svg" hidden>
-      <symbol id="i-privacy" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l12 12M5.7 3.4A7 7 0 0 1 8 3c4.5 0 7 5 7 5a14 14 0 0 1-2.1 2.8M3.3 5.1A13 13 0 0 0 1 8s2.5 5 7 5a7 7 0 0 0 2.8-.6M6.6 6.6a2 2 0 0 0 2.8 2.8"/></symbol>
-      <symbol id="i-music" viewBox="0 0 20 20" fill="currentColor"><path d="M7 14V4l10-2v11a3 3 0 1 1-2-2.8V5L9 6.2V15a3 3 0 1 1-2-2.8Z"/></symbol>
-      <symbol id="i-play" viewBox="0 0 20 20" fill="currentColor"><path d="M5 2.5 17 10 5 17.5Z"/></symbol>
-      <symbol id="i-pause" viewBox="0 0 20 20" fill="currentColor"><path d="M5 3h3.5v14H5zm6.5 0H15v14h-3.5z"/></symbol>
-      <symbol id="i-skip" viewBox="0 0 20 20" fill="currentColor"><path d="M3 4 13 10 3 16zm11 0h2.5v12H14z"/></symbol>
-      <symbol id="i-volume" viewBox="0 0 20 20" fill="currentColor"><path d="M1 7h4l5-4v14l-5-4H1zm11 2h7v2h-7z"/></symbol>
-      <symbol id="i-wifi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1 5.5a11 11 0 0 1 14 0M3.5 8a7 7 0 0 1 9 0M6 10.5a3.2 3.2 0 0 1 4 0"/><circle cx="8" cy="13" r=".5"/></symbol>
-      <symbol id="i-mobile" viewBox="0 0 16 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 13v-1M6 13V9M10 13V6M14 13V3"/></symbol>
-      <symbol id="i-network" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6.5"/><ellipse cx="8" cy="8" rx="3" ry="6.5"/><path d="M1.5 8h13"/></symbol>
-      <symbol id="i-sidebar" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2.5h12v11H2zM6 2.5v11"/></symbol>
-      <symbol id="i-search" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 7a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0M10.5 10.5l3.5 3.5"/></symbol>
-      <symbol id="i-reply" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3 2.5 7l4 4M2.5 7H9a4.5 4.5 0 0 1 4.5 4.5V13"/></symbol>
-      <symbol id="i-refresh" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 6A5.6 5.6 0 1 0 13 11M13.5 2.5V6h-3.5"/></symbol>
-      <symbol id="i-compact" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5h12M2 8h12M2 12.5h12"/></symbol>
-      <symbol id="i-group" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2.5h12v4H2zM2 9.5h12v4H2z"/></symbol>
-      <symbol id="i-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3l5 5-5 5"/></symbol>
-      <symbol id="i-more" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h.1M8 8h.1M13 8h.1"/></symbol>
-      <symbol id="i-bell" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 11.5V7a5 5 0 0 1 10 0v4.5M1.5 11.5h13M6.5 14h3"/></symbol>
-      <symbol id="i-call" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3.2 2.5h2.3l1.1 3-1.4 1.2a8.5 8.5 0 0 0 4.1 4.1l1.2-1.4 3 1.1v2.3a1.2 1.2 0 0 1-1.3 1.2A11.5 11.5 0 0 1 2 3.8 1.2 1.2 0 0 1 3.2 2.5z"/></symbol>
-      <symbol id="i-call-incoming" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 4.5l-7 7M4.5 6.5v5h5"/></symbol>
-      <symbol id="i-call-outgoing" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 11.5l7-7M6.5 4.5h5v5"/></symbol>
-      <symbol id="i-call-missed" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 4.5L8 9 3.5 4.5M3.5 8V4.5H7"/></symbol>
-      <symbol id="i-call-blocked" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="5.5"/><path d="M4.1 11.9l7.8-7.8"/></symbol>
-      <symbol id="i-call-voicemail" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="4.8" cy="8" r="2.3"/><circle cx="11.2" cy="8" r="2.3"/><path d="M4.8 10.3h6.4"/></symbol>
-      <symbol id="i-photos" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h12v10H2zM2 11l3.5-3.5 3 3 2-2L14 12M10.5 5.8h.1"/></symbol>
-      <symbol id="i-phone" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="1.5" width="8" height="13" rx="1.5"/><path d="M7 12h2"/></symbol>
-      <symbol id="i-pin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 14.5S3 9.8 3 6.3a5 5 0 0 1 10 0c0 3.5-5 8.2-5 8.2z"/><circle cx="8" cy="6.3" r="1.7"/></symbol>
-      <symbol id="i-fullscreen" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></symbol>
-      <symbol id="i-restore" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4"/></symbol>
-      <symbol id="i-tack" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h6M6 2v4L3 9v1h10V9l-3-3V2M8 10v4.5"/></symbol>
-      <symbol id="i-eye" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 8s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5zM10 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></symbol>
-      <symbol id="i-pointer" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 1.5 14 8l-5 .8 3 4.5-2.5 1.4-3-4.5L3 14z"/></symbol>
-      <symbol id="i-hand" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4a1.25 1.25 0 0 1 2.5 0v3-5a1.25 1.25 0 0 1 2.5 0v5-4a1.25 1.25 0 0 1 2.5 0v4-2a1.25 1.25 0 0 1 2.5 0v5c0 3-2 5-5 5-2.5 0-4-1-5-2.5L1.5 9A1.25 1.25 0 0 1 3.4 7.4L4 8"/></symbol>
-      <symbol id="i-minus" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10"/></symbol>
-      <symbol id="i-plus" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M8 3v10"/></symbol>
-      <symbol id="i-screen" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="9" rx="1.2"/><path d="M5.5 13.5h5M8 11.5v2"/></symbol>
-      <symbol id="i-share" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2 7 9M14 2l-4.5 12-2.5-5-5-2.5z"/></symbol>
-      <symbol id="i-copy" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3"/></symbol>
-      <symbol id="i-open" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v4H2.5V4h4"/></symbol>
-      <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M10.3 2h3.4l.5 2.7 1.7.7 2.3-1.6 2.4 2.4-1.6 2.3.7 1.7 2.3.5v3.4l-2.7.5-.7 1.7 1.6 2.3-2.4 2.4-2.3-1.6-1.7.7-.5 2.3h-3.4l-.5-2.7-1.7-.7-2.3 1.6-2.4-2.4 1.6-2.3-.7-1.7L2 13.7v-3.4l2.7-.5.7-1.7-1.6-2.3 2.4-2.4 2.3 1.6 1.7-.7z"/></symbol>
-      <symbol id="i-close" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></symbol>
+      <symbol id="i-privacy" viewBox="0 -960 960 960" fill="currentColor"><path d="m629-419-44-44q26-71-27-118t-115-24l-44-44q17-11 38-16t43-5q71 0 120.5 49.5T650-500q0 22-5.5 43.5T629-419Zm129 129-40-40q49-36 85.5-80.5T857-500q-50-111-150-175.5T490-740q-42 0-86 8t-69 19l-46-47q35-16 89.5-28T485-800q143 0 261.5 81.5T920-500q-26 64-67 117t-95 93Zm58 226L648-229q-35 14-79 21.5t-89 7.5q-146 0-265-81.5T40-500q20-52 55.5-101.5T182-696L56-822l42-43 757 757-39 44ZM223-654q-37 27-71.5 71T102-500q51 111 153.5 175.5T488-260q33 0 65-4t48-12l-64-64q-11 5-27 7.5t-30 2.5q-70 0-120-49t-50-121q0-15 2.5-30t7.5-27l-97-97Zm305 142Zm-116 58Z"/></symbol>
+      <symbol id="i-music" viewBox="0 -960 960 960" fill="currentColor"><path d="M286.5-163.5Q243-207 243-270t43.5-106.5Q330-420 393-420q28 0 50.5 8t39.5 22v-450h234v135H543v435q0 63-43.5 106.5T393-120q-63 0-106.5-43.5Z"/></symbol>
+      <symbol id="i-play" viewBox="0 -960 960 960" fill="currentColor"><path d="M320-203v-560l440 280-440 280Z"/></symbol>
+      <symbol id="i-pause" viewBox="0 -960 960 960" fill="currentColor"><path d="M555-200v-560h175v560H555Zm-325 0v-560h175v560H230Z"/></symbol>
+      <symbol id="i-previous" viewBox="0 -960 960 960" fill="currentColor"><path d="M220-240v-480h60v480h-60Zm520 0L394-480l346-240v480Zm-60-240Zm0 125v-250L499-480l181 125Z"/></symbol>
+      <symbol id="i-skip" viewBox="0 -960 960 960" fill="currentColor"><path d="M680-240v-480h60v480h-60Zm-460 0v-480l346 240-346 240Zm60-240Zm0 125 181-125-181-125v250Z"/></symbol>
+      <symbol id="i-volume" viewBox="0 -960 960 960" fill="currentColor"><path d="M200-360v-240h160l200-200v640L360-360H200Zm420 48v-337q54 17 87 64t33 105q0 59-33 105t-87 63ZM500-648 387-540H260v120h127l113 109v-337ZM378-480Z"/></symbol>
+      <symbol id="i-volume-up" viewBox="0 -960 960 960" fill="currentColor"><path d="M560-131v-62q97-28 158.5-107.5T780-481q0-101-61-181T560-769v-62q124 28 202 125.5T840-481q0 127-78 224.5T560-131ZM120-360v-240h160l200-200v640L280-360H120Zm420 48v-337q55 17 87.5 64T660-480q0 57-33 104t-87 64ZM420-648 307-540H180v120h127l113 109v-337Zm-94 168Z"/></symbol>
+      <symbol id="i-wifi" viewBox="0 -960 960 960" fill="currentColor"><path d="M417-154q-27-27-27-63t27-63q27-27 63-27t63 27q27 27 27 63t-27 63q-27 27-63 27t-63-27ZM232-357l-63-63q70-70 146.5-105T480-560q88 0 164.5 35T791-420l-63 63q-61-61-123-87t-125-26q-63 0-125 26t-123 87ZM63-526 0-589q93-95 216.5-153T480-800q140 0 263.5 58T960-589l-63 63q-88-84-192.5-134T480-710q-120 0-224.5 50T63-526Z"/></symbol>
+      <symbol id="i-mobile" viewBox="0 -960 960 960" fill="currentColor"><path d="M200-160v-240h100v240H200Zm250 0v-440h100v440H450Zm250 0v-640h100v640H700Z"/></symbol>
+      <symbol id="i-network" viewBox="0 -960 960 960" fill="currentColor"><path d="M323-111.5Q250-143 196-197t-85-127.5Q80-398 80-482t31-156.5Q142-711 196-765t127-84.5Q396-880 480-880t157 30.5Q710-819 764-765t85 126.5Q880-566 880-482t-31 157.5Q818-251 764-197t-127 85.5Q564-80 480-80t-157-31.5ZM480-138q35-36 58.5-82.5T577-331H384q14 60 37.5 108t58.5 85Zm-85-12q-25-38-43-82t-30-99H172q38 71 88 111.5T395-150Zm171-1q72-23 129.5-69T788-331H639q-13 54-30.5 98T566-151ZM152-391h159q-3-27-3.5-48.5T307-482q0-25 1-44.5t4-43.5H152q-7 24-9.5 43t-2.5 45q0 26 2.5 46.5T152-391Zm221 0h215q4-31 5-50.5t1-40.5q0-20-1-38.5t-5-49.5H373q-4 31-5 49.5t-1 38.5q0 21 1 40.5t5 50.5Zm275 0h160q7-24 9.5-44.5T820-482q0-26-2.5-45t-9.5-43H649q3 35 4 53.5t1 34.5q0 22-1.5 41.5T648-391Zm-10-239h150q-33-69-90.5-115T565-810q25 37 42.5 80T638-630Zm-254 0h194q-11-53-37-102.5T480-820q-32 27-54 71t-42 119Zm-212 0h151q11-54 28-96.5t43-82.5q-75 19-131 64t-91 115Z"/></symbol>
+      <symbol id="i-sidebar" viewBox="0 -960 960 960" fill="currentColor"><path d="M180-120q-24.75 0-42.37-17.63Q120-155.25 120-180v-600q0-24.75 17.63-42.38Q155.25-840 180-840h600q24.75 0 42.38 17.62Q840-804.75 840-780v600q0 24.75-17.62 42.37Q804.75-120 780-120H180Zm147-60v-600H180v600h147Zm60 0h393v-600H387v600Zm-60 0H180h147Z"/></symbol>
+      <symbol id="i-search" viewBox="0 -960 960 960" fill="currentColor"><path d="M796-121 533-384q-30 26-70 40.5T378-329q-108 0-183-75t-75-181q0-106 75-181t182-75q106 0 180.5 75T632-585q0 43-14 83t-42 75l264 262-44 44ZM377-389q81 0 138-57.5T572-585q0-81-57-138.5T377-781q-82 0-139.5 57.5T180-585q0 81 57.5 138.5T377-389Z"/></symbol>
+      <symbol id="i-reply" viewBox="0 -960 960 960" fill="currentColor"><path d="M780-200v-156q0-60-39-99t-99-39H236l163 163-43 43-236-236 236-236 43 43-163 163h406q85 0 141.5 56.5T840-356v156h-60Z"/></symbol>
+      <symbol id="i-refresh" viewBox="0 -960 960 960" fill="currentColor"><path d="M480-160q-133 0-226.5-93.5T160-480q0-133 93.5-226.5T480-800q85 0 149 34.5T740-671v-129h60v254H546v-60h168q-38-60-97-97t-137-37q-109 0-184.5 75.5T220-480q0 109 75.5 184.5T480-220q83 0 152-47.5T728-393h62q-29 105-115 169t-195 64Z"/></symbol>
+      <symbol id="i-compact" viewBox="0 -960 960 960" fill="currentColor"><path d="M120-80v-60h720v60H120Zm0-247v-60h720v60H120Zm0-246v-60h720v60H120Zm0-247v-60h720v60H120Z"/></symbol>
+      <symbol id="i-group" viewBox="0 -960 960 960" fill="currentColor"><path d="M180-510q-24 0-42-18t-18-42v-210q0-24 18-42t42-18h600q24 0 42 18t18 42v210q0 24-18 42t-42 18H180Zm0-60h600v-210H180v210Zm0 450q-24 0-42-18t-18-42v-210q0-24 18-42t42-18h600q24 0 42 18t18 42v210q0 24-18 42t-42 18H180Zm0-60h600v-210H180v210Zm0-600v210-210Zm0 390v210-210Z"/></symbol>
+      <symbol id="i-chevron" viewBox="0 -960 960 960" fill="currentColor"><path d="M480-344 240-584l43-43 197 197 197-197 43 43-240 240Z"/></symbol>
+      <symbol id="i-more" viewBox="0 -960 960 960" fill="currentColor"><path d="M207.86-432Q188-432 174-446.14t-14-34Q160-500 174.14-514t34-14Q228-528 242-513.86t14 34Q256-460 241.86-446t-34 14Zm272 0Q460-432 446-446.14t-14-34Q432-500 446.14-514t34-14Q500-528 514-513.86t14 34Q528-460 513.86-446t-34 14Zm272 0Q732-432 718-446.14t-14-34Q704-500 718.14-514t34-14Q772-528 786-513.86t14 34Q800-460 785.86-446t-34 14Z"/></symbol>
+      <symbol id="i-more-vert" viewBox="0 -960 960 960" fill="currentColor"><path d="M479.86-160Q460-160 446-174.14t-14-34Q432-228 446.14-242t34-14Q500-256 514-241.86t14 34Q528-188 513.86-174t-34 14Zm0-272Q460-432 446-446.14t-14-34Q432-500 446.14-514t34-14Q500-528 514-513.86t14 34Q528-460 513.86-446t-34 14Zm0-272Q460-704 446-718.14t-14-34Q432-772 446.14-786t34-14Q500-800 514-785.86t14 34Q528-732 513.86-718t-34 14Z"/></symbol>
+      <symbol id="i-bell" viewBox="0 -960 960 960" fill="currentColor"><path d="M160-200v-60h80v-304q0-84 49.5-150.5T420-798v-22q0-25 17.5-42.5T480-880q25 0 42.5 17.5T540-820v22q81 17 130.5 83.5T720-564v304h80v60H160Zm320-302Zm0 422q-33 0-56.5-23.5T400-160h160q0 33-23.5 56.5T480-80ZM300-260h360v-304q0-75-52.5-127.5T480-744q-75 0-127.5 52.5T300-564v304Z"/></symbol>
+      <symbol id="i-bell-fill" viewBox="0 -960 960 960" fill="currentColor"><path d="M160-200v-60h80v-304q0-84 49.5-150.5T420-798v-22q0-25 17.5-42.5T480-880q25 0 42.5 17.5T540-820v22q81 17 130.5 83.5T720-564v304h80v60H160ZM480-80q-33 0-56.5-23.5T400-160h160q0 33-23.5 56.5T480-80Z"/></symbol>
+      <symbol id="i-bell-off" viewBox="0 -960 960 960" fill="currentColor"><path d="M160-200v-60h80v-304q0-33 8.25-65T273-690l45 45q-9 19-13.5 39.46T300-564v304h319L75-805l42-42 726 727-42 42-122-122H160Zm560-129-60-60v-175q0-75-52.5-127.5T480-744q-35.14 0-67.57 13Q380-718 356-693l-46-45q23-23 50.5-38t59.5-22v-22q0-25 17.5-42.5T480-880q25 0 42.5 17.5T540-820v22q81 17 130.5 83.5T720-564v235Zm-260-91Zm20 340q-33 0-56.5-23.5T400-160h160q0 33-23.5 56.5T480-80Zm28-461Z"/></symbol>
+      <symbol id="i-call" viewBox="0 -960 960 960" fill="currentColor"><path d="M795-120q-116 0-236.5-56T335-335Q232-438 176-558.5T120-795q0-19.29 12.86-32.14Q145.71-840 165-840h140q14 0 24 10t14 25l26.93 125.64Q372-665 369.5-653.5t-10.73 19.73L259-533q26 44 55 82t64 72q37 38 78 69.5t86 55.5l95-98q10-11 23.15-15 13.15-4 25.85-2l119 26q15 4 25 16.04 10 12.05 10 26.96v135q0 19.29-12.86 32.14Q814.29-120 795-120ZM229-588l81-82-23-110H180q2 42 13.5 88.5T229-588Zm369 363q41 19 89 31t93 14v-107l-103-21-79 83ZM229-588Zm369 363Z"/></symbol>
+      <symbol id="i-call-fill" viewBox="0 -960 960 960" fill="currentColor"><path d="M795-120q-116 0-236.5-56T335-335Q232-438 176-558.5T120-795q0-19 13-32t32-13h140q14 0 24 10t14 25l27 126q2 14-.5 25.5T359-634L259-533q26 44 55 82t64 72q37 38 78 69.5t86 55.5l95-98q10-11 23-15t26-2l119 26q15 4 25 16t10 27v135q0 19-13 32t-32 13Z"/></symbol>
+      <symbol id="i-call-incoming" viewBox="0 -960 960 960" fill="currentColor"><path d="M200-200v-396h60v294l498-498 42 42-498 498h294v60H200Z"/></symbol>
+      <symbol id="i-call-outgoing" viewBox="0 -960 960 960" fill="currentColor"><path d="m202-160-42-42 498-498H364v-60h396v396h-60v-294L202-160Z"/></symbol>
+      <symbol id="i-call-missed" viewBox="0 -960 960 960" fill="currentColor"><path d="M485-266 180-571v212h-60v-318h311v60H219l266 266 314-314 42 43-356 356Z"/></symbol>
+      <symbol id="i-call-blocked" viewBox="0 -960 960 960" fill="currentColor"><path d="M324-111.5Q251-143 197-197t-85.5-127Q80-397 80-480t31.5-156Q143-709 197-763t127-85.5Q397-880 480-880t156 31.5Q709-817 763-763t85.5 127Q880-563 880-480t-31.5 156Q817-251 763-197t-127 85.5Q563-80 480-80t-156-31.5ZM480-140q61.01 0 117.51-20.5Q654-181 699-220L220-699q-38 46-59 102.17T140-480q0 142.37 98.81 241.19Q337.63-140 480-140Zm259-121q37-45 59-101.49 22-56.5 22-117.51 0-142.38-98.81-241.19T480-820q-60.66 0-116.83 21T261-739l478 478ZM480-480Z"/></symbol>
+      <symbol id="i-call-voicemail" viewBox="0 -960 960 960" fill="currentColor"><path d="M251-320q-75 0-127.5-52.5T71-500q0-75 52.5-127.5T251-680q75 0 127.5 52.5T431-500q0 33.66-13.5 64.83T381-380h199q-23-25-36.5-55.5T530-500q0-75 52.5-127.5T710-680q75 0 128 52.5T891-500q0 75-52.79 127.5T710-320H251Zm0-60q50.4 0 85.2-35 34.8-35 34.8-85t-34.8-85q-34.8-35-85.2-35-50.4 0-85.2 35-34.8 35-34.8 85t34.8 85q34.8 35 85.2 35Zm459 0q50.4 0 85.2-35 34.8-35 34.8-85t-34.8-85q-34.8-35-85.2-35-50.4 0-85.2 35-34.8 35-34.8 85t34.8 85q34.8 35 85.2 35Z"/></symbol>
+      <symbol id="i-photos" viewBox="0 -960 960 960" fill="currentColor"><path d="M345-377h391L609-548 506-413l-68-87-93 123Zm-85 177q-24 0-42-18t-18-42v-560q0-24 18-42t42-18h560q24 0 42 18t18 42v560q0 24-18 42t-42 18H260Zm0-60h560v-560H260v560ZM140-80q-24 0-42-18t-18-42v-620h60v620h620v60H140Zm120-740v560-560Z"/></symbol>
+      <symbol id="i-photos-fill" viewBox="0 -960 960 960" fill="currentColor"><path d="M345-377h391L609-548 506-413l-68-87-93 123Zm-85 177q-24 0-42-18t-18-42v-560q0-24 18-42t42-18h560q24 0 42 18t18 42v560q0 24-18 42t-42 18H260ZM140-80q-24 0-42-18t-18-42v-620h60v620h620v60H140Z"/></symbol>
+      <symbol id="i-phone" viewBox="0 -960 960 960" fill="currentColor"><path d="M260-40q-24.75 0-42.37-17.63Q200-75.25 200-100v-760q0-24 18-42t42-18h438q24.75 0 42.38 17.62Q758-884.75 758-860v150q18 3 30 16.95 12 13.96 12 31.63V-587q0 19-12 33t-30 17v437q0 24.75-17.62 42.37Q722.75-40 698-40H260Zm0-60h438v-760H260v760Zm0 0v-760 760Zm240-629q9-9 9-21t-9-21q-9-9-21-9t-21 9q-9 9-9 21t9 21q9 9 21 9t21-9Z"/></symbol>
+      <symbol id="i-phone-fill" viewBox="0 -960 960 960" fill="currentColor"><path d="M260-40q-25 0-42.5-17.5T200-100v-760q0-24 18-42t42-18h438q25 0 42.5 17.5T758-860v150q18 3 30 17t12 32v74q0 19-12 33t-30 17v437q0 25-17.5 42.5T698-40H260Zm240-689q9-9 9-21t-9-21q-9-9-21-9t-21 9q-9 9-9 21t9 21q9 9 21 9t21-9Z"/></symbol>
+      <symbol id="i-pin" viewBox="0 -960 960 960" fill="currentColor"><path d="M529.5-510.5Q550-531 550-560t-20.5-49.5Q509-630 480-630t-49.5 20.5Q410-589 410-560t20.5 49.5Q451-490 480-490t49.5-20.5ZM480-159q133-121 196.5-219.5T740-552q0-118-75.5-193T480-820q-109 0-184.5 75T220-552q0 75 65 173.5T480-159Zm0 79Q319-217 239.5-334.5T160-552q0-150 96.5-239T480-880q127 0 223.5 89T800-552q0 100-79.5 217.5T480-80Zm0-480Z"/></symbol>
+      <symbol id="i-pin-fill" viewBox="0 -960 960 960" fill="currentColor"><path d="M529.5-510.59q20.5-20.59 20.5-49.5t-20.59-49.41q-20.59-20.5-49.5-20.5t-49.41 20.59q-20.5 20.59-20.5 49.5t20.59 49.41q20.59 20.5 49.5 20.5t49.41-20.59ZM480-80Q319-217 239.5-334.5T160-552q0-150 96.5-239T480-880q127 0 223.5 89T800-552q0 100-79.5 217.5T480-80Z"/></symbol>
+      <symbol id="i-fullscreen" viewBox="0 -960 960 960" fill="currentColor"><path d="M120-120v-193h60v133h133v60H120Zm527 0v-60h133v-133h60v193H647ZM120-647v-193h193v60H180v133h-60Zm660 0v-133H647v-60h193v193h-60Z"/></symbol>
+      <symbol id="i-restore" viewBox="0 -960 960 960" fill="currentColor"><path d="M253-120v-133H120v-60h193v193h-60Zm394 0v-193h193v60H707v133h-60ZM120-647v-60h133v-133h60v193H120Zm527 0v-193h60v133h133v60H647Z"/></symbol>
+      <symbol id="i-tack" viewBox="0 -960 960 960" fill="currentColor"><path d="m634-448 86 77v60H510v241l-30 30-30-30v-241H240v-60l80-77v-332h-50v-60h414v60h-50v332Zm-313 77h312l-59-55v-354H380v354l-59 55Zm156 0Z"/></symbol>
+      <symbol id="i-eye" viewBox="0 -960 960 960" fill="currentColor"><path d="M600.5-379.5Q650-429 650-500t-49.5-120.5Q551-670 480-670t-120.5 49.5Q310-571 310-500t49.5 120.5Q409-330 480-330t120.5-49.5Zm-200-41Q368-453 368-500t32.5-79.5Q433-612 480-612t79.5 32.5Q592-547 592-500t-32.5 79.5Q527-388 480-388t-79.5-32.5ZM216-283Q98-366 40-500q58-134 176-217t264-83q146 0 264 83t176 217q-58 134-176 217t-264 83q-146 0-264-83Zm264-217Zm222.5 174.5Q804-391 857-500q-53-109-154.5-174.5T480-740q-121 0-222.5 65.5T102-500q54 109 155.5 174.5T480-260q121 0 222.5-65.5Z"/></symbol>
+      <symbol id="i-pointer" viewBox="0 -960 960 960" fill="currentColor"><path d="m300-347 109-153h218L300-757v410ZM560-84 412-401 240-160v-720l560 440H505l145 314-90 42ZM409-500Z"/></symbol>
+      <symbol id="i-hand" viewBox="0 -960 960 960" fill="currentColor"><path d="M402-40q-27 0-51.5-12.5T311-88L54-468l20-16q17-15 39.5-19t44.57 13.19L280-397v-413q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v528L166-410l195 288q7 11 17.5 16.5T402-100h288q38 0 64-26t26-64v-580q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v580q0 63-43.5 106.5T690-40H402Zm45-440v-410q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v410h-60Zm167 0v-370q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v370h-60ZM473-290Z"/></symbol>
+      <symbol id="i-minus" viewBox="0 -960 960 960" fill="currentColor"><path d="M200-450v-60h560v60H200Z"/></symbol>
+      <symbol id="i-plus" viewBox="0 -960 960 960" fill="currentColor"><path d="M450-450H200v-60h250v-250h60v250h250v60H510v250h-60v-250Z"/></symbol>
+      <symbol id="i-screen" viewBox="0 -960 960 960" fill="currentColor"><path d="M600-320h160v-160h-40v120H600v40ZM200-560h40v-120h120v-40H200v160Zm130 440v-80H140q-24 0-42-18t-18-42v-520q0-24 18-42t42-18h680q24 0 42 18t18 42v520q0 24-18 42t-42 18H630v80H330ZM140-260h680v-520H140v520Zm0 0v-520 520Z"/></symbol>
+      <symbol id="i-screen-fill" viewBox="0 -960 960 960" fill="currentColor"><path d="M600-320h160v-160h-40v120H600v40ZM200-560h40v-120h120v-40H200v160Zm130 440v-80H140q-24 0-42-18t-18-42v-520q0-24 18-42t42-18h680q24 0 42 18t18 42v520q0 24-18 42t-42 18H630v80H330Z"/></symbol>
+      <symbol id="i-share" viewBox="0 -960 960 960" fill="currentColor"><path d="M120-160v-640l760 320-760 320Zm60-93 544-227-544-230v168l242 62-242 60v167Zm0 0v-457 457Z"/></symbol>
+      <symbol id="i-share-fill" viewBox="0 -960 960 960" fill="currentColor"><path d="M120-160v-245l302-75-302-77v-243l760 320-760 320Z"/></symbol>
+      <symbol id="i-copy" viewBox="0 -960 960 960" fill="currentColor"><path d="M300-200q-24 0-42-18t-18-42v-560q0-24 18-42t42-18h440q24 0 42 18t18 42v560q0 24-18 42t-42 18H300Zm0-60h440v-560H300v560ZM180-80q-24 0-42-18t-18-42v-620h60v620h500v60H180Zm120-180v-560 560Z"/></symbol>
+      <symbol id="i-open" viewBox="0 -960 960 960" fill="currentColor"><path d="M180-120q-24 0-42-18t-18-42v-600q0-24 18-42t42-18h279v60H180v600h600v-279h60v279q0 24-18 42t-42 18H180Zm202-219-42-43 398-398H519v-60h321v321h-60v-218L382-339Z"/></symbol>
+      <symbol id="i-gear" viewBox="0 -960 960 960" fill="currentColor"><path d="m388-80-20-126q-19-7-40-19t-37-25l-118 54-93-164 108-79q-2-9-2.5-20.5T185-480q0-9 .5-20.5T188-521L80-600l93-164 118 54q16-13 37-25t40-18l20-127h184l20 126q19 7 40.5 18.5T669-710l118-54 93 164-108 77q2 10 2.5 21.5t.5 21.5q0 10-.5 21t-2.5 21l108 78-93 164-118-54q-16 13-36.5 25.5T592-206L572-80H388Zm48-60h88l14-112q33-8 62.5-25t53.5-41l106 46 40-72-94-69q4-17 6.5-33.5T715-480q0-17-2-33.5t-7-33.5l94-69-40-72-106 46q-23-26-52-43.5T538-708l-14-112h-88l-14 112q-34 7-63.5 24T306-642l-106-46-40 72 94 69q-4 17-6.5 33.5T245-480q0 17 2.5 33.5T254-413l-94 69 40 72 106-46q24 24 53.5 41t62.5 25l14 112Zm44-210q54 0 92-38t38-92q0-54-38-92t-92-38q-54 0-92 38t-38 92q0 54 38 92t92 38Zm0-130Z"/></symbol>
+      <symbol id="i-close" viewBox="0 -960 960 960" fill="currentColor"><path d="m249-207-42-42 231-231-231-231 42-42 231 231 231-231 42 42-231 231 231 231-42 42-231-231-231 231Z"/></symbol>
+      <symbol id="i-hub" viewBox="0 -960 960 960" fill="currentColor"><path d="M153-73q-33-33-33-81t33.25-81q33.25-33 80.75-33 14 0 24.5 2.5T280-258l85-106q-19-23-29-52.5t-5-61.5l-121-41q-15 25-39.5 39T114-466q-47.5 0-80.75-33.25T0-580q0-47.5 33.25-80.75T114-694q47.5 0 80.75 33.25T228-580v4l122 42q18-32 43.5-49t56.5-24v-129q-39-11-61.5-43T366-846q0-47.5 33-80.75T480-960q48 0 81 33.25T594-846q0 35-23 67t-61 43v129q31 7 57 24t44 49l121-42v-4q0-47.5 33.25-80.75T846-694q47.5 0 80.75 33T960-580q0 48-33.25 81T846-466q-32 0-57-14t-39-39l-121 41q5 32-4.5 61.5T595-364l85 106q11-5 21.5-7.5t24.06-2.5Q774-268 807-235t33 81q0 48-33 81t-81 33q-48 0-81-33.25T612-154q0-20 5.5-36t15.5-31l-85-106q-32.13 17-68.56 17Q443-310 411-327l-84 107q10 15 15.5 30.5T348-154q0 47.5-33 80.75T234-40q-48 0-81-33Zm-38.96-453q22.96 0 38.46-15.54 15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5Q91-634 75.5-618.46 60-602.93 60-579.96 60-557 75.54-541.5q15.53 15.5 38.5 15.5ZM272.5-115.54q15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5 22.96 0 38.46-15.54Zm246-692q15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5 22.96 0 38.46-15.54ZM480.5-370q37.5 0 63.5-26.5t26-64q0-37.5-26.1-63.5T480-550q-37 0-63.5 26.1T390-460q0 37 26.5 63.5t64 26.5Zm284 254.46q15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5 22.96 0 38.46-15.54Zm120-426q15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5 22.96 0 38.46-15.54ZM480-846ZM114-580Zm366 120Zm366-120ZM234-154Zm492 0Z"/></symbol>
+      <symbol id="i-battery" viewBox="0 -960 960 960" fill="currentColor"><path d="M310-80q-12.75 0-21.37-8.63Q280-97.25 280-110v-676q0-12.75 8.63-21.38Q297.25-816 310-816h90v-64h160v64h90q12.75 0 21.38 8.62Q680-798.75 680-786v676q0 12.75-8.62 21.37Q662.75-80 650-80H310Z"/></symbol>
+      <symbol id="i-unlinked" viewBox="0 -960 960 960" fill="currentColor"><path d="M260-40q-24.75 0-42.37-17.63Q200-75.25 200-100v-760q0-24 18-42t42-18h438q24.75 0 42.38 17.62Q758-884.75 758-860v150q18 3 30 16.95 12 13.96 12 31.63V-587q0 19-12 33t-30 17v437q0 24.75-17.62 42.37Q722.75-40 698-40H260Zm0-60h438v-760H260v760Zm0 0v-760 760Zm108-226 112-112 112 112 42-42-112-112 112-112-42-42-112 112-112-112-42 42 112 112-112 112 42 42Z"/></symbol>
+      <symbol id="i-apps" viewBox="0 -960 960 960" fill="currentColor"><path d="M179-179q-19-19-19-47t19-47q19-19 47-19t47 19q19 19 19 47t-19 47q-19 19-47 19t-47-19Zm254 0q-19-19-19-47t19-47q19-19 47-19t47 19q19 19 19 47t-19 47q-19 19-47 19t-47-19Zm254 0q-19-19-19-47t19-47q19-19 47-19t47 19q19 19 19 47t-19 47q-19 19-47 19t-47-19ZM179-433q-19-19-19-47t19-47q19-19 47-19t47 19q19 19 19 47t-19 47q-19 19-47 19t-47-19Zm254 0q-19-19-19-47t19-47q19-19 47-19t47 19q19 19 19 47t-19 47q-19 19-47 19t-47-19Zm254 0q-19-19-19-47t19-47q19-19 47-19t47 19q19 19 19 47t-19 47q-19 19-47 19t-47-19ZM179-687q-19-19-19-47t19-47q19-19 47-19t47 19q19 19 19 47t-19 47q-19 19-47 19t-47-19Zm254 0q-19-19-19-47t19-47q19-19 47-19t47 19q19 19 19 47t-19 47q-19 19-47 19t-47-19Zm254 0q-19-19-19-47t19-47q19-19 47-19t47 19q19 19 19 47t-19 47q-19 19-47 19t-47-19Z"/></symbol>
+      <symbol id="i-dnd" viewBox="0 -960 960 960" fill="currentColor"><path d="M280-453h400v-60H280v60ZM480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-83 31.5-156t86-127Q252-817 325-848.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 82-31.5 155T763-197.5q-54 54.5-127 86T480-80Zm0-60q142 0 241-99.5T820-480q0-142-99-241t-241-99q-141 0-240.5 99T140-480q0 141 99.5 240.5T480-140Zm0-340Z"/></symbol>
+      <symbol id="i-power" viewBox="0 -960 960 960" fill="currentColor"><path d="M480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-84 32-156.5T198-763l42 42q-47 46-73.5 108T140-480q0 141 99.5 240.5T480-140q142 0 241-99.5T820-480q0-71-26-133t-73-108l42-42q54 54 85.5 126.5T880-480q0 82-31.5 155T763-197.5q-54 54.5-127 86T480-80Zm-30-360v-440h60v440h-60Z"/></symbol>
+      <symbol id="i-info" viewBox="0 -960 960 960" fill="currentColor"><path d="M453-280h60v-240h-60v240Zm50.5-323.2q9.5-9.2 9.5-22.8 0-14.45-9.48-24.22-9.48-9.78-23.5-9.78t-23.52 9.78Q447-640.45 447-626q0 13.6 9.48 22.8 9.48 9.2 23.5 9.2t23.52-9.2ZM480.27-80q-82.74 0-155.5-31.5Q252-143 197.5-197.5t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5Q397.68-880 480.5-880t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5Q817-252 763-197.68q-54 54.31-127 86Q563-80 480.27-80Zm.23-60Q622-140 721-239.5t99-241Q820-622 721.19-721T480-820q-141 0-240.5 98.81T140-480q0 141 99.5 240.5t241 99.5Zm-.5-340Z"/></symbol>
     </svg>
 
     <div id="update" class="banner" hidden>
@@ -97,12 +117,12 @@
           </div>
         </div>
         <div class="nav">
-          <button id="nav-home" type="button"><svg width="18" height="18" aria-hidden="true"><use id="nav-home-icon" href="#i-bell"/></svg><span id="nav-home-label">Notifications</span><span id="unread" class="nav-pill" hidden></span></button>
-          <button id="nav-calls" type="button" hidden><svg width="18" height="18" aria-hidden="true"><use href="#i-call"/></svg><span>Calls</span><span id="missed" class="nav-pill" hidden></span></button>
-          <button id="nav-find" type="button" hidden><svg width="18" height="18" aria-hidden="true"><use href="#i-pin"/></svg><span>Find phone</span></button>
-          <button id="nav-screen" type="button" hidden><svg width="18" height="18" aria-hidden="true"><use href="#i-screen"/></svg><span>Screen</span><span id="nav-screen-live" class="nav-pill" hidden>Live</span></button>
-          <button id="nav-shared" type="button" hidden><svg width="18" height="18" aria-hidden="true"><use href="#i-share"/></svg><span>Links and text</span><span id="shared-new" class="nav-pill" hidden></span></button>
-          <button id="nav-photos" type="button" hidden><svg width="18" height="18" aria-hidden="true"><use href="#i-photos"/></svg><span>Photos</span></button>
+          <button id="nav-home" type="button"><svg class="outline" width="20" height="20" aria-hidden="true"><use id="nav-home-icon" href="#i-bell"/></svg><svg class="filled" width="20" height="20" aria-hidden="true"><use id="nav-home-filled" href="#i-bell-fill"/></svg><span id="nav-home-label">Notifications</span><span id="unread" class="nav-pill" hidden></span></button>
+          <button id="nav-calls" type="button" hidden><svg class="outline" width="20" height="20" aria-hidden="true"><use href="#i-call"/></svg><svg class="filled" width="20" height="20" aria-hidden="true"><use href="#i-call-fill"/></svg><span>Calls</span><span id="missed" class="nav-pill" hidden></span></button>
+          <button id="nav-find" type="button" hidden><svg class="outline" width="20" height="20" aria-hidden="true"><use href="#i-pin"/></svg><svg class="filled" width="20" height="20" aria-hidden="true"><use href="#i-pin-fill"/></svg><span>Find phone</span></button>
+          <button id="nav-screen" type="button" hidden><svg class="outline" width="20" height="20" aria-hidden="true"><use href="#i-screen"/></svg><svg class="filled" width="20" height="20" aria-hidden="true"><use href="#i-screen-fill"/></svg><span>Screen</span><span id="nav-screen-live" class="nav-pill" hidden>Live</span></button>
+          <button id="nav-shared" type="button" hidden><svg class="outline" width="20" height="20" aria-hidden="true"><use href="#i-share"/></svg><svg class="filled" width="20" height="20" aria-hidden="true"><use href="#i-share-fill"/></svg><span>Links and text</span><span id="shared-new" class="nav-pill" hidden></span></button>
+          <button id="nav-photos" type="button" hidden><svg class="outline" width="20" height="20" aria-hidden="true"><use href="#i-photos"/></svg><svg class="filled" width="20" height="20" aria-hidden="true"><use href="#i-photos-fill"/></svg><span>Photos</span></button>
         </div>
         <section id="media" aria-label="Phone media" hidden>
           <div class="track">
@@ -117,10 +137,10 @@
           </div>
           <div class="transport">
             <button type="button" data-action="volume_down" aria-label="Volume down"><svg width="17" height="17" aria-hidden="true"><use href="#i-volume"/></svg></button>
-            <button type="button" data-action="previous" aria-label="Previous track"><svg width="18" height="18" aria-hidden="true"><use href="#i-skip" transform="translate(18 0) scale(-1 1)"/></svg></button>
+            <button type="button" data-action="previous" aria-label="Previous track"><svg width="18" height="18" aria-hidden="true"><use href="#i-previous"/></svg></button>
             <button type="button" id="playback" data-action="play" aria-label="Play"><svg width="18" height="18" aria-hidden="true"><use id="playback-icon" href="#i-play"/></svg></button>
             <button type="button" data-action="next" aria-label="Next track"><svg width="18" height="18" aria-hidden="true"><use href="#i-skip"/></svg></button>
-            <button type="button" data-action="volume_up" aria-label="Volume up"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><use href="#i-volume"/><path d="M15.5 6.5v7" stroke="currentColor" stroke-width="2"/></svg></button>
+            <button type="button" data-action="volume_up" aria-label="Volume up"><svg width="18" height="18" aria-hidden="true"><use href="#i-volume-up"/></svg></button>
           </div>
         </section>
         <div class="nav bottom-nav">
@@ -144,20 +164,23 @@
 
         <section id="notifications-view" hidden>
           <header>
-            <button id="clear-notifications" class="quiet" type="button" disabled>Clear all</button>
-            <svg width="18" height="18" aria-hidden="true"><use href="#i-bell"/></svg>
+            <svg width="22" height="22" aria-hidden="true"><use href="#i-bell"/></svg>
             <h1>Notifications</h1>
             <span id="sync-status" role="status"></span>
-            <button id="refresh" class="icon-button" type="button" aria-label="Refresh notifications" title="Refresh notifications"><svg width="16" height="16" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+            <button id="refresh" class="icon-button" type="button" aria-label="Refresh notifications" title="Refresh notifications"><svg width="20" height="20" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+            <button id="clear-notifications" class="quiet" type="button" disabled>Clear all</button>
           </header>
           <div class="toolbar">
             <label class="search">
-              <svg width="16" height="16" aria-hidden="true"><use href="#i-search"/></svg>
+              <svg width="18" height="18" aria-hidden="true"><use href="#i-search"/></svg>
               <input id="search" type="search" aria-label="Search notifications" placeholder="Search notifications" title="Search notifications (Ctrl+F)" spellcheck="false">
             </label>
             <select id="app-filter" aria-label="Filter by app"></select>
-            <button type="button" id="group" aria-pressed="true" title="Group by app"><svg width="16" height="16" aria-hidden="true"><use href="#i-group"/></svg>Group</button>
-            <button type="button" id="compact" aria-label="Compact notifications" aria-pressed="false" title="Compact notifications"><svg width="16" height="16" aria-hidden="true"><use href="#i-compact"/></svg></button>
+            <button type="button" id="group" aria-pressed="true" title="Group by app"><svg width="18" height="18" aria-hidden="true"><use href="#i-group"/></svg>Group</button>
+            <button type="button" id="view-options" class="icon-button" popovertarget="view-menu" aria-label="More notification options" title="More notification options"><svg width="20" height="20" aria-hidden="true"><use href="#i-more-vert"/></svg></button>
+            <div id="view-menu" popover>
+              <button type="button" id="compact" aria-pressed="false"><svg width="18" height="18" aria-hidden="true"><use href="#i-compact"/></svg>Compact notifications</button>
+            </div>
           </div>
           <div class="scroll">
             <div id="no-results" class="centred" hidden>
@@ -173,7 +196,7 @@
         </section>
 
         <section id="calls-view" hidden>
-          <header><svg width="18" height="18" aria-hidden="true"><use href="#i-call"/></svg><h1>Calls</h1></header>
+          <header><svg width="22" height="22" aria-hidden="true"><use href="#i-call"/></svg><h1>Calls</h1></header>
           <div class="toolbar">
             <label class="search">
               <svg width="16" height="16" aria-hidden="true"><use href="#i-search"/></svg>
@@ -184,6 +207,7 @@
               <option value="missed">Missed calls</option>
               <option value="incoming">Incoming calls</option>
               <option value="outgoing">Outgoing calls</option>
+              <option value="rejected">Rejected calls</option>
             </select>
           </div>
           <div class="scroll">
@@ -200,7 +224,7 @@
         </section>
 
         <section id="shared-view" hidden>
-          <header><svg width="18" height="18" aria-hidden="true"><use href="#i-share"/></svg><h1>Links and text</h1></header>
+          <header><svg width="22" height="22" aria-hidden="true"><use href="#i-share"/></svg><h1>Links and text</h1></header>
           <form id="share-form">
             <textarea id="share-text" rows="3" aria-label="Text or link to send to your phone" placeholder="Type or paste a link or text for your phone"></textarea>
             <div>
@@ -218,7 +242,7 @@
         </section>
 
         <section id="find-view" hidden>
-          <header><svg width="18" height="18" aria-hidden="true"><use href="#i-pin"/></svg><h1>Find phone</h1></header>
+          <header><svg width="22" height="22" aria-hidden="true"><use href="#i-pin"/></svg><h1>Find phone</h1></header>
           <div class="locate">
             <div id="map" role="img" aria-label="Map showing where the phone is"></div>
             <div id="zoom">
@@ -242,7 +266,7 @@
         <section id="photos-view" hidden>
           <header>
             <button id="photo-back" type="button" class="quiet" hidden>Back</button>
-            <svg width="18" height="18" aria-hidden="true"><use href="#i-photos"/></svg>
+            <svg width="22" height="22" aria-hidden="true"><use href="#i-photos"/></svg>
             <h1>Photos</h1>
             <span id="photo-note" role="status"></span>
             <button id="photos-refresh" class="icon-button" type="button" aria-label="Refresh photos" title="Refresh photos"><svg width="16" height="16" aria-hidden="true"><use href="#i-refresh"/></svg></button>
@@ -262,7 +286,7 @@
 
         <section id="screen-view" hidden>
           <header>
-            <svg width="18" height="18" aria-hidden="true"><use href="#i-screen"/></svg>
+            <svg width="22" height="22" aria-hidden="true"><use href="#i-screen"/></svg>
             <h1>Screen</h1>
             <span id="screen-mode" role="status" hidden>
               <svg width="14" height="14" aria-hidden="true"><use id="screen-mode-icon" href="#i-eye"/></svg>
@@ -309,7 +333,7 @@
         </section>
 
         <section id="pairing" hidden>
-          <header><svg width="18" height="18" aria-hidden="true"><use href="#i-phone"/></svg><h1>Pair your phone</h1></header>
+          <header><svg width="22" height="22" aria-hidden="true"><use href="#i-phone"/></svg><h1>Pair your phone</h1></header>
           <div class="scroll">
             <div class="centred">
               <div class="code"><img id="qr" alt="Pairing code"></div>
@@ -321,27 +345,28 @@
         </section>
 
         <section id="settings" hidden>
-          <header><svg width="18" height="18" aria-hidden="true"><use href="#i-gear"/></svg><h1>Settings</h1></header>
+          <header><svg width="22" height="22" aria-hidden="true"><use href="#i-gear"/></svg><h1>Settings</h1></header>
           <div class="scroll groups">
             <h2>Phone</h2>
             <div class="row">
+              <svg width="20" height="20" aria-hidden="true"><use href="#i-phone"/></svg>
               <div>
                 <strong id="phone-title"></strong>
                 <p id="phone-text"></p>
               </div>
               <button id="unpair" type="button" class="danger">Unpair</button>
             </div>
-            <h2>Relay</h2>
+            <h2>Relay &amp; connection</h2>
+            <div class="stack">
             <div class="row">
+              <svg width="20" height="20" aria-hidden="true"><use href="#i-hub"/></svg>
               <div>
-                <strong id="relay-state"></strong>
-                <p id="connection-detail"></p>
+                <div class="relay-heading"><strong id="relay-state"></strong><span id="connection-detail" class="chip"></span></div>
                 <p id="relay"></p>
                 <p id="relay-warning" class="warning" hidden>This relay uses ws://, which sends your channel token unencrypted. Use wss:// outside a trusted LAN. Notifications and calls stay encrypted by Noise.</p>
                 <p>To use a different relay, unpair and paste a setup key from it.</p>
               </div>
             </div>
-            <h2>Connection diagnostics</h2>
             <div class="row" id="diagnostics">
               <dl>
                 <div><dt>Relay latency</dt><dd id="relay-latency" title="Last round trip between this PC and the relay"></dd></div>
@@ -356,8 +381,10 @@
                 <button type="button" id="check-access" class="icon-button" aria-label="Check notification access" title="Refresh notifications to check access"><svg width="16" height="16" aria-hidden="true"><use href="#i-refresh"/></svg></button>
               </div>
             </div>
-            <h2>Pop-ups</h2>
+            </div>
+            <h2>Pop-ups &amp; phone alerts</h2>
             <div class="row">
+              <svg width="20" height="20" aria-hidden="true"><use href="#i-bell-off"/></svg>
               <div>
                 <label for="mute-popups"><strong>Mute pop-ups</strong></label>
                 <p id="pause-note" hidden>Pop-ups are temporarily muted from the tray.</p>
@@ -365,9 +392,10 @@
               </div>
               <input id="mute-popups" class="switch" type="checkbox" switch>
             </div>
-            <h2>Phone alerts</h2>
+            
             <div id="phone-alerts">
               <div class="row">
+                <svg width="20" height="20" aria-hidden="true"><use href="#i-battery"/></svg>
                 <div>
                   <strong id="battery-label">Battery alerts</strong>
                   <p>Get a pop-up at 15% when low or at 80% and 100% when charging.</p>
@@ -379,6 +407,7 @@
                 </div>
               </div>
               <div class="row">
+                <svg width="20" height="20" aria-hidden="true"><use href="#i-unlinked"/></svg>
                 <div>
                   <label for="disconnect-delay"><strong>Phone disconnected</strong></label>
                   <p>Get a pop-up if the phone stays disconnected for this long.</p>
@@ -395,18 +424,22 @@
               <p class="hint" id="alerts-muted" hidden>Phone alerts are paused while pop-ups are muted.</p>
             </div>
             <h2>Apps on this PC</h2>
-            <p class="hint">Right-click a notification to mute or hide it here. Apps with the same name share a setting.</p>
-            <div id="app-rules"></div>
-            <h2>Do not disturb</h2>
             <div class="row">
+              <svg width="20" height="20" aria-hidden="true"><use href="#i-apps"/></svg>
+              <div><p>Right-click a notification to mute or hide it here. Apps with the same name share a setting.</p></div>
+            </div>
+            <div id="app-rules"></div>
+            <h2>Do not disturb &amp; startup</h2>
+            <div class="row">
+              <svg width="20" height="20" aria-hidden="true"><use href="#i-dnd"/></svg>
               <div>
                 <label for="dnd-toggle"><strong>Do not disturb</strong></label>
                 <p id="dnd-status" role="status"></p>
               </div>
               <input id="dnd-toggle" class="switch" type="checkbox" switch>
             </div>
-            <h2>Startup</h2>
             <div class="row">
+              <svg width="20" height="20" aria-hidden="true"><use href="#i-power"/></svg>
               <div>
                 <label for="autostart"><strong>Start with Windows</strong></label>
                 <p>Starts minimized in the tray when you sign in.</p>
@@ -415,6 +448,7 @@
             </div>
             <h2>About</h2>
             <div class="row">
+              <svg width="20" height="20" aria-hidden="true"><use href="#i-info"/></svg>
               <div>
                 <strong id="version"></strong>
                 <p>Closing the window leaves Tether in the tray.</p>
