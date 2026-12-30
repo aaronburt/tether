@@ -12,7 +12,7 @@ if ! command -v makensis > /dev/null; then
     curl --fail --silent --show-error --location --retry 5 --output "$work/nsis.zip" \
       https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.11/nsis-3.11.zip
     echo "c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1  $work/nsis.zip" | sha256sum --check --quiet
-    unzip -q -o "$work/nsis.zip" -d "$work"
+    "$SYSTEMROOT/System32/tar.exe" -xf "$work/nsis.zip" -C "$work"
   fi
   PATH="$PWD/$work/nsis-3.11:$PATH"
 fi
