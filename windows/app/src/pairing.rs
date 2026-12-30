@@ -178,7 +178,7 @@ impl Window {
         let done = context.completion();
         let work = engine::set_up(self.app(), self.setup_key.clone());
         engine::spawn(async move {
-            let _ = done.complete(Message::SetUpDone(work.await));
+            let _ = done.complete(Message::SetUpDone(engine::settled(work).await));
         });
     }
 }

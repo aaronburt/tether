@@ -38,6 +38,10 @@ cargo run -p tether-native-stage
 cargo run --release -p tether-native -- --profile stage
 ```
 
+The stage also serves its relay as `wss://localhost:47801/` with a certificate it
+makes itself. `check/tour.ps1` pairs a fresh profile over it, once without
+trusting the certificate, to see that the reason is shown.
+
 The engine's tests also run on Linux and macOS with
 `cargo test -p tether-native-engine`. On Linux with `mingw-w64`, the window can
 be type-checked with

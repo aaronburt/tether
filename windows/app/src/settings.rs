@@ -72,7 +72,7 @@ impl Window {
                     let done = context.completion();
                     let work = engine::unpair(self.app(), without_relay);
                     engine::spawn(async move {
-                        let result = work.await;
+                        let result = engine::settled(work).await;
                         let _ = done.complete(Message::Setting(Setting::UnpairDone(result)));
                     });
                 }

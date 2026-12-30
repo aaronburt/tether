@@ -86,14 +86,35 @@ try {
         }
     }
 
-    $process = Start-Native $target $Out 'pairing' 'fresh'
+    $process = Start-Native $target $Out 'untrusted' 'fresh'
     try {
         $window = Wait-Window $process
         Start-Sleep -Seconds 3
         Save-Window $window "$Out/setup.png"
         Write-Part $window 'setup-key' (Send-Cue 'setup-key')
         Press-Part $window 'setup-submit'
+        [void](Find-Part $window 'problem' 20)
+        Save-Window $window "$Out/setup-with-an-untrusted-relay.png"
+    }
+    catch {
+        $failures += "untrusted: $_"
+        Save-Screen "$Out/untrusted-failed.png"
+    }
+    finally {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+    }
+
+    Send-Cue 'certificate' | Set-Content "$target/stage-certificate.pem"
+    $env:SSL_CERT_FILE = "$target/stage-certificate.pem"
+    $process = Start-Native $target $Out 'pairing' 'fresh'
+    try {
+        $window = Wait-Window $process
+        Start-Sleep -Seconds 3
+        Write-Part $window 'setup-key' (Send-Cue 'setup-key')
+        Press-Part $window 'setup-submit'
         [void](Find-Part $window 'qr' 15)
+        [void](Find-Part $window '=Waiting for phone' 15)
         Start-Sleep -Seconds 2
         Save-Window $window "$Out/pairing.png"
         Press-Part $window 'nav-settings'
@@ -108,6 +129,7 @@ try {
         Save-Crashes "$Out/pairing-crashes.txt"
     }
     finally {
+        Remove-Item Env:SSL_CERT_FILE
         Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
     }
 }

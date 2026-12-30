@@ -19,7 +19,7 @@ use std::{
 };
 
 use host::JoinHandle;
-pub use host::{AppHandle, Event, Folders, Identity, runtime, spawn};
+pub use host::{AppHandle, Event, Folders, Identity, encryption_library, runtime, settled, spawn};
 use preferences::{AppRule, Preferences};
 use qrcode::{QrCode, types::Color};
 use sharing::{Sharing, SharingView};

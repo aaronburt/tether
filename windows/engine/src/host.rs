@@ -3,6 +3,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+use rustls::crypto::CryptoProvider;
 use tokio::runtime::Runtime;
 pub use tokio::task::JoinHandle;
 
@@ -97,9 +98,20 @@ impl AppHandle {
     }
 }
 
+#[expect(deprecated)]
+pub fn encryption_library() -> Arc<CryptoProvider> {
+    CryptoProvider::get_default().cloned().unwrap_or_else(|| {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        CryptoProvider::get_default()
+            .expect("no encryption library")
+            .clone()
+    })
+}
+
 pub fn runtime() -> &'static Runtime {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
+        encryption_library();
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -112,9 +124,31 @@ pub fn spawn<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) 
     runtime().spawn(work)
 }
 
+pub async fn settled(
+    work: impl Future<Output = Result<(), String>> + Send + 'static,
+) -> Result<(), String> {
+    spawn(work)
+        .await
+        .unwrap_or_else(|_| Err("Tether stopped unexpectedly while doing this. Try again.".into()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_encryption_library_serves_every_secure_address() {
+        let library = encryption_library();
+        assert!(Arc::ptr_eq(&library, &encryption_library()));
+        assert!(CryptoProvider::get_default().is_some());
+    }
+
+    #[test]
+    fn work_that_stops_unexpectedly_still_gives_a_reason() {
+        let stopped = runtime().block_on(settled(async { panic!("a problem") }));
+        assert!(stopped.is_err_and(|reason| !reason.is_empty()));
+        assert_eq!(runtime().block_on(settled(async { Ok(()) })), Ok(()));
+    }
 
     #[test]
     fn nothing_is_shared_with_the_installed_app_or_between_profiles() {
