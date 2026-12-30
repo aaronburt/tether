@@ -90,7 +90,6 @@ impl Inner {
                     "Phone disconnected",
                     "Tether is trying to reconnect.",
                     None,
-                    None,
                 );
             }
         })));
