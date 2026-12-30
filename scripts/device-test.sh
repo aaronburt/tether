@@ -147,9 +147,14 @@ for desktop in a b; do
 done
 
 adb logcat -d -v raw -s TetherScreenData:I | grep '^video '
-turned_twice() {
+shapes() {
     grep "^$1 " "$2" | awk '{ split($3, size, "x"); print (size[1] + 0 < size[2] + 0) ? "tall" : "wide" }' |
-        uniq | tr '\n' ' ' | grep -q 'tall wide tall'
+        uniq -c | tr -s ' \n' ' '
+}
+turned_twice() {
+    seen=$(shapes "$1" "$2")
+    echo "$1 in $(basename "$2"):$seen"
+    grep -q 'tall [0-9]* wide [0-9]* tall' <<<"$seen"
 }
 turned_twice screen_video "$work/desktop-a.log"
 turned_twice screen_frame "$work/desktop-b.log"

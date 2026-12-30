@@ -16,6 +16,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.CallLog
 import android.provider.MediaStore
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
@@ -380,11 +381,13 @@ class EndToEndTest {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
                 await("the screen to be shared") { ScreenShareService.active }
-                device.pressHome()
+                shell("am start -W -a ${Settings.ACTION_SETTINGS}")
                 SystemClock.sleep(SETTLE)
                 device.setOrientationLeft()
+                await("the screen to turn") { !device.isNaturalOrientation }
                 SystemClock.sleep(SETTLE)
                 device.setOrientationNatural()
+                await("the screen to turn back") { device.isNaturalOrientation }
                 SystemClock.sleep(SETTLE)
                 assertTrue("sharing survives a rotation", ScreenShareService.active)
                 ScreenShareService.stop(app)
@@ -394,6 +397,7 @@ class EndToEndTest {
         } finally {
             ScreenShareService.stop(app)
             device.unfreezeRotation()
+            device.pressHome()
             app.choices.allowScreen = false
             LinkService.refresh(app)
             shell("appops set ${app.packageName} PROJECT_MEDIA default")
