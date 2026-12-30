@@ -87,7 +87,8 @@ Channels made by an earlier relay keep their tokens and need no new pairing.
    (`peer`), and forwards binary frames untouched.
 3. The phone starts `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`. The prologue is
    `tether`, the protocol version and the channel ID.
-4. The desktop replies. The phone sends an encrypted `hello`.
+4. The desktop replies. The phone sends an encrypted `hello`, in
+   [parts](#feature-limit) if it has many features.
 5. A frame that fails to decrypt or decode ends the session. Each new connection
    does a new handshake and gets new session keys.
 
@@ -482,11 +483,17 @@ keeps working with a newer one on the other. A breaking change raises
 `PROTOCOL_VERSION`.
 
 A `hello` or `welcome` with more than 16 entries in `features` is rejected, and
-released apps enforce that, so raising the limit alone would break every older
-PC. The phone's `hello` no longer carries the unused `"notifications"` entry to
-make room. Once the hello lists 16 features, the next one needs another way to
-be announced, such as a second message after `welcome` or a new
-`PROTOCOL_VERSION`.
+released apps enforce that. The phone therefore sends its list in parts: the
+first `hello` carries the 16 names that every released PC knows, and each further
+16 go into another `hello` right after it. The PC answers each one with a
+`welcome` that names only what that part added. Both sides add up what was
+agreed, start again from nothing on every connection, and ignore names they do
+not know or have already agreed.
+
+Released PCs and services accept a second `hello`, answer it with `ack` and
+otherwise ignore it, so they keep the features they had. An older phone sends one
+`hello` and so gets one `welcome`. New names go at the end of `FEATURES` in
+`core/src/phone.rs`, because the first 16 must stay as they are.
 
 ## Relay
 
