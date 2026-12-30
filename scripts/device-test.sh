@@ -102,7 +102,8 @@ for desktop in a b; do
     grep -q '^[^:]*: .*tether-e2e-chosen' "$log"
     grep -q '^[^:]*: .*tether-e2e-all' "$log"
     grep -q '^[^:]*: .*tether-e2e-lasting' "$log"
-    if grep -q 'tether-e2e-brief' "$log"; then exit 1; fi
+    if grep 'tether-e2e-brief\|tether-e2e-work' "$log"; then exit 1; fi
+    grep -qF 'removed 0|dev.tether.app.test|2|' "$log"
     grep -q '^icon Tether test ' "$log"
     if grep -q 'tether-e2e-unchosen' "$log"; then exit 1; fi
     grep '^hash ' "$log" | sort >"$work/received-$desktop"
