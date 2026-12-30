@@ -20,7 +20,7 @@ async fn frame(socket: &mut Socket, patience: Duration) -> Result<Vec<u8>, LinkE
     loop {
         match socket.next(patience).await? {
             Incoming::Frame(frame) => return Ok(frame),
-            Incoming::Alive => {}
+            Incoming::Alive | Incoming::Ping | Incoming::Pong(_) => {}
             Incoming::Event(_) => return Err(LinkError::Protocol),
         }
     }

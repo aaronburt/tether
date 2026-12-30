@@ -178,6 +178,18 @@ async fn deliver(phone: &mut TestPhone, message: &Message) {
 }
 
 #[tokio::test]
+async fn pc_measures_relay_round_trip_without_a_phone_and_after_reconnect() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing);
+    desktop.until(Status::WaitingForPhone).await;
+    assert!(matches!(desktop.next().await, Update::RelayLatency(elapsed) if elapsed < WAIT));
+    network.cut();
+    desktop.until(Status::WaitingForPhone).await;
+    assert!(matches!(desktop.next().await, Update::RelayLatency(elapsed) if elapsed < WAIT));
+}
+
+#[tokio::test]
 async fn two_desktops_each_receive_their_own_notifications() {
     let network = Network::start().await;
     let a = Pairing::create(&network.key()).await.unwrap();
@@ -359,6 +371,7 @@ impl Handset {
                 | Step::PullNotifications { .. }
                 | Step::Ring { .. }
                 | Step::Locate { .. }
+                | Step::MediaControl { .. }
                 | Step::SetDnd { .. }
                 | Step::StartScreen
                 | Step::StopScreen
@@ -782,10 +795,14 @@ async fn service_does_not_request_phone_status() {
         )),
     };
     let keys = KeyPair::generate().unwrap();
-    let (_, welcome) =
-        RawPhone::connect(&pairing, &keys, vec![PHONE_STATUS.into(), CALLS.into()]).await;
+    let (_, welcome) = RawPhone::connect(
+        &pairing,
+        &keys,
+        vec![PHONE_STATUS.into(), CALLS.into(), tether_core::MEDIA.into()],
+    )
+    .await;
     assert!(matches!(welcome, Message::Welcome { features, .. }
-        if features.contains(&CALLS.to_string()) && !features.contains(&PHONE_STATUS.to_string())));
+        if features.contains(&CALLS.to_string()) && !features.contains(&PHONE_STATUS.to_string()) && !features.contains(&tether_core::MEDIA.to_string())));
 }
 
 #[tokio::test]
@@ -889,6 +906,85 @@ async fn an_unasked_location_is_ignored_and_an_older_phone_gets_no_commands() {
             _ => {}
         }
     }
+}
+
+#[tokio::test]
+async fn unsolicited_media_is_ignored_without_acknowledgement() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![COLORS.into()]).await;
+    assert!(
+        matches!(welcome, Message::Welcome { features, .. } if features == vec![COLORS.to_string()])
+    );
+    let message = Message::media_state(Some(tether_core::MediaState {
+        session: 1,
+        app: "Player".into(),
+        title: "Track".into(),
+        artist: String::new(),
+        playing: true,
+        artwork: None,
+        actions: vec![tether_core::MediaAction::Pause],
+    }))
+    .unwrap();
+    let frame = phone.session.send(&message).unwrap();
+    phone.socket.send(Frame::binary(frame)).await.unwrap();
+    phone
+        .deliver(&Message::phone_colors(vec![1]).unwrap())
+        .await;
+    loop {
+        match desktop.next().await {
+            Update::Media(_) | Update::MediaControl(_) => panic!("accepted unnegotiated media"),
+            Update::Colors(_) => break,
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn media_controls_follow_the_active_player_and_clear_on_stop() {
+    use tether_core::{MediaAction, MediaState};
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    let mut handset = Handset::connect(channel.clone()).await;
+    handset.answer_pull(None).await;
+    let sender = loop {
+        if let Update::MediaControl(sender) = desktop.next().await {
+            break sender;
+        }
+    };
+    let player = MediaState {
+        session: 7,
+        app: "Player".into(),
+        title: "Track".into(),
+        artist: "Artist".into(),
+        playing: true,
+        artwork: None,
+        actions: vec![MediaAction::Pause, MediaAction::VolumeUp],
+    };
+    handset
+        .perform(&channel.set_media(Some(player.clone())))
+        .await;
+    loop {
+        if let Update::Media(Some(current)) = desktop.next().await {
+            assert_eq!(current, player);
+            break;
+        }
+    }
+    sender.send((6, MediaAction::Pause)).await.unwrap();
+    sender.send((7, MediaAction::Next)).await.unwrap();
+    for action in [MediaAction::Pause, MediaAction::VolumeUp] {
+        sender.send((7, action)).await.unwrap();
+        assert_eq!(
+            handset.turn().await,
+            vec![Step::MediaControl { session: 7, action }]
+        );
+    }
+    handset.perform(&channel.set_media(None)).await;
+    while !matches!(desktop.next().await, Update::Media(None)) {}
 }
 
 #[tokio::test]

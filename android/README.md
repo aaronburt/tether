@@ -63,6 +63,18 @@ panel. The name comes from Android's device settings and falls back to the
 phone model. Tether uses Android's battery and network updates without any
 new permissions. Wi-Fi names, carriers and network addresses stay on the phone.
 
+## Media controls
+
+**Allow media controls** is off by default. Turn it on to share playback
+details and artwork from any player with all compatible paired PCs. This
+uses notification access and works independently of **Apps to mirror**.
+Media notifications stay out of the mirrored notification list.
+
+Tether uses Android's highest-priority playing session and falls back to a
+paused player. Each PC can use supported playback controls and adjust the
+player's volume, including a remote output when supported. Turn off the
+switch to remove the player and stop accepting commands.
+
 ## Ring the phone and find it
 
 Both switches are on the main screen, off by default, and apply to every paired

@@ -17,11 +17,14 @@ fun bitmap(drawable: Drawable, size: Int): Bitmap {
 
 fun appIcon(context: Context, name: String): ByteArray? = runCatching {
     val drawable = context.packageManager.getApplicationIcon(name)
+    pngIcon { size -> bitmap(drawable, size) }
+}.getOrNull()
+
+internal fun pngIcon(render: (Int) -> Bitmap): ByteArray? =
     sequenceOf(96, 64)
         .map { size ->
             ByteArrayOutputStream().also {
-                bitmap(drawable, size).compress(Bitmap.CompressFormat.PNG, 100, it)
+                render(size).compress(Bitmap.CompressFormat.PNG, 100, it)
             }.toByteArray()
         }
-        .firstOrNull { it.size <= LARGEST_ICON }
-}.getOrNull()
+        .firstOrNull { it.isNotEmpty() && it.size <= LARGEST_ICON }

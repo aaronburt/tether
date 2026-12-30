@@ -6,10 +6,10 @@ use std::{
 
 use tether_core::{
     CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, FindState, ICONS, LOCATION,
-    LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, Message, MessageId, NAME_PREFIX,
-    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PROTOCOL_VERSION, PendingPeer,
-    PhoneStatus, RING, Refusal, RelayEvent, Responder, Role, SCREEN, SCREEN_CONTROL, ScreenState,
-    ScreenStatus, Session,
+    LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, MEDIA, MediaAction, MediaState, Message,
+    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS,
+    PROTOCOL_VERSION, PendingPeer, PhoneStatus, RING, Refusal, RelayEvent, Responder, Role, SCREEN,
+    SCREEN_CONTROL, ScreenState, ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
@@ -35,6 +35,7 @@ pub enum Status {
 #[derive(Debug)]
 pub enum Update {
     Status(Status),
+    RelayLatency(Duration),
     Paired(Box<Pairing>),
     Dismissals(mpsc::Sender<Vec<NotificationRef>>),
     Cleared(Vec<NotificationRef>),
@@ -51,6 +52,8 @@ pub enum Update {
     Finder(mpsc::Sender<FindCommand>),
     Find(FindState),
     Location(Option<LocationFix>),
+    MediaControl(mpsc::Sender<(u32, MediaAction)>),
+    Media(Option<MediaState>),
     DndControl(mpsc::Sender<bool>),
     Dnd(DndState),
     ScreenCommands(mpsc::Sender<ScreenCommand>),
@@ -126,6 +129,9 @@ struct SecuredPhone {
     can_locate: bool,
     find: FindState,
     locating: Option<(MessageId, Instant)>,
+    media_commands: mpsc::Receiver<(u32, MediaAction)>,
+    can_media: bool,
+    media: Option<MediaState>,
     dnd_commands: mpsc::Receiver<bool>,
     can_dnd: bool,
     dnd: DndState,
@@ -227,6 +233,7 @@ impl Kind {
                 CALLS,
                 COLORS,
                 PHONE_STATUS,
+                MEDIA,
                 DISMISS,
                 NOTIFICATION_PULL,
                 RING,
@@ -237,6 +244,36 @@ impl Kind {
             ],
             Self::Service(_) => &[CALLS, RING, LOCATION, DND],
         }
+    }
+}
+
+#[derive(Default)]
+struct RelayProbe {
+    sequence: u64,
+    sent: Option<Instant>,
+    pending: bool,
+}
+
+impl RelayProbe {
+    fn start(&mut self, now: Instant) -> Option<u64> {
+        if self
+            .sent
+            .is_some_and(|sent| now.duration_since(sent) < Duration::from_secs(15))
+        {
+            return None;
+        }
+        self.sequence = self.sequence.wrapping_add(1);
+        self.sent = Some(now);
+        self.pending = true;
+        Some(self.sequence)
+    }
+
+    fn reply(&mut self, sequence: u64, now: Instant) -> Option<Duration> {
+        if !self.pending || sequence != self.sequence {
+            return None;
+        }
+        self.pending = false;
+        Some(now.duration_since(self.sent?))
     }
 }
 
@@ -344,6 +381,12 @@ impl Desktop {
         *joined = true;
         self.tell(Update::Status(Status::WaitingForPhone)).await;
 
+        let mut probe = RelayProbe::default();
+        if self.kind == Kind::Pc
+            && let Some(id) = probe.start(Instant::now())
+        {
+            socket.ping(id).await?;
+        }
         let mut phone = Phone::Absent;
         loop {
             let incoming = match &mut phone {
@@ -370,6 +413,13 @@ impl Desktop {
                     }
                     Some(command) = phone.commands.recv() => {
                         phone.command(&mut socket, command).await?;
+                        continue;
+                    }
+                    Some((session, action)) = phone.media_commands.recv() => {
+                        if phone.media.as_ref().is_some_and(|m| m.permits(session, action)) {
+                            let message = Message::media_control(session, action)?;
+                            socket.send(phone.session.send(&message)?).await?;
+                        }
                         continue;
                     }
                     Some(on) = phone.dnd_commands.recv() => {
@@ -399,6 +449,18 @@ impl Desktop {
                     self.tell(Update::Status(Status::WaitingForPhone)).await;
                 }
                 Incoming::Event(_) => return Err(LinkError::Protocol),
+                Incoming::Ping => {
+                    if self.kind == Kind::Pc
+                        && let Some(id) = probe.start(Instant::now())
+                    {
+                        socket.ping(id).await?;
+                    }
+                }
+                Incoming::Pong(id) => {
+                    if let Some(latency) = probe.reply(id, Instant::now()) {
+                        self.tell(Update::RelayLatency(latency)).await;
+                    }
+                }
                 Incoming::Alive => {}
                 Incoming::Frame(frame) => {
                     phone = self.frame(&mut socket, phone, &frame).await?;
@@ -432,6 +494,8 @@ impl Desktop {
                 let (mut session, key, hello) = pending.confirm(frame)?;
                 let (sender, dismissals) = mpsc::channel(1);
                 let (commander, commands) = mpsc::channel(8);
+                let (media_sender, media_commands) = mpsc::channel(8);
+                let mut can_media = false;
                 let (dnd_sender, dnd_commands) = mpsc::channel(8);
                 let (screen_sender, screen_commands) = mpsc::channel(16);
                 let mut supports_pull = false;
@@ -457,6 +521,7 @@ impl Desktop {
                     supports_pull = supported.iter().any(|feature| feature == NOTIFICATION_PULL);
                     can_ring = supported.iter().any(|feature| feature == RING);
                     can_locate = supported.iter().any(|feature| feature == LOCATION);
+                    can_media = supported.iter().any(|feature| feature == MEDIA);
                     can_dnd = supported.iter().any(|feature| feature == DND);
                     can_screen = supported.iter().any(|feature| feature == SCREEN);
                     can_control_screen =
@@ -470,6 +535,9 @@ impl Desktop {
                         }
                         if can_ring || can_locate {
                             self.tell(Update::Finder(commander)).await;
+                        }
+                        if can_media {
+                            self.tell(Update::MediaControl(media_sender)).await;
                         }
                         if can_dnd {
                             self.tell(Update::DndControl(dnd_sender)).await;
@@ -495,6 +563,9 @@ impl Desktop {
                     can_locate,
                     find: FindState::default(),
                     locating: None,
+                    media_commands,
+                    can_media,
+                    media: None,
                     dnd_commands,
                     can_dnd,
                     dnd: DndState::default(),
@@ -568,6 +639,13 @@ impl Desktop {
                         if phone.find != found {
                             phone.find = found;
                             self.tell(Update::Find(found)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::MediaState { state, .. } => {
+                        if phone.can_media && phone.media != state {
+                            phone.media = state.clone();
+                            self.tell(Update::Media(state)).await;
                         }
                         return Ok(Phone::Secured(phone));
                     }
@@ -703,5 +781,25 @@ impl Desktop {
                 Ok(Phone::Secured(phone))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+
+    #[test]
+    fn probe_matches_only_the_latest_ping_and_limits_frequency() {
+        let mut probe = RelayProbe::default();
+        let now = Instant::now();
+        assert_eq!(probe.reply(0, now), None);
+        let first = probe.start(now).unwrap();
+        assert_eq!(probe.start(now + Duration::from_secs(1)), None);
+        let next = now + Duration::from_secs(20);
+        let second = probe.start(next).unwrap();
+        let rtt = Duration::from_millis(120);
+        assert_eq!(probe.reply(first, next), None);
+        assert_eq!(probe.reply(second, next + rtt), Some(rtt));
+        assert_eq!(probe.reply(second, next + rtt), None);
     }
 }

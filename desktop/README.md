@@ -76,6 +76,38 @@ app, the sidebar shows the connection state alone.
   Tether remembers your sidebar, grouping and compact display choices.
   On normal exit it saves the window size, position and maximized state.
 
+## Phone alerts and privacy
+
+Hover over Tether in the Windows tray or open its menu to see the phone's
+battery level and charging state. Under **Settings → Phone alerts**, choose
+any of the following. All are off by default.
+
+- A low battery pop-up at 15% and charging pop-ups at 80% and 100%.
+  Tether watches for the readings to cross a threshold while connected.
+- A disconnect pop-up after 1, 2, 5, 10 or 30 minutes. Reconnecting cancels
+  the pending alert. Muting or pausing pop-ups also silences phone alerts.
+
+Click **Privacy mode** in the sidebar to hide message previews, caller names,
+numbers and the media player on this PC. The setting survives restarts.
+Search is cleared and paused. App names and times stay visible. This applies
+to new Windows pop-ups. Earlier pop-ups remain in Windows notification history.
+If you share your phone screen, its contents remain visible.
+
+## Connection diagnostics
+
+Open **Settings → Connection diagnostics** for the round-trip time to the
+relay, current encrypted connection duration and last successful notification
+sync. The refresh button checks notification access by requesting current
+notifications. Optional phone controls are listed when off or unavailable.
+
+## Media controls
+
+Turn on **Allow media controls** in Tether on Android. When a player is active,
+the sidebar shows its title, artist and artwork if available. Use the buttons
+to play, pause, skip tracks or change the player's output volume. Unsupported
+actions are disabled. Play or pause remains available in the collapsed sidebar.
+Both apps need a version with media support.
+
 ## Tray shortcuts
 
 Right-click the tray icon to ring or stop the phone and control the phone's

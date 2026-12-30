@@ -15,10 +15,10 @@ pub use message::{
     CALLS, COLORS, CallEntry, CallKind, DISMISS, DND, DndState, FindState, ICONS, LOCATION,
     LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_DISMISS, MAX_ICON,
     MAX_NOTIFICATIONS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION,
-    MAX_SCREEN_FRAME_BYTES, MAX_SCREEN_SWIPE_MS, Message, MessageId, NAME_PREFIX,
-    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PhoneNetwork, PhoneStatus,
-    PowerState, RING, SCREEN, SCREEN_CONTROL, ScreenControl, ScreenFrameChunk, ScreenState,
-    ScreenStatus,
+    MAX_SCREEN_FRAME_BYTES, MAX_SCREEN_SWIPE_MS, MEDIA, MediaAction, MediaState, Message,
+    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS,
+    PhoneNetwork, PhoneStatus, PowerState, RING, SCREEN, SCREEN_CONTROL, ScreenControl,
+    ScreenFrameChunk, ScreenState, ScreenStatus,
 };
 pub use pairing::{PairingCode, SetupKey};
 pub use phone::{

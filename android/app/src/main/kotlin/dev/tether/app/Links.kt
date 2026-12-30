@@ -45,6 +45,9 @@ class Links(context: Context) {
     internal val phoneStatus = PhoneStatusMonitor(appContext) { status ->
         each { it.setPhoneStatus(status) }
     }
+    internal val media = MediaMonitor(appContext, choices) { state ->
+        each { it.setMedia(state) }
+    }
     private val ringer = Ringer(context) { shareFind() }
     private val locator = Locator(context)
     private val dnd = DndController(context) { shareDnd(it) }
@@ -114,6 +117,13 @@ class Links(context: Context) {
                 },
                 locate = { reply -> main.execute { locator.locate(reply) } },
                 dnd = { on -> main.execute { dnd.set(on) } },
+                mediaControl = { session, action ->
+                    main.execute {
+                        if (clients[id]?.first === channel && statuses.value[id] == Status.Connected) {
+                            media.control(session, action)
+                        }
+                    }
+                },
                 screenStart = { main.execute { onScreenStart(id) } },
                 screenStop = { main.execute { onScreenStop(id) } },
                 screenControl = { control -> main.execute { onScreenControl(id, control) } },
@@ -135,6 +145,7 @@ class Links(context: Context) {
             phoneStatus.current?.let(client::setPhoneStatus)
             client.setFind(find())
             client.setDnd(dnd.state())
+            media.current?.let(client::setMedia)
             client.setScreen(screenStateFor(id))
             client.start()
         }
@@ -167,6 +178,14 @@ class Links(context: Context) {
     fun allowDnd(allow: Boolean) = dnd.setAllowed(allow)
 
     fun refreshDnd() = dnd.publish()
+
+    fun refreshMedia() {
+        if (choices.allowMedia && notificationForwarder != null && hasActiveClients()) {
+            media.start()
+        } else {
+            media.stop()
+        }
+    }
 
     @Synchronized
     fun allowScreen(share: Boolean, control: Boolean) {

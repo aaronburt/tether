@@ -92,6 +92,7 @@ async fn command(arguments: &[String]) -> Outcome {
                         println!("paired");
                     }
                     Update::Status(status) => println!("status: {status:?}"),
+                    Update::RelayLatency(elapsed) => println!("relay latency {elapsed:?}"),
                     Update::Dismissals(_)
                     | Update::Cleared(_)
                     | Update::SyncStarted
@@ -142,6 +143,9 @@ async fn command(arguments: &[String]) -> Outcome {
                             finder.send(FindCommand::Ring(false)).await?;
                         }
                     }
+                    Update::MediaControl(_) => {}
+                    Update::Media(Some(state)) => println!("media playing={}", state.playing),
+                    Update::Media(None) => println!("media cleared"),
                     Update::DndControl(sender) => dnd_control = Some(sender),
                     Update::Dnd(state) => {
                         println!(

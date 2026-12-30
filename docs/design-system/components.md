@@ -41,6 +41,10 @@ then it keeps the action colour.
 | Focus | 2px orange outline, 2px out | Buttons, text fields and switches |
 | Connection block | 34px round avatar, 13px dot, phone name and connection detail. A second row shows battery percentage, power state and network type | Without live status, show connection state and detail. Clicking the avatar opens or leaves Settings. The block gets the selected fill while Settings is open |
 | Battery | The fill follows the percentage. A dash indicates an unavailable reading | Charging and full use the charging colour. Otherwise 20% or less uses the warning colour. The power label spells out the state |
+| Media player | Sidebar panel with 36px artwork or music icon, track and artist, volume and transport buttons | Shows a playing or paused session. Unsupported actions are disabled. Collapsing leaves play or pause. Privacy mode hides the panel |
+| Privacy mode | Sidebar button with a crossed eye and an On badge | Masks notification content and callers on this PC, clears and pauses search |
+| Connection diagnostics | Three columns for latency, uptime and last sync with access details and refresh below | Missing live measurements show a dash |
+| Phone alerts | Three battery checkboxes and a disconnect delay selector | Off by default. A hint explains muted pop-ups |
 | Notification row | 36px app icon or initial (24px in compact mode), title, app chip, time and selectable text | Hover or focus reveals app options and dismiss. Group headings show the shared icon, name, count, expander and clear action |
 | Call row | 40px circular direction badge (tinted `--danger` for missed); name or number (or "Unknown number"), direction chip (tinted `--danger` for missed), time, optional duration, secondary number when a name is shown | Hover fill; text can be selected; duration omitted when `0` |
 | Screen viewer | In-memory JPEG image with fit, zoom, full screen and always-on-top controls. The header shows mode, FPS, resolution and Stop while live | **View only** and **Pan only** move the zoomed image locally. **Control on** enables phone gestures and Back, Home and Recents |

@@ -12,6 +12,8 @@ import uniffi.tether_core.DndState
 import uniffi.tether_core.FindState
 import uniffi.tether_core.LinkState
 import uniffi.tether_core.LocationFix
+import uniffi.tether_core.MediaAction
+import uniffi.tether_core.MediaState
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
 import uniffi.tether_core.PhoneStatus
@@ -38,6 +40,7 @@ class LinkClient(
     private val ring: (Boolean) -> Unit = {},
     private val locate: ((LocationFix?) -> Unit) -> Unit = { reply -> reply(null) },
     private val dnd: (Boolean) -> Unit = {},
+    private val mediaControl: (UInt, MediaAction) -> Unit = { _, _ -> },
     private val screenStart: () -> Unit = {},
     private val screenStop: () -> Unit = {},
     private val screenControl: (ScreenControl) -> Unit = {},
@@ -74,6 +77,8 @@ class LinkClient(
     fun setFind(find: FindState) = run { perform(channel.setFind(find)) }
 
     fun setDnd(state: DndState) = run { perform(channel.setDnd(state)) }
+
+    fun setMedia(state: MediaState?) = run { perform(channel.setMedia(state)) }
 
     fun setScreen(state: ScreenState) = run { perform(channel.setScreen(state)) }
 
@@ -168,6 +173,8 @@ class LinkClient(
                 }
 
                 is Step.SetDnd -> dnd(step.on)
+
+                is Step.MediaControl -> mediaControl(step.session, step.action)
 
                 is Step.Named -> named(step.name)
 

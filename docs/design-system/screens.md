@@ -36,7 +36,7 @@ placeholder.
 | Calls | Recent calls from the phone, newest first, searchable by name or number and filterable by type |
 | Find phone | Ring the phone, and ask for its position on an OpenStreetMap map (no picture yet) |
 | Screen | View the phone screen after approval on the phone. Pin the window, enter full screen, zoom or pan locally. The mode indicator shows when phone control is active. |
-| Settings | Check for updates, mute pop-ups, restore hidden or muted apps, control Do not disturb, toggle Start with Windows, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from Settings or the phone avatar) |
+| Settings | Check connection diagnostics and notification access, choose phone alerts, check for updates, mute pop-ups, restore hidden or muted apps, control Do not disturb, toggle Start with Windows, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from Settings or the phone avatar) |
 
 ### Setup
 ![Setup](screens/windows/setup.png)
@@ -71,7 +71,7 @@ Pictures from the device tests on a small emulator screen.
 | --- | --- |
 | Allow access | Explain why and open Android's notification access setting |
 | Scan | Read the code on the PC |
-| Home | See each PC's link, pair, send a test, switch ringing, location and call log on or off, reach the app choice |
+| Home | See each PC's link, pair, send a test, switch ringing, location, media controls and call log on or off, reach the app choice |
 | Apps to mirror | Choose apps, or all of them |
 | Unpair sheet | Confirm removing a PC |
 

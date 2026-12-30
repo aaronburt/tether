@@ -2,7 +2,13 @@ package dev.tether.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.CallLog
@@ -16,16 +22,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Assume.assumeNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.tether_core.MediaAction
 import uniffi.tether_core.Notification
 import uniffi.tether_core.NotificationRef
 import uniffi.tether_core.PhoneChannel
 import uniffi.tether_core.generatePhoneKeys
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
 class EndToEndTest {
@@ -41,6 +50,7 @@ class EndToEndTest {
         app.choices.chosen = setOf("com.android.shell")
         app.choices.shareCalls = false
         app.choices.ringPhone = false
+        app.choices.allowMedia = false
         app.choices.shareLocation = false
         app.choices.allowDnd = false
         app.choices.allowScreen = false
@@ -72,6 +82,7 @@ class EndToEndTest {
             theDesktopsRingAndFindThePhone()
             theDesktopsControlDoNotDisturb()
             theDesktopsSeeScreenSharingToggle()
+            theDesktopsSeeOptedInMedia()
         }
     }
 
@@ -249,6 +260,63 @@ class EndToEndTest {
             app.choices.allowScreen = false
             app.choices.allowScreenControl = false
             LinkService.refresh(app)
+        }
+    }
+
+    private fun theDesktopsSeeOptedInMedia() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = app.links.media
+        val session = MediaSession(app, "tether-e2e-player")
+        val pauses = AtomicInteger()
+        val skips = AtomicInteger()
+        val playback = PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY_PAUSE)
+        fun allow(enabled: Boolean) = instrumentation.runOnMainSync {
+            app.choices.allowMedia = enabled
+            app.links.refreshMedia()
+        }
+        try {
+            session.setCallback(object : MediaSession.Callback() {
+                override fun onPause() {
+                    pauses.incrementAndGet()
+                    session.setPlaybackState(playback.setState(PlaybackState.STATE_PAUSED, 0, 0f).build())
+                }
+
+                override fun onSkipToNext() {
+                    skips.incrementAndGet()
+                }
+            }, Handler(Looper.getMainLooper()))
+            session.setMetadata(
+                MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, "tether-e2e-track")
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "test artist")
+                    .putBitmap(MediaMetadata.METADATA_KEY_ART, Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888))
+                    .build(),
+            )
+            session.setPlaybackState(playback.setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
+            session.isActive = true
+            assertNull(monitor.current)
+            allow(true)
+            await("the media session") { monitor.current?.title == "tether-e2e-track" }
+            val track = checkNotNull(monitor.current)
+            assertEquals("test artist", track.artist)
+            assertNotNull(track.artwork)
+            assertEquals(true, track.playing)
+            instrumentation.runOnMainSync {
+                monitor.control(track.session + 1u, MediaAction.PAUSE)
+                monitor.control(track.session, MediaAction.NEXT)
+                monitor.control(track.session, MediaAction.PAUSE)
+            }
+            await("media pause") { monitor.current?.playing == false }
+            assertEquals(1, pauses.get())
+            assertEquals(0, skips.get())
+            allow(false)
+            assertNull(monitor.current)
+            allow(true)
+            await("a new media session") { monitor.current?.title == track.title }
+            assertNotEquals(track.session, monitor.current?.session)
+        } finally {
+            allow(false)
+            session.release()
         }
     }
 

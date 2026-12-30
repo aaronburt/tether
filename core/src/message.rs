@@ -25,6 +25,7 @@ pub const COLORS: &str = "colors";
 pub const PHONE_STATUS: &str = "phone-status";
 pub const RING: &str = "ring";
 pub const LOCATION: &str = "location";
+pub const MEDIA: &str = "media";
 pub const DND: &str = "dnd";
 pub const SCREEN: &str = "screen";
 pub const NAME_PREFIX: &str = "name:";
@@ -197,6 +198,61 @@ impl PhoneStatus {
             && self.name.len() <= MAX_NAME
             && !self.name.chars().any(char::is_control)
             && self.battery.is_none_or(|level| level <= 100)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaAction {
+    Play,
+    Pause,
+    Previous,
+    Next,
+    VolumeDown,
+    VolumeUp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct MediaState {
+    pub session: u32,
+    pub title: String,
+    pub artist: String,
+    pub app: String,
+    pub artwork: Option<String>,
+    pub playing: bool,
+    pub actions: Vec<MediaAction>,
+}
+
+impl MediaState {
+    pub fn permits(&self, session: u32, action: MediaAction) -> bool {
+        self.session == session && self.actions.contains(&action)
+    }
+
+    pub(crate) fn fit(mut self) -> Self {
+        self.title = cut(self.title, MAX_TITLE);
+        self.artist = cut(self.artist, MAX_TITLE);
+        self.app = cut(self.app, MAX_APP);
+        self.artwork = self.artwork.filter(|data| png_of(data).is_some());
+        self
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        self.session != 0
+            && !self.app.trim().is_empty()
+            && self.app.len() <= MAX_APP
+            && self.title.len() <= MAX_TITLE
+            && self.artist.len() <= MAX_TITLE
+            && self
+                .artwork
+                .as_deref()
+                .is_none_or(|data| png_of(data).is_some())
+            && self.actions.len() <= 6
+            && self
+                .actions
+                .iter()
+                .enumerate()
+                .all(|(i, action)| !self.actions[..i].contains(action))
     }
 }
 
@@ -419,6 +475,17 @@ pub enum Message {
         ringing: bool,
         location: bool,
     },
+    #[serde(rename = "media.state")]
+    MediaState {
+        id: MessageId,
+        state: Option<MediaState>,
+    },
+    #[serde(rename = "media.control")]
+    MediaControl {
+        id: MessageId,
+        session: u32,
+        action: MediaAction,
+    },
     #[serde(rename = "dnd.set")]
     DndSet { id: MessageId, on: bool },
     #[serde(rename = "dnd.state")]
@@ -627,6 +694,25 @@ impl Message {
         })
     }
 
+    pub fn media_state(state: Option<MediaState>) -> Result<Self, Error> {
+        let message = Self::MediaState {
+            id: MessageId::generate()?,
+            state,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn media_control(session: u32, action: MediaAction) -> Result<Self, Error> {
+        let message = Self::MediaControl {
+            id: MessageId::generate()?,
+            session,
+            action,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
     pub fn dnd_set(on: bool) -> Result<Self, Error> {
         Ok(Self::DndSet {
             id: MessageId::generate()?,
@@ -722,6 +808,8 @@ impl Message {
             | Self::PhoneLocate { id, .. }
             | Self::PhoneLocation { id, .. }
             | Self::PhoneFind { id, .. }
+            | Self::MediaControl { id, .. }
+            | Self::MediaState { id, .. }
             | Self::DndSet { id, .. }
             | Self::DndState { id, .. }
             | Self::ScreenStart { id }
@@ -740,6 +828,7 @@ impl Message {
             | Self::NotificationsPull { .. }
             | Self::PhoneRing { .. }
             | Self::PhoneLocate { .. }
+            | Self::MediaControl { .. }
             | Self::DndSet { .. }
             | Self::ScreenStart { .. }
             | Self::ScreenStop { .. }
@@ -786,6 +875,8 @@ impl Message {
             Self::CallLogged {
                 key, number, name, ..
             } => key.len() <= MAX_KEY && number.len() <= MAX_NUMBER && name.len() <= MAX_NAME,
+            Self::MediaControl { session, .. } => *session != 0,
+            Self::MediaState { state, .. } => state.as_ref().is_none_or(MediaState::is_valid),
             Self::PhoneStatus { status, .. } => status.is_valid(),
             Self::PhoneColors { colors, .. } => {
                 colors.len() <= MAX_COLORS && colors.iter().all(|color| *color <= MAX_RGB)
@@ -1146,6 +1237,64 @@ mod tests {
                 Message::decode(bad.as_bytes()),
                 Err(Error::InvalidMessage),
                 "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn media_messages_validate_metadata_actions_and_artwork() {
+        use serde_json::json;
+        let state = json!({"session":1,"title":"Track","artist":"Artist","app":"Player",
+            "playing":true,"actions":["pause","next","volume_up"],"artwork":STANDARD.encode(PNG)});
+        let mut valid = json!({"type":"media.state","id":"0".repeat(32),"state":state});
+        let message = Message::decode(valid.to_string().as_bytes()).unwrap();
+        assert_eq!(message.sender(), Role::Phone);
+        assert_eq!(
+            Message::decode(&message.encode().unwrap()).unwrap(),
+            message
+        );
+        for (field, value) in [
+            ("title", json!("a".repeat(MAX_TITLE + 1))),
+            ("artist", json!("☎".repeat(400))),
+            ("app", json!(" ")),
+            ("session", json!(0)),
+            ("artwork", json!(STANDARD.encode(b"not png"))),
+            (
+                "artwork",
+                json!(STANDARD.encode([PNG, &vec![1; MAX_ICON]].concat())),
+            ),
+            ("actions", json!(["pause", "pause"])),
+            ("actions", json!(["seek"])),
+            ("extra", json!(false)),
+        ] {
+            let mut bad = valid.clone();
+            bad["state"][field] = value;
+            assert_eq!(
+                Message::decode(bad.to_string().as_bytes()),
+                Err(Error::InvalidMessage)
+            );
+        }
+        valid["state"] = json!(null);
+        assert!(matches!(
+            Message::decode(valid.to_string().as_bytes()),
+            Ok(Message::MediaState { state: None, .. })
+        ));
+        let command = Message::media_control(1, MediaAction::Previous).unwrap();
+        assert_eq!(command.sender(), Role::Desktop);
+        assert_eq!(
+            Message::decode(&command.encode().unwrap()).unwrap(),
+            command
+        );
+        assert_eq!(
+            Message::media_control(0, MediaAction::Next),
+            Err(Error::InvalidMessage)
+        );
+        for action in ["seek", "repeat", ""] {
+            let bad =
+                json!({"type":"media.control","id":"0".repeat(32),"session":1,"action":action});
+            assert_eq!(
+                Message::decode(bad.to_string().as_bytes()),
+                Err(Error::InvalidMessage)
             );
         }
     }

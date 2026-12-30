@@ -27,6 +27,9 @@ a small server that you run and that cannot read any of it.
 | --- | --- | --- |
 | **Notifications** | See alerts from the apps you choose. Search, filter, group and mute them, and clear them on both devices | Ready |
 | **Calls** | See recent and missed calls, with contact names if you allow it | Ready |
+| **Phone status** | See the battery in the tray, set battery and disconnect alerts, and check connection diagnostics | Preview |
+| **Privacy mode** | Hide message previews, caller details and the player on this PC | Preview |
+| **Media controls** | See artwork and control playback and volume from the sidebar when enabled on Android | Preview |
 | **Find phone** | Ring the phone, even on silent, and see it on a map | Ready |
 | **Do not disturb** | Switch it on and off from the PC | Preview |
 | **Screen** | Watch the phone's screen and, if you allow it, tap and swipe from the PC | Preview |
@@ -37,8 +40,8 @@ as searching and grouping, are still being checked there. **Preview** features a
 in the current releases but have not had that check yet. The
 [to do list](docs/todo.md) has the details.
 
-You choose what to share. On the phone, each feature is off until you switch it
-on, and no app's notifications are sent until you pick it.
+Paired PCs receive basic phone status automatically. Pick which apps can send
+notifications. Media controls have their own switch and are off by default.
 
 ### Find your phone
 

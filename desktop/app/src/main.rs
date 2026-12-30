@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod alerts;
 mod icons;
 mod preferences;
 mod store;
@@ -25,8 +26,9 @@ use tauri::{
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_window_state::StateFlags;
 use tether_core::{
-    CallKind, DndState, FindState, LocationFix, MAX_CALLS, MAX_NOTIFICATIONS, Notification,
-    NotificationRef, PhoneStatus, ScreenControl, ScreenState, ScreenStatus, SetupKey,
+    CallKind, DndState, FindState, LocationFix, MAX_CALLS, MAX_NOTIFICATIONS, MediaAction,
+    MediaState, Notification, NotificationRef, PhoneStatus, ScreenControl, ScreenState,
+    ScreenStatus, SetupKey,
 };
 use tether_link::{
     FindCommand, Pairing, ScreenCommand, Status, Timing, Update, describe,
@@ -272,11 +274,15 @@ struct Inner {
     notification_refresh: Option<mpsc::Sender<()>>,
     generation: u64,
     status: Option<Status>,
+    secured_at: Option<Instant>,
+    relay_latency_ms: Option<u64>,
     problem: Option<String>,
     dismissals: Option<mpsc::Sender<Vec<NotificationRef>>>,
     notifications: VecDeque<Notification>,
     calls: Vec<CallView>,
     finding: Finding,
+    media: Option<MediaState>,
+    media_commands: Option<mpsc::Sender<(u32, MediaAction)>>,
     dnd: DndControl,
     screen: ScreenSession,
     phone_status: Option<PhoneStatus>,
@@ -285,6 +291,8 @@ struct Inner {
     update: Option<String>,
     preferences: Preferences,
     paused_until: Option<Instant>,
+    disconnected_at: Option<Instant>,
+    disconnect_timer: Option<StopOnDrop<()>>,
     sync: SyncStatus,
     last_sync: Option<u64>,
 }
@@ -299,6 +307,8 @@ struct View {
     link: &'static str,
     detail: String,
     relay: Option<String>,
+    uptime_ms: Option<u64>,
+    relay_latency_ms: Option<u64>,
     version: String,
     problem: Option<String>,
     qr: Option<String>,
@@ -311,6 +321,7 @@ struct View {
     notifications: Vec<Notification>,
     calls: Vec<CallView>,
     find: FindView,
+    media: Option<MediaState>,
     dnd: DndView,
     screen: ScreenView,
     phone_status: Option<PhoneStatus>,
@@ -336,6 +347,10 @@ fn view_of(app: &AppHandle) -> View {
         link,
         detail,
         relay: inner.pairing.as_ref().map(|p| p.relay.clone()),
+        uptime_ms: inner
+            .secured_at
+            .map(|start| start.elapsed().as_millis() as u64),
+        relay_latency_ms: inner.relay_latency_ms,
         version: short(&version).to_string(),
         problem: inner.problem.clone(),
         qr: inner
@@ -353,10 +368,15 @@ fn view_of(app: &AppHandle) -> View {
             .notifications
             .iter()
             .filter(|entry| inner.preferences.visible(&entry.app))
-            .cloned()
+            .map(|entry| inner.preferences.preview(entry))
             .collect(),
-        calls: inner.calls.clone(),
+        calls: inner.visible_calls(),
         find: inner.finding.view(),
+        media: if inner.preferences.privacy {
+            None
+        } else {
+            inner.media.clone()
+        },
         dnd: inner.dnd.view(),
         screen: inner.screen.view(),
         phone_status: inner.phone_status.clone(),
@@ -399,7 +419,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
     let mut publish_view = true;
     let update_tray = matches!(
         &update,
-        Update::Status(_) | Update::Find(_) | Update::Dnd(_)
+        Update::Status(_) | Update::PhoneStatus(_) | Update::Find(_) | Update::Dnd(_)
     );
     {
         let mut inner = shared.0.lock().expect("state lock");
@@ -408,15 +428,28 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
         }
         match update {
             Update::Status(status) => {
+                if inner.record_disconnect(&status) {
+                    inner.schedule_disconnect(app);
+                }
+                inner.track_diagnostics(&status);
                 if status != Status::Secured {
                     inner.dismissals = None;
                     inner.phone_status = None;
                     inner.sync = SyncStatus::Unsupported;
                     inner.finding.disconnected();
+                    inner.media = None;
+                    inner.media_commands = None;
                     inner.dnd.disconnected();
                     inner.screen.disconnected();
                 }
                 inner.status = Some(status);
+            }
+            Update::RelayLatency(duration) => {
+                let latency = duration.as_millis() as u64;
+                inner.relay_latency_ms = Some(latency);
+                drop(inner);
+                let _ = app.emit("relay-latency", latency);
+                return;
             }
             Update::Dismissals(sender) => inner.dismissals = Some(sender),
             Update::Cleared(items) => {
@@ -431,13 +464,14 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             Update::Posted(n) => {
                 inner.notifications.retain(|entry| entry.key != n.key);
                 if !inner.paused() && inner.preferences.pop_up(&n.app) {
+                    let n = inner.preferences.preview(&n);
                     let heading = if n.title.is_empty() {
                         n.app.clone()
                     } else {
                         format!("{}: {}", n.app, n.title)
                     };
                     let logo = inner.icons.get(&n.app).and_then(|icon| icon.file.clone());
-                    toast = Some((heading, n.text.clone(), logo));
+                    toast = Some((heading, n.text, logo));
                 }
                 inner.notifications.push_front(n);
                 inner.notifications.truncate(MAX_NOTIFICATIONS);
@@ -465,7 +499,15 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 }
             }
             Update::Colors(colors) => inner.colors = colors,
-            Update::PhoneStatus(status) => inner.phone_status = Some(status),
+            Update::PhoneStatus(status) => {
+                let before = inner.phone_status.as_ref().and_then(|phone| phone.battery);
+                if inner.phone_alerts_enabled()
+                    && let Some(body) = inner.preferences.alerts.battery(before, &status)
+                {
+                    toast = Some(("Phone battery".into(), body, None));
+                }
+                inner.phone_status = Some(status);
+            }
             Update::Finder(sender) => inner.finding.commands = Some(sender),
             Update::Find(state) => {
                 if !state.location {
@@ -479,6 +521,8 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 inner.finding.failed = fix.is_none();
                 inner.finding.fix = fix.or(inner.finding.fix);
             }
+            Update::MediaControl(sender) => inner.media_commands = Some(sender),
+            Update::Media(state) => inner.media = state,
             Update::DndControl(sender) => inner.dnd.commands = Some(sender),
             Update::Dnd(state) => inner.dnd.state = state,
             Update::ScreenCommands(sender) => inner.screen.commands = Some(sender),
@@ -598,6 +642,26 @@ fn locate_phone(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn media_control(app: AppHandle, session: u32, action: MediaAction) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let inner = shared.0.lock().expect("state lock");
+    if inner.preferences.privacy
+        || !inner
+            .media
+            .as_ref()
+            .is_some_and(|m| m.permits(session, action))
+    {
+        return Err("That media control is no longer available.".into());
+    }
+    inner
+        .media_commands
+        .as_ref()
+        .ok_or("Connect your phone to control playback.")?
+        .try_send((session, action))
+        .map_err(|_| "Could not send the media control.".into())
+}
+
+#[tauri::command]
 fn set_dnd(app: AppHandle, on: bool) -> Result<(), String> {
     let shared = app.state::<Shared>();
     let inner = shared.0.lock().expect("state lock");
@@ -631,6 +695,28 @@ fn view(app: AppHandle) -> View {
 }
 
 impl Inner {
+    fn track_diagnostics(&mut self, status: &Status) {
+        if *status == Status::Secured {
+            self.secured_at.get_or_insert_with(Instant::now);
+        } else {
+            self.secured_at = None;
+            if *status != Status::WaitingForPhone {
+                self.relay_latency_ms = None;
+            }
+        }
+    }
+
+    fn visible_calls(&self) -> Vec<CallView> {
+        let mut calls = self.calls.clone();
+        if self.preferences.privacy {
+            for call in &mut calls {
+                call.name = "Caller hidden".into();
+                call.number.clear();
+            }
+        }
+        calls
+    }
+
     fn paused(&self) -> bool {
         self.paused_until
             .is_some_and(|deadline| deadline > Instant::now())
@@ -655,7 +741,29 @@ fn update_preferences(app: &AppHandle, edit: impl FnOnce(&mut Preferences)) -> R
     let mut preferences = inner.preferences.clone();
     edit(&mut preferences);
     preferences::save(app, &preferences)?;
+    let delay_changed =
+        inner.preferences.alerts.disconnect_minutes != preferences.alerts.disconnect_minutes;
     inner.preferences = preferences;
+    if delay_changed {
+        inner.schedule_disconnect(app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_privacy(app: AppHandle, enabled: bool) -> Result<(), String> {
+    update_preferences(&app, |preferences| preferences.privacy = enabled)?;
+    publish(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_phone_alerts(app: AppHandle, alerts: alerts::AlertSettings) -> Result<(), String> {
+    if !alerts.valid() {
+        return Err("Choose a supported disconnect delay.".into());
+    }
+    update_preferences(&app, |preferences| preferences.alerts = alerts)?;
+    publish(&app);
     Ok(())
 }
 
@@ -797,11 +905,14 @@ fn main() {
             refresh_notifications,
             ring_phone,
             locate_phone,
+            media_control,
             set_dnd,
             screen_start,
             screen_stop,
             screen_control,
             set_muted,
+            set_privacy,
+            set_phone_alerts,
             set_app_rule,
             set_autostart,
             set_up,
@@ -841,6 +952,44 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn privacy_hides_caller_identity_until_switched_off() {
+        let mut inner = Inner::default();
+        inner.calls.push(CallView {
+            key: "call".into(),
+            number: "555-0100".into(),
+            name: "Example".into(),
+            kind: CallKind::Missed,
+            time: 10,
+            duration: 0,
+        });
+        inner.preferences.privacy = true;
+        let hidden = inner.visible_calls();
+        assert_eq!(hidden[0].name, "Caller hidden");
+        assert!(hidden[0].number.is_empty());
+        assert_eq!(hidden[0].kind, CallKind::Missed);
+        inner.preferences.privacy = false;
+        assert_eq!(inner.visible_calls()[0].name, "Example");
+        assert_eq!(inner.visible_calls()[0].number, "555-0100");
+    }
+
+    #[test]
+    fn relay_latency_survives_phone_disconnect_but_uptime_does_not() {
+        let mut inner = Inner {
+            relay_latency_ms: Some(123),
+            ..Inner::default()
+        };
+        inner.track_diagnostics(&Status::Secured);
+        let started = inner.secured_at.unwrap();
+        inner.track_diagnostics(&Status::Secured);
+        assert_eq!(inner.secured_at, Some(started));
+        inner.track_diagnostics(&Status::WaitingForPhone);
+        assert_eq!(inner.secured_at, None);
+        assert_eq!(inner.relay_latency_ms, Some(123));
+        inner.track_diagnostics(&Status::Offline { why: "test".into() });
+        assert_eq!(inner.relay_latency_ms, None);
+    }
 
     #[test]
     fn clear_only_matches_requested_visible_postings() {
