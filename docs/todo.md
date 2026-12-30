@@ -37,6 +37,13 @@ several items on an emulator and with test clients, which does not replace one.
 | Windows tray shortcuts and remembered window geometry | Not checked | Verify ring, Do not disturb, pause and resume, window placement and startup in the tray on Windows. |
 | Reloading the desktop restores active mirrored notifications | Done | Verified by owner on a Windows PC and paired phone |
 
+## Incoming calls
+
+| Item | State | Notes |
+| --- | --- | --- |
+| Decline or silence a ringing call from the PC, off until **Allow call control** is on | Partly | Built. CI rings the emulator and two test desktops silence one call and decline another |
+| On a real phone and Windows PC, the banner and pop-up name the caller, **Silence** stops the sound and vibration and **Decline** ends the call | Open | Requires real hardware |
+
 ## Home Assistant agent
 
 | Item | State | Notes |

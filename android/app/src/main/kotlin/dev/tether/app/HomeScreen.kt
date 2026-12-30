@@ -98,6 +98,15 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
     val locationEnabled = shareLocation && access.locationAccess
     val locationDenied =
         askedLocationAt >= 0 && resumed > askedLocationAt && !access.locationAccess
+    var allowCallControl by remember { mutableStateOf(app.choices.allowCallControl) }
+    var askedCallControlAt by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(resumed, access.callControlAccess) {
+        allowCallControl = app.choices.allowCallControl
+        if (access.callControlAccess) askedCallControlAt = -1
+    }
+    val callControlEnabled = allowCallControl && access.callControlAccess
+    val callControlDenied =
+        askedCallControlAt >= 0 && resumed > askedCallControlAt && !access.callControlAccess
     var allowDnd by remember { mutableStateOf(app.choices.allowDnd) }
     var askedDndAt by rememberSaveable { mutableIntStateOf(-1) }
     LaunchedEffect(resumed, access.dndAccess) {
@@ -312,6 +321,30 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                         app.choices.shareCalls = enabled
                         shareCalls = enabled
                         askedCallLogAt = -1
+                        LinkService.refresh(context)
+                    }
+                },
+            )
+            SwitchRow(
+                title = "Allow call control",
+                summary = when {
+                    callControlEnabled && !access.callLogAccess ->
+                        "PCs can decline or silence calls, without the number — Call log access is off"
+
+                    callControlEnabled -> "PCs see who's calling and can decline or silence it"
+                    else -> "Off. A PC cannot see or stop an incoming call"
+                },
+                enabled = callControlEnabled,
+                denied = callControlDenied,
+                openAppInfo = access.openAppInfo,
+                onToggle = { enabled ->
+                    if (enabled && !access.callControlAccess) {
+                        askedCallControlAt = resumed
+                        access.askCallControl()
+                    } else {
+                        app.choices.allowCallControl = enabled
+                        allowCallControl = enabled
+                        askedCallControlAt = -1
                         LinkService.refresh(context)
                     }
                 },

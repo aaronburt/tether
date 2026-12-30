@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.service.notification.NotificationListenerService
 import android.provider.CallLog
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
@@ -53,6 +54,7 @@ class EndToEndTest {
         app.choices.allowMedia = false
         app.choices.shareLocation = false
         app.choices.allowDnd = false
+        app.choices.allowCallControl = false
         app.choices.allowScreen = false
         app.choices.allowScreenControl = false
         shell("cmd notification post -t Tether tether-e2e-before-link tether-e2e-before-link")
@@ -81,6 +83,7 @@ class EndToEndTest {
             aCallThroughTheObserver()
             theDesktopsRingAndFindThePhone()
             theDesktopsControlDoNotDisturb()
+            theDesktopsStopAnIncomingCall()
             theDesktopsSeeScreenSharingToggle()
             theDesktopsSeeOptedInMedia()
         }
@@ -208,6 +211,57 @@ class EndToEndTest {
             app.choices.shareLocation = false
             LinkService.refresh(app)
         }
+    }
+
+    private fun theDesktopsStopAnIncomingCall() {
+        for (permission in listOf(
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.ANSWER_PHONE_CALLS,
+            Manifest.permission.READ_CALL_LOG,
+        )) {
+            shell("pm grant ${app.packageName} $permission")
+        }
+        app.choices.allowCallControl = true
+        try {
+            LinkService.refresh(app)
+            await("call control to be offered") { app.links.callState().available }
+            SystemClock.sleep(SETTLE)
+
+            host("call $SILENCED_CALLER")
+            await("a desktop to silence the call") {
+                app.links.callState().incoming?.silenced == true
+            }
+            await("Android to mute the ringer") {
+                app.links.notificationForwarder?.currentListenerHints ==
+                    NotificationListenerService.HINT_HOST_DISABLE_CALL_EFFECTS
+            }
+            host("silenced")
+            SystemClock.sleep(SETTLE)
+            host("cancel $SILENCED_CALLER")
+            await("the silenced call to end") { app.links.callState().incoming == null }
+            await("the ringer to be restored") {
+                app.links.notificationForwarder?.currentListenerHints == 0
+            }
+            SystemClock.sleep(SETTLE)
+
+            host("call $DECLINED_CALLER")
+            var rang = false
+            await("a desktop to decline the call") {
+                val incoming = app.links.callState().incoming
+                rang = rang || incoming != null
+                rang && incoming == null
+            }
+            SystemClock.sleep(SETTLE)
+        } finally {
+            host("cancel $SILENCED_CALLER")
+            host("cancel $DECLINED_CALLER")
+            app.choices.allowCallControl = false
+            LinkService.refresh(app)
+        }
+    }
+
+    private fun host(request: String) {
+        Log.i("TetherE2EHost", request)
     }
 
     private fun theDesktopsControlDoNotDisturb() {
@@ -372,6 +426,8 @@ class EndToEndTest {
 
     private companion object {
         const val SETTLE = 4_000L
+        const val SILENCED_CALLER = "5550101"
+        const val DECLINED_CALLER = "5550102"
         const val PATIENCE = 30_000L
     }
 }

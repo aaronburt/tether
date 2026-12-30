@@ -75,6 +75,13 @@ paused player. Each PC can use supported playback controls and adjust the
 player's volume, including a remote output when supported. Turn off the
 switch to remove the player and stop accepting commands.
 
+## Incoming calls
+
+**Allow call control** is off by default. Turning it on asks for the Phone
+permissions, and for call log and contacts access so the PC can show the number
+and name. Each paired PC can then silence or decline a ringing call. It covers
+cellular calls only.
+
 ## Ring the phone and find it
 
 Both switches are on the main screen, off by default, and apply to every paired

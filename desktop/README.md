@@ -108,6 +108,12 @@ to play, pause, skip tracks or change the player's output volume. Unsupported
 actions are disabled. Play or pause remains available in the collapsed sidebar.
 Both apps need a version with media support.
 
+## Incoming calls
+
+With **Allow call control** on in the Android app, a ringing phone shows a
+banner in the window and a Windows pop-up. **Silence** stops the ringing sound
+and vibration, and **Decline** ends the call.
+
 ## Tray shortcuts
 
 Right-click the tray icon to ring or stop the phone and control the phone's
