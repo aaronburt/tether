@@ -23,6 +23,9 @@ public static class Desktop {
     }
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Rect value, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string title);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr a, string text);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
     public static IntPtr Find(uint process) {
         IntPtr found = IntPtr.Zero;
@@ -100,22 +103,19 @@ function Get-Downloads {
     (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path
 }
 
-function Choose-File($Window, $Path) {
-    $picker = Find-Part $Window '=Send files to your phone' 10
-    $id = [Windows.Automation.AutomationElement]::AutomationIdProperty
-    $kind = [Windows.Automation.AutomationElement]::ControlTypeProperty
-    $find = {
-        param($name, $type)
-        $picker.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new(
-            [Windows.Automation.PropertyCondition]::new($id, $name),
-            [Windows.Automation.PropertyCondition]::new($kind, $type)))
-    }
-    $name = & $find '1148' ([Windows.Automation.ControlType]::Edit)
-    $name.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
+function Choose-File($Path) {
+    $fileName = 1148
+    $confirm = 1
+    $setText = 0x000C
+    $click = 0x00F5
+    $dialog = [Desktop]::FindWindow('#32770', 'Send files to your phone')
+    if ($dialog -eq [IntPtr]::Zero) { throw 'the file dialog is not open' }
+    $name = [Desktop]::GetDlgItem($dialog, $fileName)
+    $button = [Desktop]::GetDlgItem($dialog, $confirm)
+    if ($name -eq [IntPtr]::Zero -or $button -eq [IntPtr]::Zero) { throw 'the file dialog has no name box or no button' }
+    [void][Desktop]::SendMessage($name, $setText, [IntPtr]::Zero, "`"$Path`"")
     Start-Sleep -Milliseconds 400
-    $button = & $find '1' ([Windows.Automation.ControlType]::Button)
-    if (-not $button) { $button = & $find '1' ([Windows.Automation.ControlType]::SplitButton) }
-    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    [void][Desktop]::PostMessage($button, $click, [IntPtr]::Zero, [IntPtr]::Zero)
 }
 
 function Write-Part($Window, $Id, $Text) {

@@ -136,7 +136,7 @@ try {
             Press-Part $window 'share-files'
             Start-Sleep -Seconds 3
             Save-Screen "$Out/wide-choose-files.png"
-            Choose-File $window "$Out\For the phone.txt"
+            Choose-File "$Out\For the phone.txt"
             [void](Find-Part $window '=Saved on your phone' 20)
             Save-Screen "$Out/wide-file-sent.png"
             Press-Part $window 'nav-settings'
