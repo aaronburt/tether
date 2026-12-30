@@ -294,6 +294,11 @@ Tether targets `targetSdk = 37` (`compileSdk = 37.2`, `minSdk = 29`).
   - Declined / unavailable: brief status message + retryable **Start** button.
   - Live: aspect-fit `<img>` (via revoked `Blob` object URL) or `<canvas>`,
     live FPS badge, resolution label, and **Stop** button.
+- The viewer fits the decoded frame to the available space. Zoom ranges from
+  fit to 4×. The percentage button and Ctrl+0 reset to fit. Ctrl+wheel zooms
+  around the cursor. Resizing preserves the zoom and rotation resets it.
+- The pin keeps the window above other apps. F11 toggles full screen and Esc
+  exits it. Both window modes reset on leaving the viewer or ending the session.
 - Control states:
   - When `can_control` is `false`: viewer is read-only with a small hint
     explaining that **Allow screen control** is off (or needs Accessibility
@@ -302,6 +307,11 @@ Tether targets `targetSdk = 37` (`compileSdk = 37.2`, `minSdk = 29`).
     send `tap` (letterbox margins ignored), drags send `swipe` on `pointerup`,
     mouse wheel sends coalesced vertical `swipe` scrolls, and compact **Back**,
     **Home**, and **Recents** buttons appear under the viewer.
+  - **Pan only** temporarily routes drags and scrolling to the zoomed view
+    even when phone control is allowed. **View only** always keeps input
+    local. **Control on** maps gestures to the full displayed image, including
+    the part outside the viewport. A change of input mode or frame dimensions
+    cancels any pending gesture.
 - Zero frames are persisted to disk or written to logs. Unpairing or leaving
   `live` clears the current frame from memory and revokes its object URL.
 

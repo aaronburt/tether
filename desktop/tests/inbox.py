@@ -27,8 +27,13 @@ const commands = [];
 function send() {
   events.state({ payload: structuredClone(state) });
 }
-Object.assign(window, { state, now, commands, send });
+Object.assign(window, { state, now, commands, send, events });
+window.native = { pinned: false, full: false };
 window.__TAURI__ = {
+  window: { getCurrentWindow: () => ({
+    setAlwaysOnTop: async (value) => { native.pinned = value; },
+    setFullscreen: async (value) => { native.full = value; },
+  }) },
   event: { listen: async (name, callback) => events[name] = callback },
   core: { invoke: async (name, args) => {
     commands.push([name, args]);

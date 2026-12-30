@@ -80,11 +80,31 @@ matching switch is on in the Android app. The map comes from
 [OpenStreetMap](https://www.openstreetmap.org/copyright) and is downloaded while
 the page is open.
 
+## Screen sharing
+
+Enable **Allow screen sharing** on the phone. Choose **Screen → Start** on the
+PC and approve the request on the phone each time. **Stop** ends the session.
+
+- Press **F11** or use the full screen button. **Esc** returns to the window.
+  The pin keeps Tether above other windows. Leaving Screen or ending the
+  stream releases both window modes.
+- Use **−** and **+**, **Ctrl+−** and **Ctrl++**, or **Ctrl+wheel** over the
+  image to zoom up to 400%. Click the percentage or press **Ctrl+0** to fit.
+  Rotating the phone resets the view to fit.
+- **View only** lets you drag a zoomed image around on this PC. For remote
+  input, turn on **Allow screen control** and grant Tether Accessibility
+  access on the phone.
+- **Control on** sends taps, swipes, wheel scrolling and the three navigation
+  buttons to the phone. After zooming in, choose **Pan** to move the view
+  locally. **Pan only** suspends remote input until you turn Pan off or
+  return to fit.
+
 ## Test without a phone
 
-Run `python desktop/tests/inbox.py` from the repository root with Python
-Playwright and Chromium installed for a light and dark UI check with sample
-data. On Windows, `cargo test --locked -p tether-desktop` checks app rules
+With Python Playwright and Chromium installed, run `python desktop/tests/inbox.py`
+and `python desktop/tests/screen.py` from the repository root. They exercise
+the light and dark layouts with sample data, generated frames and simulated
+window controls. On Windows, `cargo test --locked -p tether-desktop` checks app rules
 and dismissal selection.
 
 `tether-test` can stand in for the phone. Copy the

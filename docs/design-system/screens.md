@@ -35,7 +35,7 @@ placeholder.
 | Notifications | Search, filter, group and clear alerts, manage individual apps and refresh from the phone |
 | Calls | Recent calls from the phone, newest first, searchable by name or number and filterable by type |
 | Find phone | Ring the phone, and ask for its position on an OpenStreetMap map (no picture yet) |
-| Screen | View the phone screen live over the relay after per-session approval on the phone; read-only unless screen control is also enabled, then supports tap, drag, scroll, Back, Home and Recents (no picture yet) |
+| Screen | View the phone screen after approval on the phone. Pin the window, enter full screen, zoom or pan locally. The mode indicator shows when phone control is active. |
 | Settings | Check for updates, mute pop-ups, restore hidden or muted apps, control Do not disturb, toggle Start with Windows, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from Settings or the phone avatar) |
 
 ### Setup

@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="style.css">
     <script src="map.js" defer></script>
     <script src="inbox.js" defer></script>
+    <script src="screen.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -28,6 +29,14 @@
       <symbol id="i-call-voicemail" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="4.8" cy="8" r="2.3"/><circle cx="11.2" cy="8" r="2.3"/><path d="M4.8 10.3h6.4"/></symbol>
       <symbol id="i-phone" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="1.5" width="8" height="13" rx="1.5"/><path d="M7 12h2"/></symbol>
       <symbol id="i-pin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 14.5S3 9.8 3 6.3a5 5 0 0 1 10 0c0 3.5-5 8.2-5 8.2z"/><circle cx="8" cy="6.3" r="1.7"/></symbol>
+      <symbol id="i-fullscreen" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></symbol>
+      <symbol id="i-restore" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4"/></symbol>
+      <symbol id="i-tack" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h6M6 2v4L3 9v1h10V9l-3-3V2M8 10v4.5"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 8s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5zM10 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></symbol>
+      <symbol id="i-pointer" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 1.5 14 8l-5 .8 3 4.5-2.5 1.4-3-4.5L3 14z"/></symbol>
+      <symbol id="i-hand" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4a1.25 1.25 0 0 1 2.5 0v3-5a1.25 1.25 0 0 1 2.5 0v5-4a1.25 1.25 0 0 1 2.5 0v4-2a1.25 1.25 0 0 1 2.5 0v5c0 3-2 5-5 5-2.5 0-4-1-5-2.5L1.5 9A1.25 1.25 0 0 1 3.4 7.4L4 8"/></symbol>
+      <symbol id="i-minus" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M8 3v10"/></symbol>
       <symbol id="i-screen" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="9" rx="1.2"/><path d="M5.5 13.5h5M8 11.5v2"/></symbol>
       <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M10.3 2h3.4l.5 2.7 1.7.7 2.3-1.6 2.4 2.4-1.6 2.3.7 1.7 2.3.5v3.4l-2.7.5-.7 1.7 1.6 2.3-2.4 2.4-2.3-1.6-1.7.7-.5 2.3h-3.4l-.5-2.7-1.7-.7-2.3 1.6-2.4-2.4 1.6-2.3-.7-1.7L2 13.7v-3.4l2.7-.5.7-1.7-1.6-2.3 2.4-2.4 2.3 1.6 1.7-.7z"/></symbol>
       <symbol id="i-close" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></symbol>
@@ -155,18 +164,42 @@
           <header>
             <svg width="18" height="18" aria-hidden="true"><use href="#i-screen"/></svg>
             <h1>Screen</h1>
-            <span id="screen-meta" class="screen-meta" role="status"></span>
+            <span id="screen-mode" role="status" hidden>
+              <svg width="14" height="14" aria-hidden="true"><use id="screen-mode-icon" href="#i-eye"/></svg>
+              <span id="screen-mode-label"></span>
+            </span>
+            <span id="screen-meta"></span>
+            <div id="screen-window" hidden>
+              <button id="screen-pin" class="icon-button" type="button" title="Always on top" aria-label="Always on top" aria-pressed="false">
+                <svg width="17" height="17" aria-hidden="true"><use href="#i-tack"/></svg>
+              </button>
+              <button id="screen-fullscreen" class="icon-button" type="button" title="Full screen (F11)" aria-label="Full screen" aria-pressed="false">
+                <svg width="17" height="17" aria-hidden="true"><use id="screen-fullscreen-icon" href="#i-fullscreen"/></svg>
+              </button>
+            </div>
             <button id="screen-toggle" type="button" class="primary">Start</button>
           </header>
-          <div class="screen-stage">
+          <div id="screen-stage">
             <img id="screen-image" alt="Phone screen" draggable="false" hidden>
-            <div id="screen-empty" class="centred">
+            <div id="screen-empty" class="centred" role="status">
+              <svg width="40" height="40" aria-hidden="true"><use href="#i-phone"/></svg>
               <h2 id="screen-title">Phone screen</h2>
               <p id="screen-text"></p>
             </div>
           </div>
-          <div class="screen-bar">
-            <p id="screen-control-hint" hidden>Allow screen control is off on your phone — view only.</p>
+          <div id="screen-bar" hidden>
+            <div class="screen-tools">
+              <div class="screen-zoom">
+                <button id="screen-out" type="button" class="icon-button" aria-label="Zoom out" title="Zoom out (Ctrl+−)"><svg width="16" height="16" aria-hidden="true"><use href="#i-minus"/></svg></button>
+                <button id="screen-fit" type="button" aria-label="Fit to window" title="Fit to window (Ctrl+0)">100%</button>
+                <button id="screen-in" type="button" class="icon-button" aria-label="Zoom in" title="Zoom in (Ctrl++)"><svg width="16" height="16" aria-hidden="true"><use href="#i-plus"/></svg></button>
+              </div>
+              <button id="screen-pan" type="button" class="icon-button" title="Pan locally" aria-label="Pan locally" aria-pressed="false">
+                <svg width="16" height="16" aria-hidden="true"><use href="#i-hand"/></svg>
+                Pan
+              </button>
+            </div>
+            <p id="screen-control-hint"></p>
             <div id="screen-nav" class="screen-nav" hidden>
               <button id="screen-back" type="button" class="quiet">Back</button>
               <button id="screen-home" type="button" class="quiet">Home</button>
