@@ -1,4 +1,8 @@
-param([Parameter(Mandatory)][string]$Out, [string]$App = "$PSScriptRoot/../target/release/tether-native.exe")
+param(
+    [Parameter(Mandatory)][string]$Out,
+    [string]$App = "$PSScriptRoot/../target/release/tether-native.exe",
+    [ValidateSet('dark', 'light', 'wide-and-setup')][string[]]$Sections = @('dark', 'light', 'wide-and-setup')
+)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/tools.ps1"
 New-Item $Out -ItemType Directory -Force | Out-Null
@@ -10,7 +14,7 @@ $results = @()
 
 $stage = Start-Stage "$target/debug/tether-native-stage.exe" $Out
 try {
-    foreach ($look in 'dark', 'light') {
+    foreach ($look in @('dark', 'light') | Where-Object { $_ -in $Sections }) {
         Set-Dark ($look -eq 'dark')
         $process = Start-Native $App $Out "tour-$look"
         try {
@@ -95,94 +99,97 @@ try {
         }
     }
 
-    Set-DisplayResolution -Width 1920 -Height 1080 -Force
-    Start-Sleep -Seconds 3
-    $process = Start-Native $App $Out 'wide'
-    try {
-        $window = Wait-Window $process
-        Start-Sleep -Seconds 5
-        [void][Desktop]::SetForegroundWindow($window)
-        [void][Desktop]::ShowWindow($window, 3)
-        Start-Sleep -Seconds 2
-        Save-Screen "$Out/wide-notifications.png"
-        Press-Part $window 'nav-calls'
-        Save-Screen "$Out/wide-calls.png"
-        Press-Part $window 'nav-shared'
-        Write-Part $window 'share-text' 'A note for the phone'
-        Press-Part $window 'share-send'
-        Start-Sleep -Seconds 1
-        Save-Screen "$Out/wide-links-and-text.png"
-        Press-Part $window 'nav-settings'
-        Save-Screen "$Out/wide-settings.png"
-        $sheet = 256 + 24 + 848
-        $right = (Get-Box $window 'unpair').Right
-        if ($right -gt $sheet -or $right -lt $sheet - 40) { $failures += "wide: settings end at $right, not near $sheet" }
-        Press-Part $window 'nav-screen'
-        Press-Part $window 'screen-toggle'
-        Start-Sleep -Seconds 4
-        Press-Part $window '=Full screen'
-        Start-Sleep -Seconds 2
-        Save-Screen "$Out/wide-full-screen.png"
-        if ([Desktop]::OwnerAt(960, 1070) -ne $process.Id) { $failures += 'wide: something covers the bottom of the full screen' }
-        Press-Part $window '=Exit full screen'
-        Start-Sleep -Seconds 1
-        Save-Screen "$Out/wide-after-full-screen.png"
-        Press-Part $window 'screen-toggle'
-    }
-    catch {
-        $failures += "wide: $_"
-        Save-Screen "$Out/wide-failed.png"
-    }
-    finally {
-        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 1
-    }
-
-    $process = Start-Native $App $Out 'untrusted' 'fresh'
-    try {
-        $window = Wait-Window $process
+    if ('wide-and-setup' -in $Sections) {
+        Set-Dark $false
+        Set-DisplayResolution -Width 1920 -Height 1080 -Force
         Start-Sleep -Seconds 3
-        Save-Window $window "$Out/setup.png"
-        Write-Part $window 'setup-key' (Send-Cue 'setup-key')
-        Press-Part $window 'setup-submit'
-        [void](Find-Part $window 'problem' 20)
-        Save-Window $window "$Out/setup-with-an-untrusted-relay.png"
-    }
-    catch {
-        $failures += "untrusted: $_"
-        Save-Screen "$Out/untrusted-failed.png"
-    }
-    finally {
-        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 1
-    }
+        $process = Start-Native $App $Out 'wide'
+        try {
+            $window = Wait-Window $process
+            Start-Sleep -Seconds 5
+            [void][Desktop]::SetForegroundWindow($window)
+            [void][Desktop]::ShowWindow($window, 3)
+            Start-Sleep -Seconds 2
+            Save-Screen "$Out/wide-notifications.png"
+            Press-Part $window 'nav-calls'
+            Save-Screen "$Out/wide-calls.png"
+            Press-Part $window 'nav-shared'
+            Write-Part $window 'share-text' 'A note for the phone'
+            Press-Part $window 'share-send'
+            Start-Sleep -Seconds 1
+            Save-Screen "$Out/wide-links-and-text.png"
+            Press-Part $window 'nav-settings'
+            Save-Screen "$Out/wide-settings.png"
+            $sheet = 256 + 24 + 848
+            $right = (Get-Box $window 'unpair').Right
+            if ($right -gt $sheet -or $right -lt $sheet - 40) { $failures += "wide: settings end at $right, not near $sheet" }
+            Press-Part $window 'nav-screen'
+            Press-Part $window 'screen-toggle'
+            Start-Sleep -Seconds 4
+            Press-Part $window '=Full screen'
+            Start-Sleep -Seconds 2
+            Save-Screen "$Out/wide-full-screen.png"
+            if ([Desktop]::OwnerAt(960, 1070) -ne $process.Id) { $failures += 'wide: something covers the bottom of the full screen' }
+            Press-Part $window '=Exit full screen'
+            Start-Sleep -Seconds 1
+            Save-Screen "$Out/wide-after-full-screen.png"
+            Press-Part $window 'screen-toggle'
+        }
+        catch {
+            $failures += "wide: $_"
+            Save-Screen "$Out/wide-failed.png"
+        }
+        finally {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 1
+        }
 
-    Send-Cue 'certificate' | Set-Content "$target/stage-certificate.pem"
-    $env:SSL_CERT_FILE = "$target/stage-certificate.pem"
-    $process = Start-Native $App $Out 'pairing' 'fresh'
-    try {
-        $window = Wait-Window $process
-        Start-Sleep -Seconds 3
-        Write-Part $window 'setup-key' (Send-Cue 'setup-key')
-        Press-Part $window 'setup-submit'
-        [void](Find-Part $window 'qr' 15)
-        [void](Find-Part $window '=Waiting for phone' 15)
-        Start-Sleep -Seconds 2
-        Save-Window $window "$Out/pairing.png"
-        Press-Part $window 'nav-settings'
-        Press-Part $window 'unpair'
-        Press-Part $window 'PrimaryButton'
-        [void](Find-Part $window 'setup-key' 15)
-        Save-Window $window "$Out/setup-after-unpairing.png"
-    }
-    catch {
-        $failures += "pairing: $_"
-        Save-Screen "$Out/pairing-failed.png"
-        Save-Crashes "$Out/pairing-crashes.txt"
-    }
-    finally {
-        Remove-Item Env:SSL_CERT_FILE
-        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        $process = Start-Native $App $Out 'untrusted' 'fresh'
+        try {
+            $window = Wait-Window $process
+            Start-Sleep -Seconds 3
+            Save-Window $window "$Out/setup.png"
+            Write-Part $window 'setup-key' (Send-Cue 'setup-key')
+            Press-Part $window 'setup-submit'
+            [void](Find-Part $window 'problem' 20)
+            Save-Window $window "$Out/setup-with-an-untrusted-relay.png"
+        }
+        catch {
+            $failures += "untrusted: $_"
+            Save-Screen "$Out/untrusted-failed.png"
+        }
+        finally {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 1
+        }
+
+        Send-Cue 'certificate' | Set-Content "$target/stage-certificate.pem"
+        $env:SSL_CERT_FILE = "$target/stage-certificate.pem"
+        $process = Start-Native $App $Out 'pairing' 'fresh'
+        try {
+            $window = Wait-Window $process
+            Start-Sleep -Seconds 3
+            Write-Part $window 'setup-key' (Send-Cue 'setup-key')
+            Press-Part $window 'setup-submit'
+            [void](Find-Part $window 'qr' 15)
+            [void](Find-Part $window '=Waiting for phone' 15)
+            Start-Sleep -Seconds 2
+            Save-Window $window "$Out/pairing.png"
+            Press-Part $window 'nav-settings'
+            Press-Part $window 'unpair'
+            Press-Part $window 'PrimaryButton'
+            [void](Find-Part $window 'setup-key' 15)
+            Save-Window $window "$Out/setup-after-unpairing.png"
+        }
+        catch {
+            $failures += "pairing: $_"
+            Save-Screen "$Out/pairing-failed.png"
+            Save-Crashes "$Out/pairing-crashes.txt"
+        }
+        finally {
+            Remove-Item Env:SSL_CERT_FILE
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 finally {

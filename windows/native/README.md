@@ -141,8 +141,10 @@ folder, `core/` or `desktop/link/`. They check and test the code, build the
 installer, and on Windows install it beside the released app, upgrade it while it
 runs, remove it and install it again, checking that the pairing stays and that the
 released app is untouched. Another job offers an installed copy an altered, a
-replayed and a genuine update, and only the last may install. Then they picture each screen of the installed app in
-dark and light. The pictures and the installer are attached to each run.
+replayed and a genuine update, and only the last may install. Others picture
+each screen of the installed app in dark and light. The pictures and the
+installer are attached to each run. The build on `main` skips the update tests
+when they already passed on a pull request with exactly the same files.
 
 A merge into `main` that changes the app releases it as `native-v0.N`, with a
 number of its own. Installed copies read `latest.json` from the `native-updates`

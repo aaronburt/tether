@@ -54,6 +54,7 @@ jobs:
       desktop: ${{ steps.filter.outputs.desktop }}
       desktop_update: ${{ steps.filter.outputs.desktop_update }}
       native: ${{ steps.filter.outputs.native }}
+      native_updates_passed: ${{ steps.filter.outputs.native_updates_passed }}
       relay: ${{ steps.filter.outputs.relay }}
       android: ${{ steps.filter.outputs.android }}
       e2e: ${{ steps.filter.outputs.e2e }}
@@ -137,6 +138,7 @@ jobs:
             agent=true
           fi
           desktop_update="$desktop"
+          native_updates_passed=false
 
           passed_on_pull_request() {
             local tree count
@@ -155,12 +157,17 @@ jobs:
               echo "The Windows update test already passed on these exact files"
               desktop_update=false
             fi
+            if passed_on_pull_request native-updates; then
+              echo "The native update tests already passed on these exact files"
+              native_updates_passed=true
+            fi
           fi
 
           {
             echo "desktop=$desktop"
             echo "desktop_update=$desktop_update"
             echo "native=$native"
+            echo "native_updates_passed=$native_updates_passed"
             echo "relay=$relay"
             echo "android=$android"
             echo "e2e=$e2e"
@@ -313,6 +320,7 @@ jobs:
     uses: ./.github/workflows/native.yml
     with:
       version: ${{ needs.plan.outputs.native_version }}
+      updates_passed: ${{ needs.changes.outputs.native_updates_passed == 'true' }}
     secrets:
       TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
@@ -678,6 +686,13 @@ jobs:
         if: github.event_name == 'pull_request' && needs.desktop-update.result == 'success'
         with:
           name: passed-desktop-update-${{ steps.tested.outputs.tree }}
+          path: passed.txt
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@v6
+        if: github.event_name == 'pull_request' && needs.native.result == 'success'
+        with:
+          name: passed-native-updates-${{ steps.tested.outputs.tree }}
           path: passed.txt
           retention-days: 7
           overwrite: true

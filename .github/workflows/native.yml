@@ -6,6 +6,9 @@ on:
       version:
         required: true
         type: string
+      updates_passed:
+        required: true
+        type: boolean
     secrets:
       TAURI_SIGNING_PRIVATE_KEY:
         required: false
@@ -39,9 +42,16 @@ jobs:
       - run: cargo fmt -p tether-native -p tether-native-engine -p tether-native-stage --check
       - run: cargo clippy --locked --no-deps -p tether-native -p tether-native-engine -p tether-native-stage --all-targets -- -D warnings
       - run: cargo test --locked -p tether-native -p tether-native-engine -p tether-native-stage
+      - run: cargo build --locked -p tether-native-stage
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tether-native-stage
+          path: windows/native/target/debug/tether-native-stage.exe
+          if-no-files-found: error
 
   update:
     name: Updates install only when signed
+    if: ${{ !inputs.updates_passed }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
@@ -50,6 +60,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: windows/native
+          shared-key: update
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-node@v6
         with:
@@ -63,17 +74,26 @@ jobs:
 
   replace:
     name: Replaces the current app and gives way to it again
+    needs: test
+    if: ${{ !inputs.updates_passed }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop-installer
+          save-if: false
       - run: ./fetch-reactor.sh
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            .
-            windows/native
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: windows/native
+          shared-key: update
+          save-if: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: tether-native-stage
+          path: windows/native/target/debug
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -84,8 +104,8 @@ jobs:
           name: tether-native-replacement-screens
           path: windows/native/target/check/replace
 
-  installer:
-    name: Installer and every screen
+  package:
+    name: Build the installer
     runs-on: windows-latest
     env:
       TETHER_VERSION: ${{ inputs.version }}
@@ -97,9 +117,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: windows/native
+          shared-key: installer
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --locked --release -p tether-native
-      - run: cargo build --locked -p tether-native-stage
       - run: installer/build.sh "$TETHER_VERSION"
       - uses: actions/setup-node@v6
         with:
@@ -119,6 +139,39 @@ jobs:
             exit 1
           fi
           installer/sign.sh "$TETHER_VERSION" "target/installer/tether-native-$TETHER_VERSION-setup.exe"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tether-native-package
+          path: |
+            windows/native/target/release/tether-native.exe
+            windows/native/target/installer/tether-native-${{ inputs.version }}-setup.exe
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tether-native-installer
+          path: |
+            windows/native/target/installer/tether-native-${{ inputs.version }}-setup.exe
+            windows/native/target/installer/tether-native-${{ inputs.version }}-setup.exe.sig
+          compression-level: 0
+          if-no-files-found: error
+
+  install:
+    name: Installs, upgrades and removes
+    needs: [test, package]
+    runs-on: windows-latest
+    env:
+      TETHER_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: tether-native-stage
+          path: windows/native/target/debug
+      - uses: actions/download-artifact@v7
+        with:
+          name: tether-native-package
+          path: windows/native/target
       - name: Download the released apps
         env:
           GH_TOKEN: ${{ github.token }}
@@ -128,9 +181,6 @@ jobs:
       - name: Install, upgrade and remove it beside the released app
         shell: pwsh
         run: ./check/install.ps1 -Out target/check/install -Version $env:TETHER_VERSION
-      - name: Picture every screen of the installed app
-        shell: pwsh
-        run: ./check/tour.ps1 -Out target/check/tour -App "$env:LOCALAPPDATA/Programs/Tether Native/tether-native.exe"
       - name: Compare its memory with the released app
         if: github.event_name == 'schedule'
         shell: pwsh
@@ -138,13 +188,37 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: tether-native-screens
+          name: tether-native-install-screens
           path: windows/native/target/check
-      - uses: actions/upload-artifact@v6
+
+  screens:
+    name: "Every screen (${{ matrix.section }})"
+    needs: [test, package]
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        section: [dark, light, wide-and-setup]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
         with:
-          name: tether-native-installer
-          path: |
-            windows/native/target/installer/tether-native-${{ inputs.version }}-setup.exe
-            windows/native/target/installer/tether-native-${{ inputs.version }}-setup.exe.sig
-          compression-level: 0
-          if-no-files-found: error
+          name: tether-native-stage
+          path: windows/native/target/debug
+      - uses: actions/download-artifact@v7
+        with:
+          name: tether-native-package
+          path: windows/native/target
+      - name: Install the app
+        shell: pwsh
+        run: |
+          $setup = Start-Process "target/installer/tether-native-${{ inputs.version }}-setup.exe" '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "The installer ended with $($setup.ExitCode)." }
+      - name: Picture the screens of the installed app
+        shell: pwsh
+        run: ./check/tour.ps1 -Out target/check/tour -Sections ${{ matrix.section }} -App "$env:LOCALAPPDATA/Programs/Tether Native/tether-native.exe"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: tether-native-screens-${{ matrix.section }}
+          path: windows/native/target/check
