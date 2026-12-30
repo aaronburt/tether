@@ -430,6 +430,7 @@ function render(next) {
 
   byId("nav-home-label").textContent = view.qr ? "Pair your phone" : "Notifications";
   byId("nav-home-icon").setAttribute("href", view.qr ? "#i-phone" : "#i-bell");
+  byId("nav-home-filled").setAttribute("href", view.qr ? "#i-phone-fill" : "#i-bell-fill");
   showPhoneStatus();
   showMedia();
 

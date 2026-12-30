@@ -1,32 +1,22 @@
 # Typography
 
-Both apps use the platform's own font. No font is bundled or downloaded.
-
-| App | Font |
-| --- | --- |
-| Windows | `"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif` |
-| Android | The system default, Roboto on most phones |
-
-The mockup used Noto Sans. The apps do not.
+The Windows app bundles Inter for text and Red Hat Mono for times, numbers and
+addresses, in [fonts](../../desktop/app/ui/fonts) with their licences. It
+downloads no font at run time. Scripts Inter's bundled files lack fall back to
+Segoe UI. Android uses the system default, Roboto on most phones.
 
 ## Windows
 
-The base is 14px with a line height of 1.4. Emphasis is weight 600.
+The base is 14px with a 20px line height. Emphasis is weight 600.
 
 | Use | Size | Weight |
 | --- | --- | --- |
-| Setup card title | 22px | bold |
-| Dialog title | 20px | bold |
-| Centred heading, such as pairing and empty states | 18px | bold |
-| Page title in the top bar | 15px | bold |
-| Body, navigation, buttons, notification title | 14px | 400, 600 for navigation, buttons and titles |
-| Settings group heading, field label, phone name, connection state | 13px | bold or 600 |
-| Sync status | 12px | 400 |
-| Network type, battery percentage | 11px | 400, 600 for battery percentage |
-| Settings detail text, notification text, search fields | 13px | 400 |
-| App name chip | 11px | 600 |
-| Time, connection detail, power state | 11px | 400 |
-| Initial in its circle | 14px | 700 |
+| Page title, dialog and setup titles | 20px | 600 |
+| Empty-state heading, diagnostics value | 16px | 600 |
+| Body, notification title, settings row title | 14px | 400, 600 for titles |
+| Navigation, buttons, detail text in rows | 13px | 600 for navigation and buttons, 400 for detail |
+| Chips, connection detail, phone readings | 12px | 500 |
+| Times, numbers, sync status, relay address | 12px Red Hat Mono | 400 |
 
 ## Android
 

@@ -6,34 +6,31 @@ The window first opens at 960 by 540, which is 16:9, and cannot shrink below 760
 It remembers its size, position and maximized state on exit.
 
 ```
-+-----------------+------------------------------------------+
-| (o) Phone       | page title                         48px  |
-| Section icons   +------------------------------------------+
-|                 |                                          |
-|                 | content, scrolls                         |
-|                 |                                          |
-| Media player    |                                          |
-| Utility icons   |                                          |
-+-----------------+------------------------------------------+
-  192px sidebar     the rest
++---------------------+--------------------------------------+
+| (o) Phone           | (icon) page title   actions     56px |
+| battery    network  +--------------------------------------+
+| Notifications       |                                      |
+| Calls ...           | cards, up to 896px wide, scroll      |
+|                     |                                      |
+| Media player        |                                      |
+| Utility icons       |                                      |
++---------------------+--------------------------------------+
+  256px sidebar         the rest
 ```
 
 Banners for an incoming call, an update or a problem sit above both columns. The setup screen has
-no sidebar: a single card, 460px wide, centred on the chrome colour.
+no sidebar: a single card, 448px wide, centred on the window.
 
 | Thing | Value |
 | --- | --- |
-| Sidebar width | 192px expanded, 60px collapsed |
-| Phone status | Above the expanded icon strip. The phone name uses one line with an ellipsis. When collapsed, the avatar and battery percentage stay visible, with full details on hover |
-| Navigation item | 17px icon in a 36px square button with 8px corners |
-| Top bar | 48px high, 16px side padding, shadow `0 1px 2px` at 15% black |
-| Notification row | 10px by 16px padding, 12px between icon and text. Compact mode uses 4px by 16px and a 10px gap |
-| Search toolbar | 32px controls, 6px corners, 8px gap, 12px by 16px padding |
-| Settings | 20px side padding, 16px inside each row |
-| Card | 32px padding, shadow `0 8px 24px` at 25% black |
-| Dialog | 420px wide, shadow `0 16px 40px` at 40% black, backdrop 70% black |
-| Pairing code | 256px, or 48% of the window height if smaller, on a white tile with 12px padding |
-| Corners | 4px for buttons, fields and navigation; 8px for cards, rows, dialogs and the code tile |
+| Sidebar width | 256px; 216px in windows narrower than 900px; 61px collapsed |
+| Short windows | At 640px high or less the header is 48px and the sidebar tightens, so every button fits at 480px |
+| Navigation item | 36px high (32px in short windows), 20px icon and label. The selected one has a fill and a 4px accent bar |
+| Top bar | 56px high, 24px side padding, divider below |
+| Cards | 8px corners, 1px edge, 16px padding. Page padding 24px, 16px in narrow windows |
+| Buttons and fields | 36px high, 4px corners |
+| Dialog | 420px wide, shadow `0 16px 40px` at 40% black, backdrop 60% black |
+| Pairing code | 256px, or 44% of the window height if smaller, on a white tile with 12px padding |
 
 ## Android screens
 

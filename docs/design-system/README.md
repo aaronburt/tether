@@ -15,7 +15,8 @@ in the code, so change both together.
 
 - Each app has its own platform's shape. The Windows app is a desktop app, a
   16:9 window with a sidebar, not a stretched phone app.
-- The Windows layout takes after Discord's. The colours do not.
+- The Windows app follows the owner's designs, which use the Windows 11 shape:
+  a labelled navigation pane, cards and one blue accent.
 - Say plainly what is happening and what the user can do about it.
 - Show only what works in the current milestone.
 - Follow the system's light or dark setting.
@@ -35,5 +36,5 @@ Use sentence case everywhere.
 
 | App | Where the values live |
 | --- | --- |
-| Windows | [style.css](../../desktop/app/ui/style.css), [index.html](../../desktop/app/ui/index.html), [app.js](../../desktop/app/ui/app.js), [tauri.conf.json](../../desktop/app/tauri.conf.json) |
+| Windows | [style.css](../../desktop/app/ui/style.css), [fonts.css](../../desktop/app/ui/fonts.css), [index.html](../../desktop/app/ui/index.html), [app.js](../../desktop/app/ui/app.js), [tauri.conf.json](../../desktop/app/tauri.conf.json) |
 | Android | [Theme.kt](../../android/app/src/main/kotlin/dev/tether/app/Theme.kt), [Parts.kt](../../android/app/src/main/kotlin/dev/tether/app/Parts.kt), the `*Screen.kt` files beside them, [scan.xml](../../android/app/src/main/res/layout/scan.xml) |
