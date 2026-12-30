@@ -21,7 +21,8 @@ The base is 14px with a line height of 1.4. Emphasis is weight 600.
 | Page title in the top bar | 15px | bold |
 | Body, navigation, buttons, notification title | 14px | 400, 600 for navigation, buttons and titles |
 | Settings group heading, field label, phone name, connection state | 13px | bold or 600 |
-| Sync status, network type, battery percentage | 12px | 400, 600 for battery percentage |
+| Sync status | 12px | 400 |
+| Network type, battery percentage | 11px | 400, 600 for battery percentage |
 | Settings detail text, notification text, search fields | 13px | 400 |
 | App name chip | 11px | 600 |
 | Time, connection detail, power state | 11px | 400 |
