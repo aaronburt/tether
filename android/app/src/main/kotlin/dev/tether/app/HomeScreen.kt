@@ -106,6 +106,15 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
     val locationEnabled = shareLocation && access.locationAccess
     val locationDenied =
         askedLocationAt >= 0 && resumed > askedLocationAt && !access.locationAccess
+    var allowCallControl by remember { mutableStateOf(app.choices.allowCallControl) }
+    var askedCallControlAt by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(resumed, access.callControlAccess) {
+        allowCallControl = app.choices.allowCallControl
+        if (access.callControlAccess) askedCallControlAt = -1
+    }
+    val callControlEnabled = allowCallControl && access.callControlAccess
+    val callControlDenied =
+        askedCallControlAt >= 0 && resumed > askedCallControlAt && !access.callControlAccess
     var allowDnd by remember { mutableStateOf(app.choices.allowDnd) }
     var askedDndAt by rememberSaveable { mutableIntStateOf(-1) }
     LaunchedEffect(resumed, access.dndAccess) {
@@ -120,6 +129,7 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
     }
     val dndEnabled = allowDnd && access.dndAccess
     val dndDenied = askedDndAt >= 0 && resumed > askedDndAt && !access.dndAccess
+    var allowReply by remember { mutableStateOf(app.choices.allowReply) }
     var allowMedia by remember { mutableStateOf(app.choices.allowMedia) }
     var allowScreen by remember { mutableStateOf(app.choices.allowScreen) }
     var sharingLive by remember { mutableStateOf(ScreenShareService.active) }
@@ -349,6 +359,30 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                 },
             )
             SwitchRow(
+                title = "Allow call control",
+                summary = when {
+                    callControlEnabled && !access.callLogAccess ->
+                        "PCs can decline or silence calls, without the number — Call log access is off"
+
+                    callControlEnabled -> "PCs see who's calling and can decline or silence it"
+                    else -> "Off. A PC cannot see or stop an incoming call"
+                },
+                enabled = callControlEnabled,
+                denied = callControlDenied,
+                openAppInfo = access.openAppInfo,
+                onToggle = { enabled ->
+                    if (enabled && !access.callControlAccess) {
+                        askedCallControlAt = resumed
+                        access.askCallControl()
+                    } else {
+                        app.choices.allowCallControl = enabled
+                        allowCallControl = enabled
+                        askedCallControlAt = -1
+                        LinkService.refresh(context)
+                    }
+                },
+            )
+            SwitchRow(
                 title = "Allow Do not disturb control",
                 summary = when {
                     dndEnabled -> "PCs can turn Do not disturb on and off"
@@ -368,6 +402,20 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                         askedDndAt = -1
                         LinkService.refresh(context)
                     }
+                },
+            )
+            SwitchRow(
+                title = "Allow replies from PCs",
+                summary = if (allowReply) {
+                    "A PC can answer notifications that have a reply button"
+                } else {
+                    "Off. A PC cannot reply for you"
+                },
+                enabled = allowReply,
+                onToggle = { enabled ->
+                    app.choices.allowReply = enabled
+                    allowReply = enabled
+                    LinkService.refresh(context)
                 },
             )
             SwitchRow(

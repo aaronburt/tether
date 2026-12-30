@@ -51,6 +51,13 @@ class MainActivity : ComponentActivity() {
                 if (hasPairingsOrLinks()) LinkService.refresh(this)
                 resumed.intValue++
             }
+            val callControl = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions(),
+            ) {
+                app.choices.allowCallControl = hasCallControlAccess(this)
+                if (hasPairingsOrLinks()) LinkService.refresh(this)
+                resumed.intValue++
+            }
             val background = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission(),
             ) { shareLocationIfAllowed() }
@@ -124,6 +131,17 @@ class MainActivity : ComponentActivity() {
                     askCallLog = {
                         callLog.launch(
                             arrayOf(
+                                Manifest.permission.READ_CALL_LOG,
+                                Manifest.permission.READ_CONTACTS,
+                            ),
+                        )
+                    },
+                    callControlAccess = hasCallControlAccess(this),
+                    askCallControl = {
+                        callControl.launch(
+                            arrayOf(
+                                Manifest.permission.READ_PHONE_STATE,
+                                Manifest.permission.ANSWER_PHONE_CALLS,
                                 Manifest.permission.READ_CALL_LOG,
                                 Manifest.permission.READ_CONTACTS,
                             ),

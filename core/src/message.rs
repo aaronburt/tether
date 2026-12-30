@@ -21,6 +21,8 @@ pub const MAX_COLORS: usize = 3;
 const MAX_RGB: u32 = 0x00ff_ffff;
 pub const ICONS: &str = "icons";
 pub const DISMISS: &str = "dismiss";
+pub const REPLY: &str = "reply";
+pub const MAX_REPLY: usize = 4096;
 pub const MAX_DISMISS: usize = 16;
 pub const CALLS: &str = "calls";
 pub const COLORS: &str = "colors";
@@ -29,6 +31,7 @@ pub const RING: &str = "ring";
 pub const LOCATION: &str = "location";
 pub const MEDIA: &str = "media";
 pub const DND: &str = "dnd";
+pub const CALL_CONTROL: &str = "call-control";
 pub const SCREEN: &str = "screen";
 pub const NAME_PREFIX: &str = "name:";
 pub const MAX_ANNOUNCED_NAME: usize = MAX_FEATURE - NAME_PREFIX.len();
@@ -140,6 +143,19 @@ impl NotificationRef {
     pub fn matches(&self, notification: &Notification) -> bool {
         self.key == notification.key && self.time == notification.time
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum ReplyResult {
+    Sent,
+    Gone,
+    Off,
+    Failed,
+}
+
+fn key_fits(key: &str) -> bool {
+    !key.is_empty() && key.len() <= MAX_KEY
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
@@ -273,6 +289,72 @@ pub struct DndState {
     pub available: bool,
     pub on: bool,
     pub can_turn_off: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum CallAction {
+    Decline,
+    Silence,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct IncomingCall {
+    pub call: u32,
+    pub number: String,
+    pub name: String,
+    pub can_decline: bool,
+    pub can_silence: bool,
+    pub silenced: bool,
+}
+
+impl IncomingCall {
+    pub fn permits(&self, call: u32, action: CallAction) -> bool {
+        self.call == call
+            && match action {
+                CallAction::Decline => self.can_decline,
+                CallAction::Silence => self.can_silence && !self.silenced,
+            }
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct CallState {
+    pub available: bool,
+    pub incoming: Option<IncomingCall>,
+}
+
+impl CallState {
+    pub fn permits(&self, call: u32, action: CallAction) -> bool {
+        self.available
+            && self
+                .incoming
+                .as_ref()
+                .is_some_and(|incoming| incoming.permits(call, action))
+    }
+
+    pub(crate) fn fit(mut self) -> Self {
+        self.incoming = self
+            .incoming
+            .filter(|_| self.available)
+            .map(|mut incoming| {
+                incoming.number = cut(incoming.number, MAX_NUMBER);
+                incoming.name = cut(incoming.name, MAX_NAME);
+                incoming
+            });
+        self
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        self.incoming.as_ref().is_none_or(|incoming| {
+            self.available
+                && incoming.call != 0
+                && incoming.number.len() <= MAX_NUMBER
+                && incoming.name.len() <= MAX_NAME
+        })
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
@@ -429,6 +511,26 @@ pub enum Message {
         id: MessageId,
         items: Vec<NotificationRef>,
     },
+    #[serde(rename = "notification.replyable")]
+    NotificationReplyable {
+        id: MessageId,
+        key: String,
+        time: i64,
+        replyable: bool,
+    },
+    #[serde(rename = "notification.reply")]
+    NotificationReply {
+        id: MessageId,
+        key: String,
+        time: i64,
+        text: String,
+    },
+    #[serde(rename = "notification.replied")]
+    NotificationReplied {
+        id: MessageId,
+        of: MessageId,
+        result: ReplyResult,
+    },
     #[serde(rename = "notifications.pull")]
     NotificationsPull { id: MessageId },
     #[serde(rename = "notifications.item")]
@@ -506,6 +608,14 @@ pub enum Message {
         available: bool,
         on: bool,
         can_turn_off: bool,
+    },
+    #[serde(rename = "call.state")]
+    CallState { id: MessageId, state: CallState },
+    #[serde(rename = "call.control")]
+    CallControl {
+        id: MessageId,
+        call: u32,
+        action: CallAction,
     },
     #[serde(rename = "screen.start")]
     ScreenStart { id: MessageId },
@@ -661,6 +771,36 @@ impl Message {
         Ok(message)
     }
 
+    pub fn notification_replyable(key: String, time: i64, replyable: bool) -> Result<Self, Error> {
+        let message = Self::NotificationReplyable {
+            id: MessageId::generate()?,
+            key,
+            time,
+            replyable,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn notification_reply(key: String, time: i64, text: String) -> Result<Self, Error> {
+        let message = Self::NotificationReply {
+            id: MessageId::generate()?,
+            key,
+            time,
+            text,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn notification_replied(of: MessageId, result: ReplyResult) -> Result<Self, Error> {
+        Ok(Self::NotificationReplied {
+            id: MessageId::generate()?,
+            of,
+            result,
+        })
+    }
+
     pub fn ack(of: MessageId) -> Result<Self, Error> {
         Ok(Self::Ack {
             id: MessageId::generate()?,
@@ -774,6 +914,25 @@ impl Message {
             on: state.on,
             can_turn_off: state.can_turn_off,
         })
+    }
+
+    pub fn call_state(state: CallState) -> Result<Self, Error> {
+        let message = Self::CallState {
+            id: MessageId::generate()?,
+            state,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn call_control(call: u32, action: CallAction) -> Result<Self, Error> {
+        let message = Self::CallControl {
+            id: MessageId::generate()?,
+            call,
+            action,
+        };
+        message.validate()?;
+        Ok(message)
     }
 
     pub fn screen_start() -> Result<Self, Error> {
@@ -913,6 +1072,9 @@ impl Message {
             | Self::NotificationPosted { id, .. }
             | Self::NotificationRemoved { id, .. }
             | Self::NotificationDismiss { id, .. }
+            | Self::NotificationReplyable { id, .. }
+            | Self::NotificationReply { id, .. }
+            | Self::NotificationReplied { id, .. }
             | Self::NotificationsPull { id, .. }
             | Self::NotificationsItem { id, .. }
             | Self::NotificationsComplete { id, .. }
@@ -930,6 +1092,8 @@ impl Message {
             | Self::MediaState { id, .. }
             | Self::DndSet { id, .. }
             | Self::DndState { id, .. }
+            | Self::CallState { id, .. }
+            | Self::CallControl { id, .. }
             | Self::ScreenStart { id }
             | Self::ScreenStop { id }
             | Self::ScreenState { id, .. }
@@ -950,11 +1114,13 @@ impl Message {
             Self::Ack { .. }
             | Self::Welcome { .. }
             | Self::NotificationDismiss { .. }
+            | Self::NotificationReply { .. }
             | Self::NotificationsPull { .. }
             | Self::PhoneRing { .. }
             | Self::PhoneLocate { .. }
             | Self::MediaControl { .. }
             | Self::DndSet { .. }
+            | Self::CallControl { .. }
             | Self::ScreenStart { .. }
             | Self::ScreenStop { .. }
             | Self::ScreenControl { .. }
@@ -997,6 +1163,11 @@ impl Message {
                         .iter()
                         .all(|item| !item.key.is_empty() && item.key.len() <= MAX_KEY)
             }
+            Self::NotificationReplyable { key, .. } => key_fits(key),
+            Self::NotificationReply { key, text, .. } => {
+                key_fits(key) && !text.trim().is_empty() && text.len() <= MAX_REPLY
+            }
+            Self::NotificationReplied { of, .. } => of.is_valid(),
             Self::Ack { of, .. } => of.is_valid(),
             Self::AppIcon { app, png, .. } => app.len() <= MAX_APP && png_of(png).is_some(),
             Self::CallLogged {
@@ -1015,6 +1186,8 @@ impl Message {
             | Self::DndState { .. }
             | Self::ScreenStart { .. }
             | Self::ScreenStop { .. } => true,
+            Self::CallState { state, .. } => state.is_valid(),
+            Self::CallControl { call, .. } => *call != 0,
             Self::PhoneLocation { of, fix, .. } => {
                 of.is_valid() && fix.is_none_or(|fix| fix.is_valid())
             }
@@ -1117,6 +1290,43 @@ mod tests {
         );
         let batch = Message::dismiss(vec![item; MAX_DISMISS]).unwrap();
         assert_eq!(Message::decode(&batch.encode().unwrap()).unwrap(), batch);
+    }
+
+    #[test]
+    fn replies_are_bounded_and_come_from_the_right_side() {
+        let key = "\u{1}".repeat(MAX_KEY);
+        let text = "\u{1}".repeat(MAX_REPLY - 1) + "a";
+        let reply = Message::notification_reply(key.clone(), i64::MIN, text).unwrap();
+        assert_eq!(reply.sender(), Role::Desktop);
+        assert_eq!(Message::decode(&reply.encode().unwrap()).unwrap(), reply);
+        for (key, text) in [
+            (String::new(), "hi".to_string()),
+            ("x".repeat(MAX_KEY + 1), "hi".to_string()),
+            ("k".into(), String::new()),
+            ("k".into(), " \n ".into()),
+            ("k".into(), "x".repeat(MAX_REPLY + 1)),
+        ] {
+            assert!(Message::notification_reply(key, 0, text).is_err());
+        }
+        assert!(Message::notification_replyable(String::new(), 0, true).is_err());
+        let offer = Message::notification_replyable(key, 0, true).unwrap();
+        assert_eq!(offer.sender(), Role::Phone);
+        let answered =
+            Message::notification_replied(reply.id().clone(), ReplyResult::Gone).unwrap();
+        assert_eq!(answered.sender(), Role::Phone);
+        assert_eq!(
+            Message::decode(&answered.encode().unwrap()).unwrap(),
+            answered
+        );
+        let id = "0".repeat(32);
+        for bad in [
+            format!(r#"{{"type":"notification.replied","id":"{id}","of":"no","result":"sent"}}"#),
+            format!(
+                r#"{{"type":"notification.replied","id":"{id}","of":"{id}","result":"maybe"}}"#
+            ),
+        ] {
+            assert_eq!(Message::decode(bad.as_bytes()), Err(Error::InvalidMessage));
+        }
     }
 
     #[test]
@@ -1358,6 +1568,79 @@ mod tests {
             assert_eq!(json["type"], wire);
             assert_eq!(message.sender(), sender);
             assert_eq!(Message::decode(&bytes).unwrap(), message);
+        }
+    }
+
+    #[test]
+    fn call_control_messages_round_trip_with_the_right_sender() {
+        let ringing = CallState {
+            available: true,
+            incoming: Some(IncomingCall {
+                call: 7,
+                number: "\u{1}".repeat(MAX_NUMBER),
+                name: "\u{1}".repeat(MAX_NAME),
+                can_decline: true,
+                can_silence: true,
+                silenced: false,
+            }),
+        };
+        for (message, wire, sender) in [
+            (
+                Message::call_state(ringing).unwrap(),
+                "call.state",
+                Role::Phone,
+            ),
+            (
+                Message::call_state(CallState::default()).unwrap(),
+                "call.state",
+                Role::Phone,
+            ),
+            (
+                Message::call_control(7, CallAction::Decline).unwrap(),
+                "call.control",
+                Role::Desktop,
+            ),
+            (
+                Message::call_control(7, CallAction::Silence).unwrap(),
+                "call.control",
+                Role::Desktop,
+            ),
+        ] {
+            let bytes = message.encode().unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(json["type"], wire);
+            assert_eq!(message.sender(), sender);
+            assert_eq!(Message::decode(&bytes).unwrap(), message);
+        }
+    }
+
+    #[test]
+    fn call_control_messages_reject_bad_input() {
+        let id = "0".repeat(32);
+        let state = |available: bool, call: u32, number: &str, name: &str, extra: &str| {
+            format!(
+                r#"{{"type":"call.state","id":"{id}","state":{{"available":{available},"incoming":{{"call":{call},"number":"{number}","name":"{name}","can_decline":true,"can_silence":true,"silenced":false{extra}}}}}}}"#
+            )
+        };
+        assert!(Message::decode(state(true, 1, "1", "A", "").as_bytes()).is_ok());
+        for bad in [
+            state(false, 1, "1", "A", ""),
+            state(true, 0, "1", "A", ""),
+            state(true, 1, &"1".repeat(MAX_NUMBER + 1), "A", ""),
+            state(true, 1, "1", &"a".repeat(MAX_NAME + 1), ""),
+            state(true, 1, "1", "A", r#","extra":1"#),
+            format!(r#"{{"type":"call.state","id":"{id}"}}"#),
+            format!(r#"{{"type":"call.control","id":"{id}","call":0,"action":"decline"}}"#),
+            format!(r#"{{"type":"call.control","id":"{id}","call":1,"action":"answer"}}"#),
+            format!(r#"{{"type":"call.control","id":"{id}","call":1}}"#),
+            format!(r#"{{"type":"call.control","id":"{id}","action":"silence"}}"#),
+            format!(r#"{{"type":"call.control","id":"{id}","call":1,"action":"silence","x":1}}"#),
+        ] {
+            assert_eq!(
+                Message::decode(bad.as_bytes()),
+                Err(Error::InvalidMessage),
+                "{bad}"
+            );
         }
     }
 

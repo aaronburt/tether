@@ -166,6 +166,77 @@ def check_privacy_and_alerts(page):
     page.click("#nav-home")
 
 
+def check_replies(page):
+    def sent():
+        return page.evaluate("commands.filter(([name]) => name === 'reply_to_notification')")
+
+    def result(value):
+        name, args = sent()[-1]
+        page.evaluate(
+            "payload => events['reply-result']({ payload })",
+            {"key": args["key"], "time": args["time"], "result": value},
+        )
+
+    load_ui(page)
+    reply = page.get_by_role("button", name="Reply", exact=True)
+    expect(reply).to_have_count(0)
+    page.click("#group")
+    page.evaluate("state.notifications[0].can_reply = true; send()")
+    row = page.locator(".notification").first
+    row.hover()
+    reply.click()
+    field = page.get_by_label("Reply to Alex")
+    send_button = page.get_by_role("button", name="Send", exact=True)
+    expect(field).to_be_focused()
+    expect(send_button).to_be_disabled()
+    field.press_sequentially("On my way")
+    page.evaluate("send()")
+    expect(field).to_be_focused()
+    field.press_sequentially("!")
+    expect(field).to_have_value("On my way!")
+    field.press("Enter")
+    assert sent() == [["reply_to_notification",
+                       {"key": "a", "time": page.evaluate("now"), "text": "On my way!"}]]
+    expect(field).to_be_disabled()
+    result("failed")
+    expect(page.locator(".reply")).to_contain_text("couldn't send your reply")
+    expect(field).to_have_value("On my way!")
+    page.evaluate('state.notifications[0].title = "Sam"; state.notifications[0].time++; send()')
+    send_button.click()
+    expect(page.locator(".reply")).to_contain_text("This notification changed")
+    assert len(sent()) == 1
+    send_button.click()
+    assert len(sent()) == 2
+    result("sent")
+    expect(page.locator(".reply-sent")).to_have_text("Reply handed to Messages on your phone.")
+    row.hover()
+    reply.click()
+    field = page.get_by_label("Reply to Sam")
+    field.fill("Second reply")
+    field.press("Enter")
+    page.evaluate("state.notifications.shift(); send()")
+    result("gone")
+    expect(page.locator("#problem-text")).to_contain_text("has changed or gone")
+    expect(page.locator("#problem-text")).to_contain_text("Second reply")
+    page.evaluate("state.notifications[0].can_reply = true; send()")
+    page.locator(".notification").first.hover()
+    reply.click()
+    page.get_by_label("Reply to Team meeting").fill("Never sent")
+    page.evaluate("state.notifications.shift(); send()")
+    expect(page.locator("#problem-text")).to_contain_text("Never sent")
+    page.evaluate("state.notifications[0].can_reply = true; send()")
+    page.locator(".notification").first.hover()
+    reply.click()
+    field = page.get_by_label("Reply to Robin")
+    field.fill("Lost link")
+    field.press("Enter")
+    page.evaluate('state.link = "offline"; state.notifications[0].can_reply = false; send()')
+    expect(page.locator(".reply")).to_contain_text("Couldn't confirm")
+    expect(send_button).to_be_disabled()
+    field.press("Escape")
+    expect(page.locator(".reply")).to_have_count(0)
+
+
 def check_inbox(page):
     def last():
         return page.evaluate("commands.at(-1)")
@@ -277,6 +348,11 @@ if __name__ == "__main__":
             errors = []
             page.on("pageerror", lambda error: errors.append(error))
             check_inbox(page)
+            assert not errors, errors
+            page.close()
+            page = browser.new_page(viewport={"width": width, "height": height}, color_scheme=theme)
+            page.on("pageerror", lambda error: errors.append(error))
+            check_replies(page)
             assert not errors, errors
             page.close()
         browser.close()

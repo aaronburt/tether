@@ -79,7 +79,12 @@ function notificationRow(notification, grouped = false) {
   const clear = actionButton("Dismiss on PC and phone", "close", () => dismiss([notification]));
   clear.disabled = !view.can_clear;
   const actions = element("div", "row-actions", "");
+  if (notification.can_reply) {
+    actions.append(actionButton("Reply", "reply", () => openReply(notification)));
+  }
   actions.append(appActions(row, app), clear);
+  const reply = replyRow(notification);
+  if (reply) body.append(reply);
   row.append(body, actions);
   return row;
 }
@@ -122,6 +127,7 @@ function appGroup(items) {
 }
 
 function renderNotifications() {
+  const typing = document.activeElement?.closest(".reply") ? document.activeElement : null;
   const query = byId("search").value.trim().toLocaleLowerCase();
   const app = byId("app-filter").value;
   const matches = view.notifications.filter((item) =>
@@ -144,6 +150,7 @@ function renderNotifications() {
     ? Array.from(Map.groupBy(matches, (item) => item.app).values(), appGroup)
     : matches.map((item) => notificationRow(item));
   byId("notifications").replaceChildren(...rows);
+  typing?.focus();
   updateBadges();
 }
 
@@ -234,6 +241,7 @@ function renderInbox() {
   const names = [...apps].sort((a, b) => a.localeCompare(b));
   filter.replaceChildren(new Option("All apps", ""), ...names.map((name) => new Option(name, name)));
   filter.value = selected;
+  reviewReplies();
   renderNotifications();
   renderCalls();
   renderRules();

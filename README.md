@@ -26,22 +26,25 @@ a small server that you run and that cannot read any of it.
 | Feature | What you can do | Status |
 | --- | --- | --- |
 | **Notifications** | See alerts from the apps you choose. Search, filter, group and mute them, and clear them on both devices | Ready |
+| **Replies** | Answer messages from the PC, when the app's notification has a reply button and you allow it | Preview |
 | **Calls** | See recent and missed calls, with contact names if you allow it | Ready |
 | **Phone status** | See the battery in the tray, set battery and disconnect alerts, and check connection diagnostics | Preview |
 | **Privacy mode** | Hide message previews, caller details and the player on this PC | Preview |
 | **Media controls** | See artwork and control playback and volume from the sidebar when enabled on Android | Preview |
 | **Find phone** | Ring the phone, even on silent, and see it on a map | Ready |
+| **Incoming calls** | See who is calling and silence or decline the call from the PC | Preview |
 | **Do not disturb** | Switch it on and off from the PC | Preview |
-| **Screen** | Watch the phone's screen and, if you allow it, tap and swipe from the PC | Preview |
-| **Home Assistant** | Use the phone's notifications, calls, location and ringer in automations | Preview |
+| **Screen** | Watch the phone's screen and, if you allow it, tap and swipe from the PC | Ready |
+| **Home Assistant** | Use the phone's notifications, calls, location and ringer in automations | Ready |
 
 **Ready** features work on a real phone and PC, though a few newer options, such
-as searching and grouping, are still being checked there. **Preview** features are
-in the current releases but have not had that check yet. The
+as searching and grouping notifications, tapping and swiping from the PC and
+automatic location in Home Assistant, are still being checked there. **Preview**
+features are in the current releases but have not had that check yet. The
 [to do list](docs/todo.md) has the details.
 
 Paired PCs receive basic phone status automatically. Pick which apps can send
-notifications. Media controls have their own switch and are off by default.
+notifications. Replies and media controls have their own switches and are off by default.
 
 ### Find your phone
 

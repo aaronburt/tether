@@ -255,6 +255,7 @@ function showDiagnostics() {
   const unavailable = [
     !view.find.can_locate && "location",
     !view.dnd.available && "Do not disturb",
+    !view.incoming?.available && "call control",
     !view.screen?.allowed && "screen sharing",
   ].filter(Boolean);
   byId("phone-access").textContent = connected && unavailable.length
@@ -449,6 +450,7 @@ function render(next) {
   byId("pause-note").hidden = !view.paused;
   byId("autostart").checked = Boolean(view.autostart);
   showDnd();
+  showIncoming();
   byId("version").textContent = `Tether ${view.version}`;
   show();
 }
@@ -460,6 +462,16 @@ function showPhoneAlerts() {
   byId("alert-full").checked = Boolean(alerts?.full);
   byId("disconnect-delay").value = String(alerts?.disconnect_minutes ?? 0);
   byId("alerts-muted").hidden = !view.preferences.muted && !view.paused;
+}
+
+function showIncoming() {
+  const call = view.link === "secured" ? view.incoming?.incoming : null;
+  byId("incoming").hidden = !call;
+  if (!call) return;
+  byId("incoming-title").textContent = call.silenced ? "Ringer silenced" : "Incoming call";
+  byId("incoming-caller").textContent = [call.name, call.number].filter(Boolean).join(", ") || "Unknown caller";
+  byId("incoming-silence").hidden = !call.can_silence || call.silenced;
+  byId("incoming-decline").hidden = !call.can_decline;
 }
 
 function showDnd() {
@@ -612,6 +624,13 @@ byId("mute-popups").addEventListener("change", async (event) => {
     toggle.disabled = false;
   }
 });
+for (const action of ["silence", "decline"]) {
+  byId(`incoming-${action}`).addEventListener("click", () => {
+    const call = view.incoming?.incoming?.call;
+    if (call) command("call_control", { call, action });
+  });
+}
+
 byId("dnd-toggle").addEventListener("change", async (event) => {
   const toggle = event.currentTarget;
   const next = toggle.checked;
@@ -664,6 +683,7 @@ document.addEventListener("contextmenu", (event) => {
 });
 
 listen("screen-frame", (event) => viewer.frame(event.payload));
+listen("reply-result", (event) => finishReply(event.payload));
 byId("check-access").addEventListener("click", () => command("refresh_notifications"));
 listen("relay-latency", (event) => {
   if (view?.link !== "secured" && view?.link !== "waiting") return;

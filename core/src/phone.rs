@@ -4,18 +4,20 @@ use std::{
 };
 
 use crate::{
-    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, Error, FindState, ICONS,
-    Initiator, KeyPair, LOCATION, LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON,
-    MAX_NOTIFICATIONS, MAX_PHOTO_BYTES, MAX_PHOTOS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS,
-    MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, MEDIA, MediaAction, MediaState, Message,
-    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS,
-    PHOTO_CHUNK, PHOTOS, PROTOCOL_VERSION, PairingCode, PhoneStatus, Photo, PublicKey, RING,
-    Refusal, RelayEvent, Role, SCREEN, SCREEN_CONTROL, ScreenControl, ScreenFrameChunk,
-    ScreenState, ScreenStatus, Secret, Session,
+    CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallState, ClientRequest, DISMISS, DND,
+    DndState, Error, FindState, ICONS, Initiator, KeyPair, LOCATION, LocationFix,
+    MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS, MAX_PHOTO_BYTES,
+    MAX_PHOTOS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES,
+    MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL,
+    Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK, PHOTOS, PROTOCOL_VERSION,
+    PairingCode, PhoneStatus, Photo, PublicKey, REPLY, RING, Refusal, RelayEvent, ReplyResult,
+    Role, SCREEN, SCREEN_CONTROL, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus,
+    Secret, Session,
     message::{JPEG_SOI, MAX_KEY},
 };
 
 const UNACKNOWLEDGED: usize = 100;
+const PENDING_REPLIES: usize = 16;
 
 #[derive(Debug, uniffi::Record)]
 pub struct PhoneKeys {
@@ -38,20 +40,56 @@ pub enum LinkState {
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
 pub enum Step {
-    Send { frame: Vec<u8> },
-    Changed { state: LinkState },
-    Dismiss { items: Vec<NotificationRef> },
-    PullNotifications { request: String },
-    Ring { ring: bool },
-    Locate { request: String },
-    MediaControl { session: u32, action: MediaAction },
-    SetDnd { on: bool },
+    Send {
+        frame: Vec<u8>,
+    },
+    Changed {
+        state: LinkState,
+    },
+    Dismiss {
+        items: Vec<NotificationRef>,
+    },
+    PullNotifications {
+        request: String,
+    },
+    Reply {
+        request: String,
+        key: String,
+        time: i64,
+        text: String,
+    },
+    Ring {
+        ring: bool,
+    },
+    Locate {
+        request: String,
+    },
+    MediaControl {
+        session: u32,
+        action: MediaAction,
+    },
+    SetDnd {
+        on: bool,
+    },
+    CallControl {
+        call: u32,
+        action: CallAction,
+    },
     StartScreen,
     StopScreen,
-    ScreenControl { control: ScreenControl },
-    Named { name: String },
-    PullPhotos { request: String },
-    ReadPhoto { request: String, photo: u64 },
+    ScreenControl {
+        control: ScreenControl,
+    },
+    Named {
+        name: String,
+    },
+    PullPhotos {
+        request: String,
+    },
+    ReadPhoto {
+        request: String,
+        photo: u64,
+    },
     Reconnect,
 }
 
@@ -161,6 +199,10 @@ struct State {
     can_dismiss: bool,
     desktop_pulls_notifications: bool,
     notification_pull: Option<MessageId>,
+    replies_allowed: bool,
+    replyable: HashMap<String, i64>,
+    desktop_can_reply: bool,
+    reply_requests: VecDeque<MessageId>,
     desktop_shows_icons: bool,
     icons_sent: HashSet<String>,
     calls: Vec<CallEntry>,
@@ -178,6 +220,8 @@ struct State {
     desktop_can_control_media: bool,
     dnd: DndState,
     desktop_can_dnd: bool,
+    call: CallState,
+    desktop_can_control_calls: bool,
     screen: ScreenState,
     desktop_shows_screen: bool,
     desktop_controls_screen: bool,
@@ -196,6 +240,18 @@ fn icon_frame(
     let message = Message::app_icon(app.to_string(), png).ok()?;
     let frame = session.send(&message).ok()?;
     sent.insert(app.to_string());
+    Some(Step::Send { frame })
+}
+
+fn replyable_frame(session: &mut Session, key: &str, time: i64, replyable: bool) -> Option<Step> {
+    let message = Message::notification_replyable(key.to_owned(), time, replyable).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
+fn replied_frame(session: &mut Session, of: MessageId, result: ReplyResult) -> Option<Step> {
+    let message = Message::notification_replied(of, result).ok()?;
+    let frame = session.send(&message).ok()?;
     Some(Step::Send { frame })
 }
 
@@ -249,6 +305,12 @@ fn media_frame(session: &mut Session, state: Option<MediaState>) -> Option<Step>
     Some(Step::Send { frame })
 }
 
+fn call_state_frame(session: &mut Session, state: CallState) -> Option<Step> {
+    let message = Message::call_state(state).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
 fn screen_state_frame(session: &mut Session, state: ScreenState) -> Option<Step> {
     let message = Message::screen_state(state).ok()?;
     let frame = session.send(&message).ok()?;
@@ -279,6 +341,7 @@ fn secure(
         PHONE_STATUS.into(),
         DISMISS.into(),
         NOTIFICATION_PULL.into(),
+        REPLY.into(),
         RING.into(),
         LOCATION.into(),
         MEDIA.into(),
@@ -286,6 +349,7 @@ fn secure(
         SCREEN.into(),
         SCREEN_CONTROL.into(),
         PHOTOS.into(),
+        CALL_CONTROL.into(),
     ])?;
     let mut steps = vec![Step::Send {
         frame: session.send(&hello)?,
@@ -340,6 +404,10 @@ impl PhoneChannel {
                 can_dismiss: false,
                 desktop_pulls_notifications: false,
                 notification_pull: None,
+                replies_allowed: false,
+                replyable: HashMap::new(),
+                desktop_can_reply: false,
+                reply_requests: VecDeque::new(),
                 desktop_shows_icons: false,
                 icons_sent: HashSet::new(),
                 calls: Vec::new(),
@@ -357,6 +425,8 @@ impl PhoneChannel {
                 desktop_can_control_media: false,
                 dnd: DndState::default(),
                 desktop_can_dnd: false,
+                call: CallState::default(),
+                desktop_can_control_calls: false,
                 screen: ScreenState::default(),
                 desktop_shows_screen: false,
                 desktop_controls_screen: false,
@@ -411,6 +481,8 @@ impl PhoneChannel {
                     state.can_dismiss = false;
                     state.desktop_pulls_notifications = false;
                     state.notification_pull = None;
+                    state.desktop_can_reply = false;
+                    state.reply_requests.clear();
                     state.desktop_shows_icons = false;
                     state.icons_sent.clear();
                     state.desktop_shows_calls = false;
@@ -422,6 +494,7 @@ impl PhoneChannel {
                     state.location_request = None;
                     state.desktop_can_control_media = false;
                     state.desktop_can_dnd = false;
+                    state.desktop_can_control_calls = false;
                     state.desktop_shows_screen = false;
                     state.desktop_controls_screen = false;
                     state.photos.wanted = false;
@@ -446,6 +519,40 @@ impl PhoneChannel {
                     state.notification_pull = Some(id);
                     state.link = Link::Secured(session);
                     vec![Step::PullNotifications { request }]
+                }
+                Ok(Message::NotificationReply {
+                    id,
+                    key,
+                    time,
+                    text,
+                }) if state.desktop_can_reply => {
+                    let refusal = if !state.replies_allowed {
+                        Some(ReplyResult::Off)
+                    } else if state.replyable.get(&key) != Some(&time) {
+                        Some(ReplyResult::Gone)
+                    } else {
+                        None
+                    };
+                    let steps = match refusal {
+                        Some(result) => replied_frame(&mut session, id, result)
+                            .into_iter()
+                            .collect(),
+                        None => {
+                            let request = id.as_str().to_owned();
+                            state.reply_requests.push_back(id);
+                            if state.reply_requests.len() > PENDING_REPLIES {
+                                state.reply_requests.pop_front();
+                            }
+                            vec![Step::Reply {
+                                request,
+                                key,
+                                time,
+                                text,
+                            }]
+                        }
+                    };
+                    state.link = Link::Secured(session);
+                    steps
                 }
                 Ok(Message::PhoneRing { ring, .. }) if state.desktop_can_ring => {
                     state.link = Link::Secured(session);
@@ -492,6 +599,16 @@ impl PhoneChannel {
                         Vec::new()
                     } else {
                         vec![Step::SetDnd { on }]
+                    }
+                }
+                Ok(Message::CallControl { call, action, .. })
+                    if state.desktop_can_control_calls =>
+                {
+                    state.link = Link::Secured(session);
+                    if state.call.permits(call, action) {
+                        vec![Step::CallControl { call, action }]
+                    } else {
+                        Vec::new()
                     }
                 }
                 Ok(Message::ScreenStart { .. }) if state.desktop_shows_screen => {
@@ -566,8 +683,12 @@ impl PhoneChannel {
                     state.can_dismiss = features.iter().any(|feature| feature == DISMISS);
                     state.desktop_pulls_notifications =
                         features.iter().any(|feature| feature == NOTIFICATION_PULL);
+                    state.desktop_can_reply = features.iter().any(|feature| feature == REPLY);
                     let State {
                         unacknowledged,
+                        replies_allowed,
+                        replyable,
+                        desktop_can_reply,
                         icons,
                         desktop_shows_icons,
                         icons_sent,
@@ -585,6 +706,8 @@ impl PhoneChannel {
                         media,
                         desktop_can_control_media,
                         desktop_can_dnd,
+                        call,
+                        desktop_can_control_calls,
                         screen,
                         desktop_shows_screen,
                         desktop_controls_screen,
@@ -596,6 +719,8 @@ impl PhoneChannel {
                     *desktop_can_locate = features.iter().any(|feature| feature == LOCATION);
                     *desktop_can_control_media = features.iter().any(|feature| feature == MEDIA);
                     *desktop_can_dnd = features.iter().any(|feature| feature == DND);
+                    *desktop_can_control_calls =
+                        features.iter().any(|feature| feature == CALL_CONTROL);
                     *desktop_shows_screen = features.iter().any(|feature| feature == SCREEN);
                     *desktop_controls_screen = *desktop_shows_screen
                         && features.iter().any(|feature| feature == SCREEN_CONTROL);
@@ -612,6 +737,11 @@ impl PhoneChannel {
                             if let Message::NotificationPosted { app, .. } = message {
                                 steps.extend(icon_frame(&mut session, app, icons, icons_sent));
                             }
+                        }
+                    }
+                    if *desktop_can_reply && *replies_allowed {
+                        for (key, time) in replyable.iter() {
+                            steps.extend(replyable_frame(&mut session, key, *time, true));
                         }
                     }
                     if *desktop_shows_calls {
@@ -633,6 +763,9 @@ impl PhoneChannel {
                     }
                     if *desktop_can_dnd {
                         steps.extend(dnd_frame(&mut session, *dnd));
+                    }
+                    if *desktop_can_control_calls {
+                        steps.extend(call_state_frame(&mut session, call.clone()));
                     }
                     if *desktop_shows_screen {
                         steps.extend(screen_state_frame(&mut session, *screen));
@@ -752,6 +885,22 @@ impl PhoneChannel {
         let wanted = state.desktop_can_dnd;
         match &mut state.link {
             Link::Secured(session) if wanted => dnd_frame(session, dnd).into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn set_call(&self, call: CallState) -> Vec<Step> {
+        let call = call.fit();
+        let mut state = self.state();
+        if !call.is_valid() || state.call == call {
+            return Vec::new();
+        }
+        state.call = call.clone();
+        let wanted = state.desktop_can_control_calls;
+        match &mut state.link {
+            Link::Secured(session) if wanted => {
+                call_state_frame(session, call).into_iter().collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -982,7 +1131,78 @@ impl PhoneChannel {
     }
 
     pub fn remove(&self, key: String) -> Vec<Step> {
+        self.state().replyable.remove(&key);
         self.deliver(Message::notification_removed(key))
+    }
+
+    pub fn allow_replies(&self, allow: bool) -> Vec<Step> {
+        let mut state = self.state();
+        let State {
+            link,
+            replies_allowed,
+            replyable,
+            desktop_can_reply,
+            ..
+        } = &mut *state;
+        if *replies_allowed == allow {
+            return Vec::new();
+        }
+        *replies_allowed = allow;
+        match link {
+            Link::Secured(session) if *desktop_can_reply => replyable
+                .iter()
+                .filter_map(|(key, time)| replyable_frame(session, key, *time, allow))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn set_replyable(&self, key: String, time: i64, replyable: bool) -> Vec<Step> {
+        if key.is_empty() || key.len() > MAX_KEY {
+            return Vec::new();
+        }
+        let mut state = self.state();
+        let State {
+            link,
+            replies_allowed,
+            replyable: offered,
+            desktop_can_reply,
+            ..
+        } = &mut *state;
+        let changed = if replyable {
+            (offered.len() < MAX_NOTIFICATIONS || offered.contains_key(&key))
+                && offered.insert(key.clone(), time) != Some(time)
+        } else {
+            offered.remove(&key).is_some()
+        };
+        match link {
+            Link::Secured(session) if changed && *replies_allowed && *desktop_can_reply => {
+                replyable_frame(session, &key, time, replyable)
+                    .into_iter()
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn replied(&self, request: String, result: ReplyResult) -> Vec<Step> {
+        let mut state = self.state();
+        let State {
+            link,
+            reply_requests,
+            ..
+        } = &mut *state;
+        let Link::Secured(session) = link else {
+            return Vec::new();
+        };
+        let Some(id) = reply_requests
+            .iter()
+            .position(|id| id.as_str() == request)
+            .and_then(|index| reply_requests.remove(index))
+        else {
+            return Vec::new();
+        };
+        replied_frame(session, id, result).into_iter().collect()
     }
 
     pub fn unacknowledged(&self) -> u32 {

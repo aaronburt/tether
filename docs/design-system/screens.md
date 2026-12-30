@@ -72,7 +72,7 @@ Pictures from the device tests on a small emulator screen.
 | --- | --- |
 | Allow access | Explain why and open Android's notification access setting |
 | Scan | Read the code on the PC |
-| Home | See each PC's link, pair, send a test, switch ringing, location, media controls and call log on or off, reach the app choice |
+| Home | See each PC's link, pair, send a test, switch ringing, location, replies, media controls and call log on or off, reach the app choice |
 | Apps to mirror | Choose apps, or all of them |
 | Unpair sheet | Confirm removing a PC |
 

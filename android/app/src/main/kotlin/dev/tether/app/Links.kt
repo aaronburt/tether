@@ -7,12 +7,15 @@ import android.net.NetworkCapabilities
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.OkHttpClient
+import uniffi.tether_core.CallAction
 import uniffi.tether_core.CallEntry
+import uniffi.tether_core.CallState
 import uniffi.tether_core.DndState
 import uniffi.tether_core.FindState
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
 import uniffi.tether_core.PhoneNetwork
+import uniffi.tether_core.ReplyResult
 import uniffi.tether_core.ScreenControl
 import uniffi.tether_core.ScreenState
 import uniffi.tether_core.ScreenStatus
@@ -34,6 +37,7 @@ class Links(context: Context) {
     private val clients = mutableMapOf<String, Pair<PhoneChannel, LinkClient>>()
     private var calls: List<CallEntry> = emptyList()
     private var colors: List<UInt>? = null
+    private var repliesAllowed = false
     private var ringAllowed = false
     private var locationAllowed = false
     private var photosAllowed = false
@@ -54,9 +58,17 @@ class Links(context: Context) {
     private val locator = Locator(context)
     private val dnd = DndController(context) { shareDnd(it) }
 
+    private val calling = CallController(
+        appContext,
+        canSilence = { notificationForwarder != null },
+        silenceRinger = { on -> notificationForwarder?.silenceCalls(on) == true },
+    ) { shareCall(it) }
+
     val ringing: Boolean get() = ringer.ringing
 
     fun dndState(): DndState = dnd.state()
+
+    fun callState(): CallState = calling.state()
 
     init {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -114,6 +126,16 @@ class Links(context: Context) {
                 readActiveNotifications = { reply ->
                     main.execute { reply(notificationForwarder?.activeForMirroring()) }
                 },
+                reply = { key, time, text, answer ->
+                    main.execute {
+                        val result = if (clients[id]?.first === channel && choices.allowReply) {
+                            notificationForwarder?.reply(key, time, text) ?: ReplyResult.FAILED
+                        } else {
+                            ReplyResult.OFF
+                        }
+                        answer(result)
+                    }
+                },
                 ring = { on ->
                     main.execute { if (on) ringer.start() else ringer.stop() }
                 },
@@ -123,6 +145,16 @@ class Links(context: Context) {
                     main.execute {
                         if (clients[id]?.first === channel && statuses.value[id] == Status.Connected) {
                             media.control(session, action)
+                        }
+                    }
+                },
+                callControl = { call, action ->
+                    main.execute {
+                        if (clients[id]?.first === channel && statuses.value[id] == Status.Connected) {
+                            when (action) {
+                                CallAction.DECLINE -> calling.decline(call)
+                                CallAction.SILENCE -> calling.silence(call)
+                            }
                         }
                     }
                 },
@@ -144,11 +176,13 @@ class Links(context: Context) {
                 }
             }
             clients[id] = channel to client
+            client.allowReplies(repliesAllowed)
             if (calls.isNotEmpty()) client.setCalls(calls)
             colors?.let(client::setColors)
             phoneStatus.current?.let(client::setPhoneStatus)
             client.setFind(find())
             client.setDnd(dnd.state())
+            client.setCall(calling.state())
             media.current?.let(client::setMedia)
             client.setScreen(screenStateFor(id))
             client.setPhotos(photosAllowed)
@@ -187,9 +221,20 @@ class Links(context: Context) {
         if (allow) photos.watch { each { it.photosChanged() } } else photos.unwatch()
     }
 
+    @Synchronized
+    fun allowReplies(allow: Boolean) {
+        repliesAllowed = allow
+        clients.values.forEach { it.second.allowReplies(allow) }
+    }
+
+    fun replyable(key: String, time: Long, replyable: Boolean) =
+        each { it.replyable(key, time, replyable) }
+
     fun allowDnd(allow: Boolean) = dnd.setAllowed(allow)
 
     fun refreshDnd() = dnd.publish()
+
+    fun allowCallControl(allow: Boolean) = calling.setAllowed(allow)
 
     fun refreshMedia() {
         if (choices.allowMedia && notificationForwarder != null && hasActiveClients()) {
@@ -381,6 +426,11 @@ class Links(context: Context) {
     @Synchronized
     private fun shareDnd(state: DndState) {
         clients.values.forEach { it.second.setDnd(state) }
+    }
+
+    @Synchronized
+    private fun shareCall(state: CallState) {
+        clients.values.forEach { it.second.setCall(state) }
     }
 
     private fun find() = FindState(ringAllowed, ringer.ringing, locationAllowed)

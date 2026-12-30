@@ -6,15 +6,16 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
-    CALLS, COLORS, CallEntry, CallKind, ClientRequest, DND, DndState, FindState, ICONS, Initiator,
-    KeyPair, LOCATION, LinkState, LocationFix, MAX_SCREEN_CHUNK, Message, Notification,
-    PHONE_STATUS, PHOTO_CHUNK, PHOTO_WINDOW, PROTOCOL_VERSION, PhoneChannel, PhoneNetwork,
-    PhoneStatus, Photo, PowerState, Refusal, RelayEvent, Role, SCREEN, ScreenControl,
-    ScreenFrameChunk, ScreenState, ScreenStatus, Secret, SetupKey, Step, generate_phone_keys,
+    CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallKind, CallState, ClientRequest, DND,
+    DndState, FindState, ICONS, IncomingCall, Initiator, KeyPair, LOCATION, LinkState, LocationFix,
+    MAX_SCREEN_CHUNK, Message, Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK,
+    PHOTO_WINDOW, PROTOCOL_VERSION, PhoneChannel, PhoneNetwork, PhoneStatus, Photo, PowerState,
+    Refusal, RelayEvent, ReplyResult, Role, SCREEN, ScreenControl, ScreenFrameChunk, ScreenState,
+    ScreenStatus, Secret, SetupKey, Step, generate_phone_keys,
 };
 use tether_link::{
-    FindCommand, LinkError, Pairing, PhotoCommand, PhotoUpdate, ScreenCommand, Status, TestPhone,
-    Timing, Update, run, run_service,
+    FindCommand, LinkError, Pairing, PhotoCommand, PhotoUpdate, ReplyCommand, ScreenCommand,
+    Status, TestPhone, Timing, Update, run, run_service,
 };
 use tether_relay::{Limits, Relay};
 use tokio::{
@@ -348,7 +349,7 @@ impl Handset {
                     }
                 };
                 assert!(
-                    welcomed.len() == 3
+                    welcomed.len() == 4
                         && welcomed
                             .iter()
                             .all(|step| matches!(step, Step::Send { .. }))
@@ -369,16 +370,18 @@ impl Handset {
                 Step::Changed { .. }
                 | Step::Dismiss { .. }
                 | Step::PullNotifications { .. }
+                | Step::Reply { .. }
                 | Step::Ring { .. }
                 | Step::Locate { .. }
                 | Step::MediaControl { .. }
                 | Step::SetDnd { .. }
+                | Step::CallControl { .. }
                 | Step::StartScreen
                 | Step::StopScreen
                 | Step::ScreenControl { .. }
-                | Step::Named { .. }
                 | Step::PullPhotos { .. }
-                | Step::ReadPhoto { .. } => {}
+                | Step::ReadPhoto { .. }
+                | Step::Named { .. } => {}
                 Step::Reconnect => panic!("asked to reconnect"),
             }
         }
@@ -439,7 +442,7 @@ async fn clear_all_reaches_the_phone_in_order_and_expires_on_disconnect() {
     desktop.until(Status::Secured).await;
     handset.answer_pull(None).await;
     let items: Vec<_> = (0..200)
-        .map(|time| tether_core::NotificationRef {
+        .map(|time| NotificationRef {
             key: format!("key-{time}"),
             time,
         })
@@ -492,7 +495,7 @@ async fn desktop_pulls_on_connect_and_reload_and_accounts_for_an_empty_phone() {
     refresh.send(()).await.unwrap();
     assert!(matches!(desktop.next().await, Update::SyncStarted));
     let request = handset.next_pull().await;
-    let cleared = tether_core::NotificationRef {
+    let cleared = NotificationRef {
         key: initial.key.clone(),
         time: initial.time,
     };
@@ -1298,6 +1301,162 @@ async fn screen_ignores_unnegotiated_and_non_live_messages() {
         }
     };
     assert!(matches!(reply, Message::Ack { of, .. } if of == *colors.id()));
+}
+
+fn ringing_call(call: u32) -> CallState {
+    CallState {
+        available: true,
+        incoming: Some(IncomingCall {
+            call,
+            number: "555-0142".into(),
+            name: "Alex".into(),
+            can_decline: true,
+            can_silence: true,
+            silenced: false,
+        }),
+    }
+}
+
+#[tokio::test]
+async fn a_desktop_declines_only_the_ringing_call() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    channel.set_call(ringing_call(3));
+    let mut handset = Handset::connect(channel.clone()).await;
+    let control = loop {
+        if let Update::CallControl(control) = desktop.next().await {
+            break control;
+        }
+    };
+    loop {
+        if let Update::CallState(state) = desktop.next().await {
+            assert_eq!(state, ringing_call(3));
+            break;
+        }
+    }
+    handset.answer_pull(None).await;
+
+    control.send((2, CallAction::Decline)).await.unwrap();
+    control.send((3, CallAction::Silence)).await.unwrap();
+    let wanted = vec![Step::CallControl {
+        call: 3,
+        action: CallAction::Silence,
+    }];
+    loop {
+        let steps = handset.turn().await;
+        if !steps.is_empty() {
+            assert_eq!(steps, wanted);
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn call_state_is_ignored_unless_negotiated() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![COLORS.into()]).await;
+    assert!(
+        matches!(welcome, Message::Welcome { features, .. } if !features.iter().any(|f| f == CALL_CONTROL))
+    );
+    let unsolicited = Message::call_state(ringing_call(1)).unwrap();
+    phone
+        .socket
+        .send(Frame::binary(phone.session.send(&unsolicited).unwrap()))
+        .await
+        .unwrap();
+    phone
+        .deliver(&Message::phone_colors(vec![1]).unwrap())
+        .await;
+    loop {
+        match desktop.next().await {
+            Update::CallState(_) | Update::CallControl(_) => {
+                panic!("accepted unnegotiated call control")
+            }
+            Update::Colors(_) => break,
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_reply_reaches_the_phone_and_its_outcome_comes_back() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    channel.allow_replies(true);
+    let mut handset = Handset::connect(channel.clone()).await;
+    handset.answer_pull(None).await;
+    let sender = loop {
+        if let Update::Replies(sender) = desktop.next().await {
+            break sender;
+        }
+    };
+    handset
+        .perform(&channel.set_replyable("chat".into(), 5, true))
+        .await;
+    loop {
+        if let Update::Replyable {
+            key,
+            time,
+            replyable,
+        } = desktop.next().await
+        {
+            assert_eq!((key.as_str(), time, replyable), ("chat", 5, true));
+            break;
+        }
+    }
+    let target = NotificationRef {
+        key: "chat".into(),
+        time: 5,
+    };
+    for (time, expected) in [(5, ReplyResult::Sent), (4, ReplyResult::Gone)] {
+        let target = NotificationRef {
+            time,
+            ..target.clone()
+        };
+        sender
+            .send(ReplyCommand {
+                target: target.clone(),
+                text: "see you".into(),
+            })
+            .await
+            .unwrap();
+        let steps = handset.turn().await;
+        if let [Step::Reply { request, text, .. }] = steps.as_slice() {
+            assert_eq!(text, "see you");
+            let steps = channel.replied(request.clone(), ReplyResult::Sent);
+            handset.perform(&steps).await;
+        }
+        loop {
+            if let Update::Replied {
+                target: answered,
+                result,
+            } = desktop.next().await
+            {
+                assert_eq!((answered, result), (target, Some(expected)));
+                break;
+            }
+        }
+    }
+    sender
+        .send(ReplyCommand {
+            target: target.clone(),
+            text: " ".into(),
+        })
+        .await
+        .unwrap();
+    loop {
+        if let Update::Replied { result, .. } = desktop.next().await {
+            assert_eq!(result, Some(ReplyResult::Failed));
+            break;
+        }
+    }
 }
 
 #[tokio::test]

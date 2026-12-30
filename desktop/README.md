@@ -76,6 +76,17 @@ app, the sidebar shows the connection state alone.
   Tether remembers your sidebar, grouping and compact display choices.
   On normal exit it saves the window size, position and maximized state.
 
+## Replying
+
+Turn on **Allow replies from PCs** in Tether on Android. Hover over a
+notification that can be answered, click the reply arrow, type and press
+**Enter**. **Escape** closes the box.
+
+Tether keeps your text and says so if a reply couldn't be sent, for example
+because the notification has gone from the phone. If it couldn't confirm the
+result, check the phone before sending again. Privacy mode hides the reply
+button.
+
 ## Phone alerts and privacy
 
 Hover over Tether in the Windows tray or open its menu to see the phone's
@@ -107,6 +118,12 @@ the sidebar shows its title, artist and artwork if available. Use the buttons
 to play, pause, skip tracks or change the player's output volume. Unsupported
 actions are disabled. Play or pause remains available in the collapsed sidebar.
 Both apps need a version with media support.
+
+## Incoming calls
+
+With **Allow call control** on in the Android app, a ringing phone shows a
+banner in the window and a Windows pop-up. **Silence** stops the ringing sound
+and vibration, and **Decline** ends the call.
 
 ## Tray shortcuts
 

@@ -1,8 +1,9 @@
 use proptest::prelude::*;
 use tether_core::{
-    CallEntry, CallKind, ChannelId, DndState, Error, Initiator, KeyPair, MAX_FRAME,
-    MAX_SCREEN_CHUNK, Message, Notification, PhoneNetwork, PhoneStatus, PowerState, Responder,
-    ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, Secret, Session, core_self_test,
+    CallAction, CallEntry, CallKind, CallState, ChannelId, DndState, Error, IncomingCall,
+    Initiator, KeyPair, MAX_FRAME, MAX_SCREEN_CHUNK, Message, Notification, PhoneNetwork,
+    PhoneStatus, PowerState, Responder, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus,
+    Secret, Session, core_self_test,
 };
 
 struct Desktop {
@@ -268,6 +269,10 @@ fn each_side_may_only_send_its_own_message_types() {
     assert_eq!(link.phone.send(&dnd_set), Err(Error::InvalidMessage));
     let dnd_state = Message::dnd_state(DndState::default()).unwrap();
     assert_eq!(link.desktop.send(&dnd_state), Err(Error::InvalidMessage));
+    let decline = Message::call_control(1, CallAction::Decline).unwrap();
+    assert_eq!(link.phone.send(&decline), Err(Error::InvalidMessage));
+    let call_state = Message::call_state(CallState::default()).unwrap();
+    assert_eq!(link.desktop.send(&call_state), Err(Error::InvalidMessage));
     let screen_start = Message::screen_start().unwrap();
     assert_eq!(link.phone.send(&screen_start), Err(Error::InvalidMessage));
     let screen_stop = Message::screen_stop().unwrap();
@@ -395,6 +400,46 @@ fn dnd_tampering_replay_and_plaintext_absence_are_enforced() {
     }
     assert_eq!(link.desktop.receive(&state_frame).unwrap(), state);
     assert_eq!(link.desktop.receive(&state_frame), Err(Error::Decrypt));
+}
+
+#[test]
+fn call_control_tampering_replay_and_plaintext_absence_are_enforced() {
+    let phone = KeyPair::generate().unwrap();
+    let desktop = Desktop::new();
+    let decline = Message::call_control(1, CallAction::Decline).unwrap();
+    let state = Message::call_state(CallState {
+        available: true,
+        incoming: Some(IncomingCall {
+            call: 1,
+            number: "555-0142".into(),
+            name: "Secret Caller".into(),
+            can_decline: true,
+            can_silence: true,
+            silenced: false,
+        }),
+    })
+    .unwrap();
+
+    let mut link = connect(&phone, &desktop);
+    let mut altered = link.desktop.send(&decline).unwrap();
+    altered[0] ^= 1;
+    assert_eq!(link.phone.receive(&altered), Err(Error::Decrypt));
+
+    let mut link = connect(&phone, &desktop);
+    let frame = link.desktop.send(&decline).unwrap();
+    for phrase in ["call.control", "decline"] {
+        assert!(!contains(&frame, phrase.as_bytes()), "{phrase}");
+    }
+    assert_eq!(link.phone.receive(&frame).unwrap(), decline);
+    assert_eq!(link.phone.receive(&frame), Err(Error::Decrypt));
+
+    let mut link = connect(&phone, &desktop);
+    let frame = link.phone.send(&state).unwrap();
+    for phrase in ["call.state", "555-0142", "Secret Caller", "can_decline"] {
+        assert!(!contains(&frame, phrase.as_bytes()), "{phrase}");
+    }
+    assert_eq!(link.desktop.receive(&frame).unwrap(), state);
+    assert_eq!(link.desktop.receive(&frame), Err(Error::Decrypt));
 }
 
 #[test]
