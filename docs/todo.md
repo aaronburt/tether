@@ -67,7 +67,7 @@ What it needs before it can replace the current app is in
 | --- | --- | --- |
 | **Show sensitive notifications**, in the **Dangerous** menu, uses Shizuku so two-factor codes are mirrored, off until confirmed | Partly | Built. CI grants and removes the access with the same command and checks what the listener receives on an emulator; it does not run Shizuku |
 | On a real phone, turn it on and off through Shizuku and receive a real sign-in code on a PC | Open | Requires real hardware |
-| Copy a sign-in code from the list and the pop-up in the native Windows app | Partly | Built. Tests cover which text counts as a code. CI presses the button in the list and reads the clipboard. Try the pop-up's button and real codes on a PC |
+| Copy a sign-in code from the list in the native Windows app | Partly | Built. Tests cover which text counts as a code. CI presses the button and reads the clipboard. Not tried in the list with a real code. Windows 11 adds its own button to pop-ups, seen on the owner's PC on 2026-12-30 |
 
 ## Recent photos
 

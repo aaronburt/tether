@@ -6,10 +6,7 @@ use tether_core::IncomingCall;
 
 use crate::AppHandle;
 #[cfg(windows)]
-use crate::{clipboard, host::Identity};
-
-#[cfg(windows)]
-const COPY: &str = "copy";
+use crate::host::Identity;
 
 #[cfg(windows)]
 pub fn register(identity: &Identity, icon: Option<&Path>) {
@@ -58,24 +55,18 @@ pub fn ring(app: &AppHandle, caller: &str, incoming: &IncomingCall) {
 pub fn ring(_: &AppHandle, _: &str, _: &IncomingCall) {}
 
 #[cfg(windows)]
-pub fn show(app: &AppHandle, title: &str, body: &str, logo: Option<&Path>, code: Option<String>) {
+pub fn show(app: &AppHandle, title: &str, body: &str, logo: Option<&Path>) {
     use tauri_winrt_notification::{IconCrop, Toast};
 
     let handle = app.clone();
     let mut toast = Toast::new(&app.identity().id)
         .title(title)
         .text1(body)
-        .sound(None);
-    if let Some(code) = &code {
-        toast = toast.add_button(&format!("Copy {code}"), COPY);
-    }
-    toast = toast.on_activated(move |action| {
-        let wanted = code.as_ref().filter(|_| action.as_deref() == Some(COPY));
-        if !wanted.is_some_and(|code| clipboard::copy(code).is_ok()) {
+        .sound(None)
+        .on_activated(move |_| {
             crate::show(&handle);
-        }
-        Ok(())
-    });
+            Ok(())
+        });
     if let Some(logo) = logo {
         toast = toast.icon(logo, IconCrop::Square, "");
     }
@@ -83,4 +74,4 @@ pub fn show(app: &AppHandle, title: &str, body: &str, logo: Option<&Path>, code:
 }
 
 #[cfg(not(windows))]
-pub fn show(_: &AppHandle, _: &str, _: &str, _: Option<&Path>, _: Option<String>) {}
+pub fn show(_: &AppHandle, _: &str, _: &str, _: Option<&Path>) {}
