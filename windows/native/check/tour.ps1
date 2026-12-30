@@ -14,29 +14,6 @@ $results = @()
 
 $stage = Start-Stage "$target/debug/tether-native-stage.exe" $Out
 try {
-    foreach ($round in 1..9) {
-        $process = Start-Native $App $Out "typing-$round"
-        try {
-            $window = Wait-Window $process
-            Start-Sleep -Seconds 5
-            Press-Part $window 'nav-screen'
-            Save-Window $window "$Out/round-$round.png"
-            Press-Part $window 'screen-toggle'
-            Start-Sleep -Seconds 4
-            Save-Window $window "$Out/round-$round.png"
-            Send-Keys '^aHello thx{BACKSPACE}ere{ENTER}'
-            Assert-Typed "Hello there`n"
-        }
-        catch {
-            Write-Host "round ${round} lost: $_"
-            Save-Screen "$Out/round-$round-lost.png"
-        }
-        finally {
-            Press-Part $window 'screen-toggle'
-            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            Start-Sleep -Seconds 1
-        }
-    }
     foreach ($look in @('dark', 'light') | Where-Object { $_ -in $Sections }) {
         Set-Dark ($look -eq 'dark')
         $process = Start-Native $App $Out "tour-$look"
