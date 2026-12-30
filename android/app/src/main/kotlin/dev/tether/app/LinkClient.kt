@@ -14,6 +14,7 @@ import uniffi.tether_core.LinkState
 import uniffi.tether_core.LocationFix
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
+import uniffi.tether_core.PhoneStatus
 import uniffi.tether_core.ScreenControl
 import uniffi.tether_core.ScreenState
 import uniffi.tether_core.Step
@@ -67,6 +68,8 @@ class LinkClient(
     fun setCalls(calls: List<CallEntry>) = run { perform(channel.setCalls(calls)) }
 
     fun setColors(colors: List<UInt>) = run { perform(channel.setColors(colors)) }
+
+    fun setPhoneStatus(status: PhoneStatus) = run { perform(channel.setPhoneStatus(status)) }
 
     fun setFind(find: FindState) = run { perform(channel.setFind(find)) }
 

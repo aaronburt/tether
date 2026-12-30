@@ -8,11 +8,13 @@ use futures_util::{SinkExt, StreamExt};
 use tether_core::{
     CALLS, COLORS, CallEntry, CallKind, ClientRequest, DND, DndState, FindState, ICONS, Initiator,
     KeyPair, LOCATION, LinkState, LocationFix, MAX_SCREEN_CHUNK, Message, Notification,
-    PROTOCOL_VERSION, PhoneChannel, Refusal, RelayEvent, Role, SCREEN, ScreenControl,
-    ScreenFrameChunk, ScreenState, ScreenStatus, Secret, SetupKey, Step, generate_phone_keys,
+    PHONE_STATUS, PROTOCOL_VERSION, PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, Refusal,
+    RelayEvent, Role, SCREEN, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, Secret,
+    SetupKey, Step, generate_phone_keys,
 };
 use tether_link::{
     FindCommand, LinkError, Pairing, ScreenCommand, Status, TestPhone, Timing, Update, run,
+    run_service,
 };
 use tether_relay::{Limits, Relay};
 use tokio::{
@@ -722,6 +724,68 @@ async fn desktop_negotiates_colors_and_reports_them() {
             break;
         }
     }
+}
+
+#[tokio::test]
+async fn desktop_only_reports_negotiated_phone_status_and_does_not_ack_it() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let reading = PhoneStatus {
+        name: "Example phone".into(),
+        battery: Some(0),
+        power: PowerState::Charging,
+        network: PhoneNetwork::Mobile,
+    };
+    let message = Message::phone_status(reading.clone()).unwrap();
+    for negotiated in [false, true] {
+        let mut offered = vec![COLORS.to_string()];
+        if negotiated {
+            offered.push(PHONE_STATUS.into());
+        }
+        let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, offered.clone()).await;
+        assert!(matches!(welcome, Message::Welcome { features, .. } if features == offered));
+        let frame = phone.session.send(&message).unwrap();
+        phone.socket.send(Frame::binary(frame)).await.unwrap();
+        phone
+            .deliver(&Message::phone_colors(vec![1]).unwrap())
+            .await;
+        let mut seen = Vec::new();
+        loop {
+            match desktop.next().await {
+                Update::PhoneStatus(status) => seen.push(status),
+                Update::Colors(_) => break,
+                _ => {}
+            }
+        }
+        if negotiated {
+            assert_eq!(seen, std::slice::from_ref(&reading));
+        } else {
+            assert!(seen.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn service_does_not_request_phone_status() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let (sender, updates) = mpsc::channel(16);
+    let _service = Running {
+        updates,
+        task: tokio::spawn(run_service(
+            "Agent",
+            pairing.clone(),
+            sender,
+            Timing::default(),
+        )),
+    };
+    let keys = KeyPair::generate().unwrap();
+    let (_, welcome) =
+        RawPhone::connect(&pairing, &keys, vec![PHONE_STATUS.into(), CALLS.into()]).await;
+    assert!(matches!(welcome, Message::Welcome { features, .. }
+        if features.contains(&CALLS.to_string()) && !features.contains(&PHONE_STATUS.to_string())));
 }
 
 #[tokio::test]

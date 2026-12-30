@@ -26,7 +26,7 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_window_state::StateFlags;
 use tether_core::{
     CallKind, DndState, FindState, LocationFix, MAX_CALLS, MAX_NOTIFICATIONS, Notification,
-    NotificationRef, ScreenControl, ScreenState, ScreenStatus, SetupKey,
+    NotificationRef, PhoneStatus, ScreenControl, ScreenState, ScreenStatus, SetupKey,
 };
 use tether_link::{
     FindCommand, Pairing, ScreenCommand, Status, Timing, Update, describe,
@@ -279,6 +279,7 @@ struct Inner {
     finding: Finding,
     dnd: DndControl,
     screen: ScreenSession,
+    phone_status: Option<PhoneStatus>,
     colors: Vec<u32>,
     icons: HashMap<String, icons::Icon>,
     update: Option<String>,
@@ -312,6 +313,7 @@ struct View {
     find: FindView,
     dnd: DndView,
     screen: ScreenView,
+    phone_status: Option<PhoneStatus>,
     colors: Vec<String>,
     icons: HashMap<String, String>,
     update: Option<String>,
@@ -357,6 +359,7 @@ fn view_of(app: &AppHandle) -> View {
         find: inner.finding.view(),
         dnd: inner.dnd.view(),
         screen: inner.screen.view(),
+        phone_status: inner.phone_status.clone(),
         colors: inner
             .colors
             .iter()
@@ -407,6 +410,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             Update::Status(status) => {
                 if status != Status::Secured {
                     inner.dismissals = None;
+                    inner.phone_status = None;
                     inner.sync = SyncStatus::Unsupported;
                     inner.finding.disconnected();
                     inner.dnd.disconnected();
@@ -461,6 +465,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 }
             }
             Update::Colors(colors) => inner.colors = colors,
+            Update::PhoneStatus(status) => inner.phone_status = Some(status),
             Update::Finder(sender) => inner.finding.commands = Some(sender),
             Update::Find(state) => {
                 if !state.location {

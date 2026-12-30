@@ -11,6 +11,23 @@ const STATUS = {
   refused: "Refused",
 };
 
+const POWER = {
+  charging: "Charging",
+  full: "Full",
+  on_battery: "On battery",
+  not_charging: "Not charging",
+  unknown: "Unknown",
+};
+
+const NETWORK = {
+  wifi: "Wi-Fi",
+  mobile: "Mobile",
+  ethernet: "Ethernet",
+  vpn: "VPN",
+  other: "Other",
+  unknown: "Unknown",
+};
+
 const CALL_KIND = {
   incoming: "Incoming",
   outgoing: "Outgoing",
@@ -129,6 +146,44 @@ function detail() {
   if (view.link === "waiting") return view.paired ? "Your phone isn't connected" : "No phone paired yet";
   if (view.link === "connecting") return "Reaching your relay";
   return view.detail;
+}
+
+function showPhoneStatus() {
+  const phone = view.paired && view.link === "secured" ? view.phone_status : null;
+  const connection = STATUS[view.link] + " · " + detail();
+  const level = phone?.battery;
+  const power = POWER[phone?.power] ?? POWER.unknown;
+  const network = NETWORK[phone?.network] ?? NETWORK.unknown;
+  const percent = level == null ? "—" : level + "%";
+  const summary = phone
+    ? [
+        phone.name,
+        connection,
+        level == null ? "Battery unknown" : percent,
+        power === POWER.unknown ? "Power unknown" : power,
+        network === NETWORK.unknown ? "Network unknown" : network,
+      ].join(" · ")
+    : connection;
+
+  byId("dot").dataset.link = view.link;
+  byId("status").textContent = phone?.name ?? STATUS[view.link];
+  byId("status").title = phone?.name ?? "";
+  byId("detail").textContent = phone ? "Connected · Encrypted" : detail();
+  byId("detail").title = detail();
+  byId("avatar").title = summary;
+  byId("avatar").setAttribute("aria-description", summary);
+  paint(view.colors);
+
+  byId("phone-readings").hidden = !phone;
+  byId("phone-readings").title = phone ? summary : "";
+  byId("battery-level").textContent = phone ? percent : "";
+  byId("battery-fill").setAttribute("width", (level ?? 0) * 13 / 100);
+  byId("battery").classList.toggle("charging", phone?.power === "charging" || phone?.power === "full");
+  byId("battery").classList.toggle("low", level != null && level <= 20);
+  byId("power-state").textContent = phone ? power : "";
+  byId("network-type").textContent = phone ? network : "";
+  const icon = phone?.network === "wifi" || phone?.network === "mobile" ? phone.network : "network";
+  byId("network-icon").setAttribute("href", "#i-" + icon);
 }
 
 function relayState() {
@@ -278,11 +333,7 @@ function render(next) {
 
   byId("nav-home-label").textContent = view.qr ? "Pair your phone" : "Notifications";
   byId("nav-home-icon").setAttribute("href", view.qr ? "#i-phone" : "#i-bell");
-  byId("dot").dataset.link = view.link;
-  byId("status").textContent = STATUS[view.link];
-  paint(view.colors);
-  byId("detail").textContent = detail();
-  byId("detail").title = detail();
+  showPhoneStatus();
 
   const source = view.qr ? `data:image/svg+xml,${encodeURIComponent(view.qr)}` : "";
   if (byId("qr").getAttribute("src") !== source) byId("qr").setAttribute("src", source);
@@ -293,7 +344,6 @@ function render(next) {
     button.title = label;
     button.setAttribute("aria-label", label);
   }
-  byId("avatar").title = STATUS[view.link] + " · " + detail();
   byId("connection-detail").textContent = detail();
   renderInbox();
 

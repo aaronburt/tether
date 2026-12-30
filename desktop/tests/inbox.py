@@ -51,6 +51,62 @@ def load_ui(page):
     page.goto("http://localhost/index.html")
 
 
+def check_phone_status(page):
+    readings = page.locator("#phone-readings")
+    avatar = page.locator("#avatar")
+    level = page.locator("#battery-level")
+    expect(readings).to_be_hidden()
+    expect(page.locator("#status")).to_have_text("Connected")
+    expect(page.locator("#detail")).to_have_text("End-to-end encrypted")
+    page.evaluate('''state.phone_status = {
+        name: "Example <phone>", battery: 64, power: "charging", network: "wifi"
+    }; send()''')
+    expect(readings).to_be_visible()
+    expect(page.locator("#status")).to_have_text("Example <phone>")
+    expect(level).to_have_text("64%")
+    expect(page.locator("#power-state")).to_have_text("Charging")
+    expect(page.locator("#network-type")).to_have_text("Wi-Fi")
+    expect(page.locator("#network-icon")).to_have_attribute("href", "#i-wifi")
+    expect(page.locator("#battery.charging")).to_be_visible()
+    page.click("#collapse")
+    expect(level).to_be_visible()
+    expect(page.locator("#network")).to_be_hidden()
+    page.evaluate('Object.assign(state.phone_status, {battery: 0, power: "on_battery", network: "mobile"}); send()')
+    expect(level).to_have_text("0%")
+    expect(page.locator("#battery.low")).to_be_visible()
+    summary = "Example <phone> · Connected · End-to-end encrypted · 0% · On battery · Mobile"
+    expect(avatar).to_have_attribute("title", summary)
+    expect(avatar).to_have_attribute("aria-description", summary)
+    page.click("#collapse")
+    expect(page.locator("#network-icon")).to_have_attribute("href", "#i-mobile")
+    expect(page.locator("#battery-fill")).to_have_attribute("width", "0")
+    page.evaluate('''Object.assign(state.phone_status, {
+        name: "A".repeat(128), battery: 100, power: "not_charging", network: "ethernet"
+    }); send()''')
+    expect(page.locator("#power-state")).to_have_text("Not charging")
+    expect(page.locator("#battery-fill")).to_have_attribute("width", "13")
+    expect(page.locator("#status")).to_have_attribute("title", "A" * 128)
+    assert page.locator("#sidebar").evaluate("node => node.scrollWidth === node.clientWidth")
+    assert page.locator("#battery").bounding_box()["y"] == page.locator("#network").bounding_box()["y"]
+    page.evaluate('Object.assign(state.phone_status, {battery: null, power: "unknown", network: "unknown"}); send()')
+    expect(level).to_have_text("—")
+    expect(page.locator("#network-type")).to_have_text("Unknown")
+    expect(page.locator("#battery.low")).to_have_count(0)
+    avatar.click()
+    expect(page.locator("#settings")).to_be_visible()
+    avatar.click()
+    page.evaluate('state.link = "waiting"; send()')
+    expect(readings).to_be_hidden()
+    expect(level).to_be_empty()
+    expect(page.locator("#status")).to_have_text("Waiting for phone")
+    expect(avatar).to_have_attribute("title", "Waiting for phone · Your phone isn't connected")
+    page.evaluate('state.link = "secured"; state.paired = false; send()')
+    expect(readings).to_be_hidden()
+    page.evaluate('state.paired = true; state.phone_status = null; send()')
+    expect(readings).to_be_hidden()
+    expect(page.locator("#status")).to_have_text("Connected")
+
+
 def check_inbox(page):
     def last():
         return page.evaluate("commands.at(-1)")
@@ -63,6 +119,7 @@ def check_inbox(page):
     load_ui(page)
     expect(page.locator(".notification")).to_have_count(4)
     assert last()[0] == "refresh_notifications"
+    check_phone_status(page)
     page.click("#refresh")
     assert page.evaluate("commands.filter(([name]) => name === 'refresh_notifications').length") == 2
     page.evaluate('state.sync = "syncing"; send()')

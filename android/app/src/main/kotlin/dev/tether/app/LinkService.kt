@@ -43,6 +43,7 @@ class LinkService : Service() {
         if (!hasPairings) {
             stopWatchingCalls()
             stopWatchingColors()
+            links.phoneStatus.stop()
             stopWatchingDnd()
             links.allowDnd(false)
             links.allowScreen(false, false)
@@ -55,12 +56,14 @@ class LinkService : Service() {
         links.allowScreen(choices.allowScreen, choices.allowScreenControl)
         watchDnd()
         watchColors()
+        links.phoneStatus.start()
         return START_STICKY
     }
 
     override fun onDestroy() {
         stopWatchingCalls()
         stopWatchingColors()
+        links.phoneStatus.stop()
         stopWatchingDnd()
         links.allowScreen(false, false)
         worker.shutdown()

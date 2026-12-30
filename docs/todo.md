@@ -17,6 +17,12 @@ Last updated 2026-12-30.
 Only a check on real hardware makes a hardware item Done. CI covers parts of
 several items on an emulator and with test clients, which does not replace one.
 
+## Desktop sidebar
+
+| Item | State | Notes |
+| --- | --- | --- |
+| Live phone name, battery level, charging state and network type | Partly | Protocol and sidebar tests cover updates and disconnects. Check charging, renaming and switching between Wi-Fi and mobile data on a real phone and Windows PC. |
+
 ## Notification controls
 
 | Item | State | Notes |

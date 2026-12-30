@@ -1,8 +1,9 @@
 use tether_core::{
     CALLS, COLORS, CallEntry, CallKind, ChannelId, DND, DndState, FindState, KeyPair, LOCATION,
     LinkState, LocationFix, MAX_CALLS, MAX_SCREEN_CHUNK, MAX_SCREEN_FRAME_BYTES, Message,
-    Notification, PairingCode, PhoneChannel, RING, Responder, SCREEN, SCREEN_CONTROL,
-    ScreenControl, ScreenState, ScreenStatus, Secret, Step, generate_phone_keys,
+    Notification, PHONE_STATUS, PairingCode, PhoneChannel, PhoneNetwork, PhoneStatus, PowerState,
+    RING, Responder, SCREEN, SCREEN_CONTROL, ScreenControl, ScreenState, ScreenStatus, Secret,
+    Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -184,6 +185,7 @@ fn secured(desktop: &KeyPair, code: &PairingCode, channel: &PhoneChannel) -> tet
         hello,
         Message::Hello { features, .. }
             if features.contains(&"icons".to_string()) && features.contains(&CALLS.to_string())
+            && features.contains(&PHONE_STATUS.to_string())
     ));
     session
 }
@@ -395,6 +397,70 @@ fn colors_are_sent_on_change_and_again_after_reconnecting() {
         colors_of(&received(&mut next, &answer)),
         vec![Vec::<u32>::new()]
     );
+}
+
+#[test]
+fn phone_status_sends_only_the_latest_reading_after_each_negotiation() {
+    let (desktop, code, channel) = setup();
+    let mut reading = PhoneStatus {
+        name: "Example phone".into(),
+        battery: Some(64),
+        power: PowerState::Charging,
+        network: PhoneNetwork::Wifi,
+    };
+    assert!(channel.set_phone_status(reading.clone()).is_empty());
+    let mut first = secured(&desktop, &code, &channel);
+    reading.battery = Some(65);
+    assert!(channel.set_phone_status(reading.clone()).is_empty());
+    let request = Message::welcome(vec![PHONE_STATUS.into()]).unwrap();
+    let steps = channel.received_frame(first.send(&request).unwrap());
+    assert!(matches!(received(&mut first, &steps).as_slice(),
+        [Message::PhoneStatus { status, .. }] if status == &reading));
+    assert!(channel.set_phone_status(reading.clone()).is_empty());
+    reading.network = PhoneNetwork::Mobile;
+    let steps = channel.set_phone_status(reading.clone());
+    assert!(matches!(received(&mut first, &steps).as_slice(),
+        [Message::PhoneStatus { status, .. }] if status == &reading));
+    assert_eq!(channel.unacknowledged(), 0);
+
+    let mut older = secured(&desktop, &code, &channel);
+    reading.power = PowerState::OnBattery;
+    assert!(channel.set_phone_status(reading.clone()).is_empty());
+    let skip = Message::welcome(vec![COLORS.into()]).unwrap();
+    let steps = channel.received_frame(older.send(&skip).unwrap());
+    assert!(received(&mut older, &steps).is_empty());
+    reading.battery = None;
+    assert!(channel.set_phone_status(reading.clone()).is_empty());
+    let mut next = secured(&desktop, &code, &channel);
+    let steps = channel.received_frame(next.send(&request).unwrap());
+    assert!(matches!(received(&mut next, &steps).as_slice(),
+        [Message::PhoneStatus { status, .. }] if status == &reading));
+    reading.battery = Some(101);
+    assert!(channel.set_phone_status(reading.clone()).is_empty());
+    reading.battery = None;
+    assert!(channel.set_phone_status(reading).is_empty());
+}
+
+#[test]
+fn local_phone_names_are_cleaned_and_truncated_on_character_boundaries() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    let request = Message::welcome(vec![PHONE_STATUS.into()]).unwrap();
+    channel.received_frame(session.send(&request).unwrap());
+    for (name, expected) in [
+        (" \r\n ".into(), "Android phone".into()),
+        (" Phone\n1 ".into(), "Phone1".into()),
+        ("☎".repeat(50), "☎".repeat(42)),
+    ] {
+        let steps = channel.set_phone_status(PhoneStatus {
+            name,
+            battery: None,
+            power: PowerState::Unknown,
+            network: PhoneNetwork::Unknown,
+        });
+        assert!(matches!(received(&mut session, &steps).as_slice(),
+            [Message::PhoneStatus { status, .. }] if status.name == expected));
+    }
 }
 
 const ALLOWED: FindState = FindState {

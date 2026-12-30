@@ -22,6 +22,7 @@ pub const DISMISS: &str = "dismiss";
 pub const MAX_DISMISS: usize = 16;
 pub const CALLS: &str = "calls";
 pub const COLORS: &str = "colors";
+pub const PHONE_STATUS: &str = "phone-status";
 pub const RING: &str = "ring";
 pub const LOCATION: &str = "location";
 pub const DND: &str = "dnd";
@@ -149,6 +150,54 @@ pub struct FindState {
     pub ring: bool,
     pub ringing: bool,
     pub location: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum PhoneNetwork {
+    Wifi,
+    Mobile,
+    Ethernet,
+    Vpn,
+    Other,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerState {
+    Charging,
+    Full,
+    OnBattery,
+    NotCharging,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct PhoneStatus {
+    pub name: String,
+    pub battery: Option<u8>,
+    pub power: PowerState,
+    pub network: PhoneNetwork,
+}
+
+impl PhoneStatus {
+    pub(crate) fn fit(mut self) -> Self {
+        self.name.retain(|c| !c.is_control());
+        self.name = cut(self.name.trim().to_owned(), MAX_NAME);
+        if self.name.is_empty() {
+            self.name = "Android phone".into();
+        }
+        self
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        !self.name.trim().is_empty()
+            && self.name.len() <= MAX_NAME
+            && !self.name.chars().any(char::is_control)
+            && self.battery.is_none_or(|level| level <= 100)
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, uniffi::Record)]
@@ -351,6 +400,8 @@ pub enum Message {
     },
     #[serde(rename = "phone.colors")]
     PhoneColors { id: MessageId, colors: Vec<u32> },
+    #[serde(rename = "phone.status")]
+    PhoneStatus { id: MessageId, status: PhoneStatus },
     #[serde(rename = "phone.ring")]
     PhoneRing { id: MessageId, ring: bool },
     #[serde(rename = "phone.locate")]
@@ -537,6 +588,15 @@ impl Message {
         })
     }
 
+    pub fn phone_status(status: PhoneStatus) -> Result<Self, Error> {
+        let message = Self::PhoneStatus {
+            id: MessageId::generate()?,
+            status,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
     pub fn phone_ring(ring: bool) -> Result<Self, Error> {
         Ok(Self::PhoneRing {
             id: MessageId::generate()?,
@@ -657,6 +717,7 @@ impl Message {
             | Self::AppIcon { id, .. }
             | Self::CallLogged { id, .. }
             | Self::PhoneColors { id, .. }
+            | Self::PhoneStatus { id, .. }
             | Self::PhoneRing { id, .. }
             | Self::PhoneLocate { id, .. }
             | Self::PhoneLocation { id, .. }
@@ -725,6 +786,7 @@ impl Message {
             Self::CallLogged {
                 key, number, name, ..
             } => key.len() <= MAX_KEY && number.len() <= MAX_NUMBER && name.len() <= MAX_NAME,
+            Self::PhoneStatus { status, .. } => status.is_valid(),
             Self::PhoneColors { colors, .. } => {
                 colors.len() <= MAX_COLORS && colors.iter().all(|color| *color <= MAX_RGB)
             }
@@ -968,6 +1030,50 @@ mod tests {
                 Message::decode(json.as_bytes()),
                 Err(Error::InvalidMessage),
                 "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn phone_status_round_trips_and_rejects_invalid_readings() {
+        use serde_json::json;
+
+        for battery in [None, Some(0), Some(100)] {
+            let message = Message::phone_status(PhoneStatus {
+                name: "Example phone".into(),
+                battery,
+                power: PowerState::OnBattery,
+                network: PhoneNetwork::Wifi,
+            })
+            .unwrap();
+            let bytes = message.encode().unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(json["type"], "phone.status");
+            assert_eq!(json["status"]["power"], "on_battery");
+            assert_eq!(message.sender(), Role::Phone);
+            assert_eq!(Message::decode(&bytes).unwrap(), message);
+        }
+
+        let valid = json!({
+            "type": "phone.status", "id": "0".repeat(32),
+            "status": {"name": "Example phone", "battery": 64, "power": "charging", "network": "wifi"}
+        });
+        assert!(Message::decode(valid.to_string().as_bytes()).is_ok());
+        for (field, value) in [
+            ("name", json!("   ")),
+            ("name", json!("a\nb")),
+            ("name", json!("é".repeat(MAX_NAME / 2 + 1))),
+            ("battery", json!(-1)),
+            ("battery", json!(101)),
+            ("power", json!("plugged")),
+            ("network", json!("5g")),
+            ("ssid", json!("extra")),
+        ] {
+            let mut bad = valid.clone();
+            bad["status"][field] = value;
+            assert_eq!(
+                Message::decode(bad.to_string().as_bytes()),
+                Err(Error::InvalidMessage)
             );
         }
     }

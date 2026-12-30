@@ -115,6 +115,7 @@ fields are rejected, and each side may send only its own types.
 | `app.icon` | Phone to desktop | `app`, `png` (base64, at most 32 KiB decoded) |
 | `call.logged` | Phone to desktop | `key`, `number`, `name`, `kind`, `time`, `duration` |
 | `phone.colors` | Phone to desktop | `colors` (up to 3 numbers, each `0x000000` to `0xFFFFFF`) |
+| `phone.status` | Phone to desktop | `status` with `name`, `battery`, `power` and `network` |
 | `phone.find` | Phone to desktop | `ring`, `ringing`, `location` (booleans) |
 | `phone.ring` | Desktop to phone | `ring` (start or stop) |
 | `phone.locate` | Desktop to phone | |
@@ -154,6 +155,24 @@ read from Android's `WallpaperColors`, which needs no permission. The image
 itself is never read or sent. It goes only to a desktop that asks for
 `"colors"`, again after each reconnect and when the colours change, and skips
 the retry queue. An empty list means the wallpaper reports no colours.
+
+When both peers negotiate `"phone-status"` in `hello` and `welcome`, the phone
+sends its latest `phone.status` after connecting and whenever a reading changes.
+Each update replaces the previous one. It needs no acknowledgement or retry
+queue. Each PC keeps the readings in memory and clears them on disconnect.
+The Home Assistant agent does not request this feature. Older peers can
+continue to use version 1 without it.
+
+| Field in `status` | Value |
+| --- | --- |
+| `name` | Android device name, falling back to the model or "Android phone". Nonblank, at most 128 UTF-8 bytes, no control characters |
+| `battery` | Integer from 0 to 100, or `null` if unavailable |
+| `power` | `charging`, `full`, `on_battery`, `not_charging` or `unknown` |
+| `network` | `wifi`, `mobile`, `ethernet`, `vpn`, `other` or `unknown` |
+
+Android reports its default network's transport. If a VPN also reports an
+underlying Wi-Fi, mobile or Ethernet transport, the phone prefers that
+transport. The status excludes network names, carrier names and addresses.
 
 Peers that negotiate `"notification-pull"` can restore the desktop list on
 connect, on reload or with **Refresh notifications**. Android reads notifications that are
