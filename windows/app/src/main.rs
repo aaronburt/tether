@@ -1,0 +1,57 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod bridge;
+#[allow(dead_code)]
+mod glyphs;
+mod inbox;
+mod parts;
+mod sidebar;
+mod theme;
+mod tray;
+mod window;
+
+use std::{path::PathBuf, process::ExitCode};
+
+use tether_native_engine::Identity;
+use windows_reactor::App;
+
+pub struct Start {
+    pub identity: Identity,
+    pub icon: PathBuf,
+    pub hidden: bool,
+}
+
+fn profile() -> Option<String> {
+    let mut words = std::env::args().skip(1);
+    words.find(|word| word == "--profile")?;
+    Some(words.next().unwrap_or_default())
+}
+
+fn main() -> ExitCode {
+    let identity = match Identity::new(profile().as_deref()) {
+        Ok(identity) => identity,
+        Err(problem) => {
+            eprintln!("{problem}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if !bridge::open(&identity.id) {
+        return ExitCode::SUCCESS;
+    }
+    let icon = std::env::current_exe()
+        .unwrap_or_default()
+        .with_file_name("icons")
+        .join("icon.ico");
+    let start = Start {
+        identity,
+        icon,
+        hidden: std::env::args().any(|word| word == "--minimized"),
+    };
+    match App::run_application::<tray::Tray>(start) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(problem) => {
+            eprintln!("Tether could not start: {problem}");
+            ExitCode::FAILURE
+        }
+    }
+}

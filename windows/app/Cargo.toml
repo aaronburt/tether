@@ -1,0 +1,30 @@
+[package]
+name = "tether-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tether-core = { path = "../../core" }
+tether-native-engine = { path = "../engine" }
+windows-reactor = { path = "../.reactor/crates/libs/reactor" }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+windows-reactor-setup = { path = "../.reactor/crates/libs/reactor-setup" }
+winresource = "0.1"
+
+[lints]
+workspace = true

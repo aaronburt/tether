@@ -1,0 +1,19 @@
+[package]
+name = "tether-native-stage"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+axum = "0.8"
+futures-util = { version = "0.3", features = ["sink"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+tether-core = { path = "../../core" }
+tether-link = { path = "../../desktop/link" }
+tether-native-engine = { path = "../engine" }
+tether-relay = { path = "../../server" }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-tungstenite = "0.30"
+
+[lints]
+workspace = true

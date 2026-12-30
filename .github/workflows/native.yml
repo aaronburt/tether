@@ -1,0 +1,76 @@
+name: Native Windows app
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - windows/**
+      - .github/workflows/native.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+    working-directory: windows
+
+jobs:
+  test:
+    name: Check and test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - run: ./fetch-reactor.sh
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows
+      - run: cargo fmt -p tether-native -p tether-native-engine -p tether-native-stage --check
+      - run: cargo clippy --locked --no-deps -p tether-native -p tether-native-engine -p tether-native-stage --all-targets -- -D warnings
+      - run: cargo test --locked -p tether-native -p tether-native-engine -p tether-native-stage
+
+  screens:
+    name: Build, picture and measure
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install stable --profile minimal
+      - run: ./fetch-reactor.sh
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows
+      - run: cargo build --locked --release -p tether-native
+      - run: cargo build --locked -p tether-native-stage
+      - name: Download the released app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "desktop-v$(<synced-with-version)" --pattern '*-setup.exe' --output target/released-setup.exe
+      - name: Picture and measure both apps
+        shell: pwsh
+        run: ./check/compare.ps1 -Out target/check
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: native-screens
+          path: windows/target/check
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tether-native
+          path: |
+            windows/target/release
+            !windows/target/release/.*
+            !windows/target/release/build/**
+            !windows/target/release/deps/**
+            !windows/target/release/examples/**
+            !windows/target/release/incremental/**
+            !windows/target/release/*.d
+            !windows/target/release/*.pdb
