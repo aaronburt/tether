@@ -1,7 +1,10 @@
 use serde_json::{Value, json};
-use tether_core::{CallEntry, DndState, FindState, LocationFix, Notification};
+use tether_core::{
+    CallEntry, DndState, FindState, LocationFix, Notification, PhoneStatus, PowerState,
+};
 
 pub const DISCOVERY: &str = "homeassistant";
+const UNKNOWN: &str = "None";
 const AGENT_TOPIC: &str = "tether/agent";
 pub const LOCATION_MINUTES: std::ops::RangeInclusive<u32> = 1..=1440;
 
@@ -141,6 +144,16 @@ impl Device {
                 "payload_on": "online",
                 "payload_off": "offline",
             })),
+            "battery": self.component("sensor", "battery", "Battery", &[], json!({
+                "device_class": "battery",
+                "state_class": "measurement",
+                "unit_of_measurement": "%",
+                "state_topic": self.topic("battery/level"),
+            })),
+            "charging": self.component("binary_sensor", "charging", "Charging", &[], json!({
+                "device_class": "battery_charging",
+                "state_topic": self.topic("battery/charging"),
+            })),
             "ring": { "p": "button" },
             "stop": { "p": "button" },
             "ringer": self.component("switch", "ringer", "Ring phone", &["phone", "ring/available"], json!({
@@ -205,6 +218,21 @@ impl Device {
 
     pub fn phone(&self, connected: bool) -> Publish {
         state(self.topic("phone"), online(connected))
+    }
+
+    pub fn battery(&self, status: &PhoneStatus) -> [Publish; 2] {
+        let level = status
+            .battery
+            .map_or_else(|| UNKNOWN.into(), |level| level.to_string());
+        let charging = match status.power {
+            PowerState::Charging | PowerState::Full => on(true),
+            PowerState::OnBattery | PowerState::NotCharging => on(false),
+            PowerState::Unknown => UNKNOWN,
+        };
+        [
+            state(self.topic("battery/level"), level),
+            state(self.topic("battery/charging"), charging),
+        ]
     }
 
     pub fn find(&self, find: FindState) -> [Publish; 3] {
