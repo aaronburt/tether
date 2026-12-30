@@ -33,9 +33,7 @@ fun showSharedText(context: Context, from: String, text: String): Boolean {
     manager.createNotificationChannel(
         NotificationChannel(CHANNEL, "Links and text from your PCs", NotificationManager.IMPORTANCE_HIGH),
     )
-    val blocked = !manager.areNotificationsEnabled() ||
-        manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
-    if (blocked) return false
+    if (!canPost(manager, CHANNEL)) return false
     val id = nextNotice.incrementAndGet()
     val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     val copy = PendingIntent.getBroadcast(
