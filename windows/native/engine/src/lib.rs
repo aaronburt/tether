@@ -1,5 +1,6 @@
 pub mod alerts;
 mod autostart;
+pub mod clipboard;
 mod host;
 mod icons;
 pub mod photos;
@@ -45,6 +46,7 @@ const MAX_ICONS: usize = 200;
 pub struct NotificationView {
     pub notification: Notification,
     pub can_reply: bool,
+    pub code: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -498,10 +500,14 @@ fn compose(inner: &Inner, autostart: bool) -> View {
             .notifications
             .iter()
             .filter(|entry| inner.preferences.visible(&entry.app))
-            .map(|entry| NotificationView {
-                can_reply: !inner.preferences.privacy
-                    && inner.replying.offers(&entry.key, entry.time),
-                notification: inner.preferences.preview(entry),
+            .map(|entry| {
+                let notification = inner.preferences.preview(entry);
+                NotificationView {
+                    can_reply: !inner.preferences.privacy
+                        && inner.replying.offers(&entry.key, entry.time),
+                    code: ui::codes::find(&notification.title, &notification.text),
+                    notification,
+                }
             })
             .collect(),
         calls: inner.visible_calls(),
@@ -542,6 +548,7 @@ fn link(status: Option<&Status>) -> (&'static str, String) {
 fn apply(app: &AppHandle, generation: u64, update: Update) {
     let shared = app.state();
     let mut toast = None;
+    let mut code = None;
     let mut screen_frame = None;
     let mut ringing = None;
     let mut reply_event = None;
@@ -614,6 +621,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 inner.notifications.retain(|entry| entry.key != n.key);
                 if !inner.paused() && inner.preferences.pop_up(&n.app) {
                     let n = inner.preferences.preview(&n);
+                    code = ui::codes::find(&n.title, &n.text);
                     let heading = if n.title.is_empty() {
                         n.app.clone()
                     } else {
@@ -752,7 +760,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
         app.emit(Event::Photos);
     }
     if let Some((title, body, logo)) = toast {
-        toast::show(app, &title, &body, logo.as_deref());
+        toast::show(app, &title, &body, logo.as_deref(), code);
     }
     if let Some(incoming) = ringing {
         toast::ring(app, &caller(&incoming), &incoming);
@@ -1257,6 +1265,22 @@ mod tests {
         assert_eq!(inner.relay_latency_ms, Some(123));
         inner.track_diagnostics(&Status::Offline { why: "test".into() });
         assert_eq!(inner.relay_latency_ms, None);
+    }
+
+    #[test]
+    fn a_code_can_be_copied_until_privacy_hides_it() {
+        let mut inner = Inner::default();
+        inner.notifications.push_back(Notification {
+            key: "key".into(),
+            app: "Bank".into(),
+            title: "Your sign-in code".into(),
+            text: "482913".into(),
+            time: 1,
+        });
+        let code = |inner: &Inner| compose(inner, false).notifications[0].code.clone();
+        assert_eq!(code(&inner).as_deref(), Some("482913"));
+        inner.preferences.privacy = true;
+        assert_eq!(code(&inner), None);
     }
 
     #[test]

@@ -31,11 +31,16 @@ try {
                         Write-Part $window '=Reply to Priya' 'On my way'
                     }
                     'reply-sent' { Press-Part $window '=Send' }
+                    'code-copied' {
+                        [void](Find-Part $window '=Copied 482913')
+                        if ((Get-Clipboard) -ne '482913') { throw 'The code is not on the clipboard.' }
+                    }
                     'startup' { Show-Part $window 'autostart' }
                 }
             }
             $steps = [ordered]@{
                 'notifications' = @()
+                'code-copied' = @('=Copy 482913')
                 'collapsed' = @('collapse')
                 'call' = @('collapse')
                 'reply' = @()

@@ -124,6 +124,7 @@ mod tests {
                 time: 1,
             },
             can_reply: false,
+            code: None,
         }
     }
 

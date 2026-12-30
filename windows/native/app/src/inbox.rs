@@ -87,6 +87,7 @@ struct Entry {
     item: NotificationView,
     when: String,
     draft: Option<Draft>,
+    copied: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -235,6 +236,30 @@ impl Row {
             .into()
     }
 
+    fn code(&self, input: &RowInput, code: &str) -> View {
+        let look = &input.look;
+        let p = &look.p;
+        let key = input.entry.item.notification.key.clone();
+        let caption = if input.entry.copied {
+            format!("Copied {code}")
+        } else {
+            format!("Copy {code}")
+        };
+        parts::bare_button(p, Kind::Quiet, true)
+            .height(28.0)
+            .padding(Thickness::xy(12.0, 0.0))
+            .margin(Thickness::new(0.0, 4.0, 0.0, 0.0))
+            .horizontal_alignment(HorizontalAlignment::Left)
+            .automation_name(&caption)
+            .automation_live_setting(AutomationLiveSetting::Polite)
+            .on_click(look.tell(Message::CopyCode(key, code.to_owned())))
+            .content(parts::across(8.0).children((
+                parts::icon(glyphs::COPY, 16.0, p.soft),
+                parts::label(&caption, p.ink),
+            )))
+            .into()
+    }
+
     fn actions(&self, input: &RowInput) -> View {
         let look = &input.look;
         let p = &look.p;
@@ -310,6 +335,12 @@ impl Component for Row {
                     .automation_name(&entry.text)
                     .into(),
             ),
+            input
+                .entry
+                .item
+                .code
+                .as_ref()
+                .map(|code| self.code(input, code)),
             input
                 .entry
                 .draft
@@ -556,6 +587,9 @@ impl Window {
                             item: item.clone(),
                             when: clock::when(item.notification.time, now),
                             draft: kept.replies.get(&item.notification.key).cloned(),
+                            copied: self.copied_code.as_ref().is_some_and(|(key, code)| {
+                                *key == item.notification.key && item.code.as_ref() == Some(code)
+                            }),
                         })
                     })
                     .collect(),

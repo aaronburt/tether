@@ -30,6 +30,17 @@ Both are called Tether, so until this one replaces the other, tell them apart by
 Versions 0.1 and 0.2 were called Tether Native. Updating renames them and keeps
 the pairing.
 
+## Copy sign-in codes
+
+When a notification holds a sign-in code, press **Copy** with the code under it
+in the list or on the Windows pop-up. Only the code is copied. The code is found
+on the PC, by a word such as "code", "OTP" or "PIN" near the number, so an
+unusually worded message may show no button. Privacy mode hides it.
+
+Android 15 and later hides most of these codes from Tether until you turn on
+[Show sensitive notifications](../../android/README.md#sensitive-notifications)
+on the phone. The previous app does not have this button.
+
 ## Update
 
 It looks for a new release when it starts and every six hours, tells you when
