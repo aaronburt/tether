@@ -77,8 +77,10 @@ class VideoSourceTest {
         }
         try {
             await("the capture to pause") { source.holding }
-            SystemClock.sleep(500)
+            val paused = pictures.size
+            SystemClock.sleep(2_000)
             val held = pictures.size
+            assertTrue("$held pictures, $paused at the pause", held <= paused + LAST_REPEATS)
             SystemClock.sleep(1_000)
             assertEquals(held, pictures.size)
             screen.flashing = false
@@ -307,5 +309,9 @@ class VideoSourceTest {
             assertTrue("waited for $what", SystemClock.elapsedRealtime() < limit)
             SystemClock.sleep(20)
         }
+    }
+
+    private companion object {
+        const val LAST_REPEATS = 15
     }
 }

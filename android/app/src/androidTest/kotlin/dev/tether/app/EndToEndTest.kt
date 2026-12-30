@@ -101,8 +101,8 @@ class EndToEndTest {
             theDesktopsSeeOptedInMedia()
             textTravelsBothWays()
             theDesktopsFetchTheNewestPhoto()
-            eachDesktopWatchesTheScreenThroughARotation()
         }
+        eachDesktopWatchesTheScreenThroughARotation()
     }
 
     private fun clearNotificationRestoredByPull() {
