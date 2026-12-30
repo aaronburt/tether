@@ -68,6 +68,7 @@ fun HomeScreen(
     resumed: Int,
     access: Access,
     scroll: ScrollState,
+    openDebug: () -> Unit,
     openDangerous: () -> Unit,
     chooseApps: () -> Unit,
 ) {
@@ -520,6 +521,7 @@ fun HomeScreen(
                     }
                 },
             )
+            OpenRow("Debug", "Send test notifications to your PCs", open = openDebug)
             if (SensitiveAccess.supported) {
                 DangerousRow(resumed, openDangerous)
             }
