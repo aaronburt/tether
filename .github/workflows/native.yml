@@ -117,7 +117,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: windows/native
-          shared-key: installer
+          shared-key: installer-${{ hashFiles('windows/native/Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --locked --release -p tether-native
       - run: installer/build.sh "$TETHER_VERSION"
