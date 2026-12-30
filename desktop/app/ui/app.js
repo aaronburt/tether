@@ -37,16 +37,7 @@ let lastSection = "home";
 let failure = "";
 let dismissed = "";
 let map = null;
-let screenUrl = "";
-let screenFps = 0;
-let screenPointer = null;
-let wheelTimer = null;
-let wheelDelta = 0;
-let wheelAnchor = null;
-let lastControlAt = 0;
-
-const CONTROL_INTERVAL_MS = 100;
-const TAP_SLOP_PX = 6;
+const viewer = createScreenViewer();
 
 function report(message) {
   failure = message ?? "";
@@ -240,7 +231,7 @@ function show() {
   byId("avatar").parentElement.classList.toggle("current", onSettings);
   updateBadges();
   if (screen === "find-view") showFind();
-  if (screen === "screen-view") showScreen();
+  viewer.render();
 }
 
 function luminance(color) {
@@ -317,165 +308,8 @@ function render(next) {
   byId("pause-note").hidden = !view.paused;
   byId("autostart").checked = Boolean(view.autostart);
   showDnd();
-  showScreen();
   byId("version").textContent = `Tether ${view.version}`;
   show();
-}
-
-function clearScreenFrame() {
-  if (screenUrl) {
-    URL.revokeObjectURL(screenUrl);
-    screenUrl = "";
-  }
-  screenFps = 0;
-  screenPointer = null;
-  if (wheelTimer) {
-    clearTimeout(wheelTimer);
-    wheelTimer = null;
-  }
-  wheelDelta = 0;
-  wheelAnchor = null;
-  const img = byId("screen-image");
-  img.removeAttribute("src");
-  img.hidden = true;
-}
-
-function showScreen() {
-  const screen = view?.screen ?? {
-    available: false,
-    allowed: false,
-    status: "idle",
-    can_control: false,
-    width: 0,
-    height: 0,
-    fps: 0,
-  };
-  const linked = view?.link === "secured";
-  const live = linked && screen.allowed && screen.status === "live";
-  const waiting = linked && screen.status === "waiting_approval";
-  const controllable = live && Boolean(screen.can_control);
-  if (!live) clearScreenFrame();
-
-  const img = byId("screen-image");
-  img.classList.toggle("controllable", controllable);
-  const hasFrame = live && Boolean(screenUrl);
-  img.hidden = !hasFrame;
-  byId("screen-empty").hidden = hasFrame;
-
-  const meta = byId("screen-meta");
-  if (live) {
-    const fps = screenFps || screen.fps || 0;
-    const size = screen.width && screen.height ? `${screen.width}×${screen.height}` : "";
-    meta.textContent = [fps ? `${fps} fps` : "Live", size].filter(Boolean).join(" · ");
-  } else if (waiting) {
-    meta.textContent = "Waiting for approval";
-  } else {
-    meta.textContent = "";
-  }
-
-  const toggle = byId("screen-toggle");
-  if (live || waiting) {
-    toggle.textContent = "Stop";
-    toggle.className = "danger";
-    toggle.disabled = !linked;
-  } else {
-    toggle.textContent = "Start";
-    toggle.className = "primary";
-    toggle.disabled = !linked || !screen.available || !screen.allowed;
-  }
-
-  let title = "Phone screen";
-  let text = "";
-  if (!linked) text = "Connect your phone to share its screen.";
-  else if (!screen.available) text = "Update Tether on your phone to share its screen.";
-  else if (!screen.allowed) text = "Turn on Allow screen sharing on your phone.";
-  else if (waiting) {
-    title = "Approve on your phone";
-    text = "Tap Share on the notification to start streaming.";
-  } else if (screen.status === "denied") {
-    title = "Request declined";
-    text = "Screen sharing was declined on your phone. Try again when ready.";
-  } else if (screen.status === "unavailable") {
-    title = "Screen unavailable";
-    text = "Another desktop may already be watching, or capture isn't available.";
-  } else if (live) {
-    title = "Starting stream…";
-    text = "Waiting for the first frame from your phone.";
-  } else {
-    text = "Click Start to ask your phone to share its screen for this session.";
-  }
-  byId("screen-title").textContent = title;
-  byId("screen-text").textContent = text;
-  byId("screen-control-hint").hidden = !live || controllable;
-  byId("screen-nav").hidden = !controllable;
-}
-
-function handleScreenFrame(payload) {
-  if (!view || view.link !== "secured" || !view.screen?.allowed || view.screen.status !== "live") {
-    return;
-  }
-  const binary = atob(payload.data);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  const nextUrl = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
-  const img = byId("screen-image");
-  img.src = nextUrl;
-  if (screenUrl) URL.revokeObjectURL(screenUrl);
-  screenUrl = nextUrl;
-  screenFps = payload.fps ?? 0;
-  view.screen.width = payload.width;
-  view.screen.height = payload.height;
-  showScreen();
-}
-
-function contentRect(img) {
-  const rect = img.getBoundingClientRect();
-  const natW = img.naturalWidth || view?.screen?.width || 0;
-  const natH = img.naturalHeight || view?.screen?.height || 0;
-  if (!rect.width || !rect.height || !natW || !natH) return null;
-  const scale = Math.min(rect.width / natW, rect.height / natH);
-  const width = natW * scale;
-  const height = natH * scale;
-  return {
-    left: rect.left + (rect.width - width) / 2,
-    top: rect.top + (rect.height - height) / 2,
-    width,
-    height,
-  };
-}
-
-function normalizedPoint(event) {
-  const box = contentRect(byId("screen-image"));
-  if (!box) return null;
-  if (
-    event.clientX < box.left ||
-    event.clientX > box.left + box.width ||
-    event.clientY < box.top ||
-    event.clientY > box.top + box.height
-  ) {
-    return null;
-  }
-  return {
-    x: (event.clientX - box.left) / box.width,
-    y: (event.clientY - box.top) / box.height,
-  };
-}
-
-function canControlScreen() {
-  return (
-    view?.link === "secured" &&
-    view.screen?.allowed &&
-    view.screen?.status === "live" &&
-    Boolean(view.screen?.can_control)
-  );
-}
-
-function sendScreenControl(control) {
-  if (!canControlScreen()) return;
-  const now = performance.now();
-  if (now - lastControlAt < CONTROL_INTERVAL_MS) return;
-  lastControlAt = now;
-  command("screen_control", { control });
 }
 
 function showDnd() {
@@ -567,86 +401,6 @@ byId("nav-find").addEventListener("click", () => {
   if (view.link === "secured" && find.can_locate && !find.locating) command("locate_phone");
 });
 byId("nav-screen").addEventListener("click", () => open("screen"));
-byId("screen-toggle").addEventListener("click", () => {
-  const status = view?.screen?.status;
-  if (status === "live" || status === "waiting_approval") command("screen_stop");
-  else command("screen_start");
-});
-byId("screen-back").addEventListener("click", () => sendScreenControl({ action: "back" }));
-byId("screen-home").addEventListener("click", () => sendScreenControl({ action: "home" }));
-byId("screen-recents").addEventListener("click", () => sendScreenControl({ action: "recents" }));
-byId("screen-image").addEventListener("pointerdown", (event) => {
-  if (!canControlScreen() || event.button !== 0) return;
-  const point = normalizedPoint(event);
-  if (!point) return;
-  screenPointer = {
-    id: event.pointerId,
-    x: point.x,
-    y: point.y,
-    clientX: event.clientX,
-    clientY: event.clientY,
-    at: performance.now(),
-  };
-  event.currentTarget.setPointerCapture(event.pointerId);
-});
-byId("screen-image").addEventListener("pointerup", (event) => {
-  const down = screenPointer;
-  screenPointer = null;
-  if (!down || down.id !== event.pointerId || !canControlScreen()) return;
-  const moved = Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY);
-  if (moved < TAP_SLOP_PX) {
-    sendScreenControl({ action: "tap", x: down.x, y: down.y });
-    return;
-  }
-  const up = normalizedPoint(event);
-  if (!up) return;
-  const duration_ms = Math.min(2000, Math.max(1, Math.round(performance.now() - down.at)));
-  sendScreenControl({
-    action: "swipe",
-    x1: down.x,
-    y1: down.y,
-    x2: up.x,
-    y2: up.y,
-    duration_ms,
-  });
-});
-byId("screen-image").addEventListener("pointercancel", () => {
-  screenPointer = null;
-});
-byId("screen-image").addEventListener(
-  "wheel",
-  (event) => {
-    if (!canControlScreen()) return;
-    const point = normalizedPoint(event);
-    if (!point) return;
-    event.preventDefault();
-    wheelDelta += event.deltaY;
-    wheelAnchor ??= point;
-    if (wheelTimer) return;
-    wheelTimer = setTimeout(() => {
-      const delta = wheelDelta;
-      const anchor = wheelAnchor;
-      wheelDelta = 0;
-      wheelAnchor = null;
-      wheelTimer = null;
-      if (!anchor || Math.abs(delta) < 1) return;
-      const distance = Math.min(0.35, Math.max(0.08, Math.abs(delta) / 900));
-      const direction = delta > 0 ? -1 : 1;
-      const y1 = Math.min(1, Math.max(0, anchor.y - (direction * distance) / 2));
-      const y2 = Math.min(1, Math.max(0, anchor.y + (direction * distance) / 2));
-      if (y1 === y2) return;
-      sendScreenControl({
-        action: "swipe",
-        x1: anchor.x,
-        y1,
-        x2: anchor.x,
-        y2,
-        duration_ms: 140,
-      });
-    }, CONTROL_INTERVAL_MS);
-  },
-  { passive: false },
-);
 byId("ring").addEventListener("click", () => command("ring_phone", { ring: !view.find.ringing }));
 byId("locate").addEventListener("click", () => command("locate_phone"));
 byId("center").addEventListener("click", () => map?.recenter());
@@ -727,7 +481,7 @@ document.addEventListener("contextmenu", (event) => {
   if (!event.target.closest("textarea, input") && String(getSelection()) === "") event.preventDefault();
 });
 
-listen("screen-frame", (event) => handleScreenFrame(event.payload));
+listen("screen-frame", (event) => viewer.frame(event.payload));
 listen("state", (event) => render(event.payload))
   .then(() => invoke("view"))
   .then(render)

@@ -3,7 +3,7 @@
 The one place that records the state of each item. Change it in the same pull
 request as the work that changes a state.
 
-Last updated 2026-12-29.
+Last updated 2026-12-30.
 
 | State | Means |
 | --- | --- |
@@ -50,6 +50,7 @@ lifecycle and optional dual-gated screen control rules.
 | `screen.*` messages, `"screen"` / `"screen-control"` negotiation, `PhoneChannel::set_screen` / `send_screen_frame`, tests, fuzz seeds and [design.md](design.md) update | Partly | Built in `core/`; waiting for CI |
 | Desktop link bounded reassembly buffer, `tether-test` support and **Screen** view with read-only and control-enabled modes | Partly | Built in `desktop/link/` and `desktop/app/`; waiting for CI |
 | Android `ScreenShareService` (`FOREGROUND_SERVICE_MEDIA_PROJECTION`), per-session consent, minimal `ScreenControlService` (`canPerformGestures="true"`, no `canRetrieveWindowContent`) and opt-in switches | Partly | Built in `android/` with default-off `screen.state` and plaintext-absence E2E checks; waiting for CI |
+| Desktop viewer zoom, pan, control mode, full screen and always on top | Partly | Checked with generated frames and mocked window calls. Verify native window behavior and gesture alignment with a paired Windows PC and phone. |
 | On a real phone (Android 15+/16) and Windows PC, screen sharing runs smoothly over the relay and stops cleanly on revocation, Stop or link drop | Open | Requires real hardware |
 | On a real phone and PC, optional **Allow screen control** works only while sharing is live and stops immediately when either switch or Accessibility access is turned off | Open | Requires real hardware |
 

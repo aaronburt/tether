@@ -758,11 +758,35 @@ dialog::backdrop {
   font-weight: 700;
 }
 
-.screen-meta {
+#screen-view header {
+  gap: 8px;
+}
+
+#screen-meta {
   margin-left: auto;
   color: var(--soft);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#screen-mode {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--sel);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#screen-mode.control {
+  color: var(--act);
+  background: color-mix(in srgb, var(--cord) 16%, var(--bg));
 }
 
 #screen-toggle {
@@ -770,57 +794,139 @@ dialog::backdrop {
   padding: 0 14px;
 }
 
-.screen-stage {
+#screen-stage {
   flex: 1;
   min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  padding: 16px;
+  overflow: clip;
   background: var(--chrome);
 }
 
+#screen-empty {
+  max-width: 410px;
+}
+
+#screen-empty svg {
+  margin-bottom: 10px;
+  color: var(--soft);
+}
+
 #screen-image {
-  max-width: 100%;
-  max-height: 100%;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+  flex: none;
   touch-action: none;
-  border-radius: 6px;
+  object-fit: contain;
 }
 
 #screen-image.controllable {
   cursor: pointer;
 }
 
-.screen-bar {
-  flex: none;
+#screen-image.pannable {
+  cursor: grab;
+}
+
+#screen-image.pannable:active {
+  cursor: grabbing;
+}
+
+#screen-bar,
+.screen-tools,
+.screen-zoom,
+.screen-nav,
+#screen-window {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  min-height: 44px;
-  padding: 6px 16px;
+}
+
+#screen-bar {
+  flex: none;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  padding: 8px 16px;
   background: var(--side);
 }
 
+#screen-window {
+  gap: 2px;
+}
+
+.screen-tools,
+.screen-nav {
+  gap: 8px;
+}
+
+.screen-zoom {
+  background: var(--bg);
+  border-radius: 6px;
+}
+
+#screen-fit {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  width: 56px;
+  height: 32px;
+  border-radius: 6px;
+}
+
+#screen-pan {
+  width: auto;
+  gap: 6px;
+  padding: 0 10px;
+}
+
+#screen-view button[aria-pressed="true"] {
+  color: var(--act);
+  background: var(--sel);
+}
+
 #screen-control-hint {
+  text-align: right;
   color: var(--soft);
   font-size: 12px;
 }
 
-.screen-nav {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.screen-nav .quiet {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+  background: var(--sel);
 }
 
-.screen-nav .quiet {
-  min-height: 30px;
-  padding: 0 14px;
-  background: var(--sel);
+#screen-fit:hover,
+.screen-nav .quiet:hover {
+  color: var(--act);
+  background: var(--panel);
+}
+
+.screen-fullscreen #sidebar {
+  display: none;
+}
+
+.screen-fullscreen #screen-stage {
+  background: #101419;
+}
+
+@media (min-width: 1080px) {
+  .screen-fullscreen #screen-view {
+    position: relative;
+  }
+
+  .screen-fullscreen #screen-bar {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 48%;
+    padding-inline: 0;
+    background: transparent;
+  }
+
+  .screen-fullscreen .screen-zoom {
+    background: var(--field);
+  }
 }
 
 .bottom-nav {
