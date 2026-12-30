@@ -5,9 +5,9 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
-    CallEntry, CallKind, CallState, DndState, FindState, IncomingCall, LocationFix, MediaAction,
-    MediaState, Notification, PhoneChannel, PhoneNetwork, PhoneStatus, Photo, PowerState,
-    ReplyResult, ScreenState, ScreenStatus, Step, generate_phone_keys,
+    CallEntry, CallKind, CallState, DndState, FindState, IncomingCall, LocationFix, MAX_CALLS,
+    MAX_PHOTOS, MediaAction, MediaState, Notification, PhoneChannel, PhoneNetwork, PhoneStatus,
+    Photo, PowerState, ReplyResult, ScreenState, ScreenStatus, Step, generate_phone_keys,
 };
 use tether_link::Pairing;
 use tokio::{
@@ -118,13 +118,15 @@ fn calls() -> Vec<CallEntry> {
         ("", CallKind::Rejected, 60 * 26, 0),
     ]
     .into_iter()
+    .cycle()
+    .take(MAX_CALLS)
     .enumerate()
     .map(|(index, (name, kind, minutes, duration))| CallEntry {
         key: format!("call-{index}"),
-        number: format!("+1 555 010{index}"),
+        number: format!("+1 555 01{index:02}"),
         name: name.into(),
         kind,
-        time: now() - minutes * MINUTE,
+        time: now() - (minutes + index as i64 / 4 * 60 * 27) * MINUTE,
         duration,
     })
     .collect()
@@ -385,18 +387,18 @@ impl Phone {
             Step::PullPhotos { request } => channel.recent_photos(
                 request,
                 Some(
-                    (0..12)
+                    (0..MAX_PHOTOS as u64)
                         .map(|id| Photo {
                             id,
                             time: now() - id as i64 * 200 * MINUTE,
-                            thumbnail: pictures::scene(160, 160, 40 + 15 * id as u8),
+                            thumbnail: pictures::scene(256, 256, (40 + 15 * id) as u8),
                         })
                         .collect(),
                 ),
             ),
             Step::ReadPhoto { request, photo } => channel.photo_data(
                 request,
-                Some(pictures::scene(1200, 900, 40 + 15 * photo as u8)),
+                Some(pictures::scene(1200, 900, (40 + 15 * photo) as u8)),
             ),
             _ => Vec::new(),
         }
