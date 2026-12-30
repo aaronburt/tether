@@ -45,8 +45,12 @@ jobs:
   changes:
     name: Check which jobs this change affects
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       desktop: ${{ steps.filter.outputs.desktop }}
+      desktop_update: ${{ steps.filter.outputs.desktop_update }}
       relay: ${{ steps.filter.outputs.relay }}
       android: ${{ steps.filter.outputs.android }}
       e2e: ${{ steps.filter.outputs.e2e }}
@@ -58,6 +62,7 @@ jobs:
           fetch-depth: 0
       - id: filter
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -122,9 +127,30 @@ jobs:
             fuzz=true
             agent=true
           fi
+          desktop_update="$desktop"
+
+          passed_on_pull_request() {
+            local tree count
+            tree="$(git rev-parse 'HEAD^{tree}')"
+            count="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=passed-$1-$tree" --jq \
+              '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_repository_id == .workflow_run.repository_id)] | length')" || return 1
+            [ "$count" -gt 0 ]
+          }
+
+          if [ "$EVENT_NAME" = push ]; then
+            if passed_on_pull_request e2e; then
+              echo "The end-to-end test already passed on these exact files"
+              e2e=false
+            fi
+            if passed_on_pull_request desktop-update; then
+              echo "The Windows update test already passed on these exact files"
+              desktop_update=false
+            fi
+          fi
 
           {
             echo "desktop=$desktop"
+            echo "desktop_update=$desktop_update"
             echo "relay=$relay"
             echo "android=$android"
             echo "e2e=$e2e"
@@ -140,8 +166,15 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
       - run: cargo fmt --check
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tether-test-client
+          path: target/debug/tether-test
+          if-no-files-found: error
 
   fuzz:
     name: Fuzz targets build and nightly smoke run
@@ -159,6 +192,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: fuzz
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo install cargo-fuzz --locked
       - name: Build all fuzz targets
         run: cargo +nightly fuzz build
@@ -178,6 +212,8 @@ jobs:
       - uses: actions/checkout@v6
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --locked -p tether-link -p tether-desktop --all-targets -- -D warnings
       - run: cargo test --locked -p tether-link -p tether-desktop
 
@@ -190,6 +226,9 @@ jobs:
       - uses: actions/checkout@v6
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop-installer
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -235,7 +274,7 @@ jobs:
   desktop-update:
     name: "Windows update installs only when signed (${{ matrix.installer }})"
     needs: changes
-    if: needs.changes.outputs.desktop == 'true'
+    if: needs.changes.outputs.desktop_update == 'true'
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -245,6 +284,9 @@ jobs:
       - uses: actions/checkout@v6
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop-installer
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -268,7 +310,7 @@ jobs:
           tags: ghcr.io/aaronburt/tether-relay:latest
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max' || '' }}
       - name: Start it the way the install guide does
         working-directory: server
         env:
@@ -313,7 +355,7 @@ jobs:
           tags: ghcr.io/aaronburt/tether-agent:${{ matrix.arch }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha,scope=agent-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=agent-${{ matrix.arch }}
+          cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=agent-{0}', matrix.arch) || '' }}
       - name: Start it the way Home Assistant does
         run: |
           mkdir data && echo '{}' > data/options.json
@@ -348,16 +390,17 @@ jobs:
           rustup toolchain install stable --profile minimal && rustup default stable
           rustup target add aarch64-linux-android x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-build
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo install cargo-ndk --locked --version 4.1.2
       - uses: actions/cache@v5
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ github.job }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/*') }}-${{ github.sha }}
-          restore-keys: |
-            gradle-${{ github.job }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/*') }}-
-            gradle-${{ github.job }}-
+          key: gradle-android-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/*') }}
+          restore-keys: gradle-android-
       - name: Install Android SDK packages
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
@@ -392,16 +435,11 @@ jobs:
           ./gradlew --console=plain
           -Ptether.version=${{ needs.plan.outputs.android_version }}
           -Ptether.versionCode=${{ needs.plan.outputs.android_code }}
-          assembleDebug assembleDebugAndroidTest assembleRelease lintDebug
+          assembleDebug assembleRelease lintDebug
       - uses: actions/upload-artifact@v6
         with:
           name: tether-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v6
-        with:
-          name: tether-test-apk
-          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: steps.keystore.outputs.signed == 'true'
@@ -410,13 +448,10 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-  android-device:
-    name: "End to end: phone, two PCs and a listener"
-    needs: [changes, relay-image, android-build]
-    if: >-
-      needs.changes.outputs.e2e == 'true' &&
-      needs.relay-image.result == 'success' &&
-      needs.android-build.result == 'success'
+  android-emulator-build:
+    name: Android build for the emulator
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -424,9 +459,58 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Install Rust
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Install Rust targets
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-build
+          save-if: false
+      - run: cargo install cargo-ndk --locked --version 4.1.2
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/*') }}
+          restore-keys: gradle-android-
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-37.2" "build-tools;37.0.0" "ndk;29.0.14206865" > /dev/null
+      - name: Build the app and its device tests
+        working-directory: android
+        run: ./gradlew --console=plain -Ptether.abis=x86_64 assembleDebug assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tether-emulator-apks
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          compression-level: 0
+          if-no-files-found: error
+
+  android-device:
+    name: "End to end: phone, two PCs and a listener"
+    needs: [changes, core, relay-image, android-emulator-build]
+    if: >-
+      needs.changes.outputs.e2e == 'true' &&
+      needs.relay-image.result == 'success' &&
+      needs.core.result == 'success' &&
+      needs.android-emulator-build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Start downloading the emulator in the background
+        run: |
+          nohup bash -c 'yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            emulator platform-tools "platforms;android-35" "system-images;android-35;default;x86_64" \
+            > "$RUNNER_TEMP/emulator.log" 2>&1; echo "$?" > "$RUNNER_TEMP/emulator.status"' > /dev/null 2>&1 &
       - name: Allow the emulator to use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -439,6 +523,25 @@ jobs:
             ~/.android/avd/*
             ~/.android/adb*
           key: avd-35-x86_64-v1
+      - uses: actions/download-artifact@v7
+        with:
+          name: tether-relay-image
+      - name: Load the tested relay image
+        run: docker load --input tether-relay.tar.gz
+      - uses: actions/download-artifact@v7
+        with:
+          name: tether-emulator-apks
+          path: android/app/build/outputs/apk
+      - uses: actions/download-artifact@v7
+        with:
+          name: tether-test-client
+          path: target/debug
+      - name: Wait for the emulator download
+        run: |
+          chmod +x target/debug/tether-test
+          timeout 600 bash -c 'until [ -s "$RUNNER_TEMP/emulator.status" ]; do sleep 1; done'
+          tail -n 5 "$RUNNER_TEMP/emulator.log"
+          test "$(cat "$RUNNER_TEMP/emulator.status")" = 0
       - name: Create the emulator snapshot
         if: steps.avd.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
@@ -449,21 +552,6 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: false
           script: echo "Snapshot created"
-      - name: Build the desktop test client
-        run: cargo build --locked -p tether-link
-      - uses: actions/download-artifact@v7
-        with:
-          name: tether-relay-image
-      - name: Load the tested relay image
-        run: docker load --input tether-relay.tar.gz
-      - uses: actions/download-artifact@v7
-        with:
-          name: tether-apk
-          path: android/app/build/outputs/apk/debug
-      - uses: actions/download-artifact@v7
-        with:
-          name: tether-test-apk
-          path: android/app/build/outputs/apk/androidTest/debug
       - name: Send a notification from the emulator to the desktop client
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -483,7 +571,7 @@ jobs:
   gate:
     name: All required checks passed
     if: always()
-    needs: [plan, changes, core, fuzz, desktop-tests, desktop-installer, desktop-update, relay-image, agent-image, android-build, android-device]
+    needs: [plan, changes, core, fuzz, desktop-tests, desktop-installer, desktop-update, relay-image, agent-image, android-build, android-emulator-build, android-device]
     runs-on: ubuntu-latest
     steps:
       - name: Verify required and affected jobs succeeded
@@ -497,12 +585,14 @@ jobs:
           DESKTOP_INSTALLER: ${{ needs.desktop-installer.result }}
           DESKTOP_UPDATE: ${{ needs.desktop-update.result }}
           DESKTOP_WANTED: ${{ needs.changes.outputs.desktop }}
+          DESKTOP_UPDATE_WANTED: ${{ needs.changes.outputs.desktop_update }}
           RELAY_IMAGE: ${{ needs.relay-image.result }}
           RELAY_WANTED: ${{ needs.changes.outputs.relay }}
           AGENT_IMAGE: ${{ needs.agent-image.result }}
           AGENT_WANTED: ${{ needs.changes.outputs.agent }}
           ANDROID_BUILD: ${{ needs.android-build.result }}
           ANDROID_WANTED: ${{ needs.changes.outputs.android }}
+          ANDROID_EMULATOR_BUILD: ${{ needs.android-emulator-build.result }}
           ANDROID_DEVICE: ${{ needs.android-device.result }}
           E2E_WANTED: ${{ needs.changes.outputs.e2e }}
         run: |
@@ -535,24 +625,43 @@ jobs:
           require_if fuzz "$FUZZ_WANTED" "$FUZZ"
           require_if desktop-tests "$DESKTOP_WANTED" "$DESKTOP_TESTS"
           require_if desktop-installer "$DESKTOP_WANTED" "$DESKTOP_INSTALLER"
-          require_if desktop-update "$DESKTOP_WANTED" "$DESKTOP_UPDATE"
+          require_if desktop-update "$DESKTOP_UPDATE_WANTED" "$DESKTOP_UPDATE"
           require_if relay-image "$RELAY_WANTED" "$RELAY_IMAGE"
           require_if agent-image "$AGENT_WANTED" "$AGENT_IMAGE"
           require_if android-build "$ANDROID_WANTED" "$ANDROID_BUILD"
+          require_if android-emulator-build "$E2E_WANTED" "$ANDROID_EMULATOR_BUILD"
           require_if android-device "$E2E_WANTED" "$ANDROID_DEVICE"
 
           exit "$failed"
+      - name: Name the files that were tested
+        if: github.event_name == 'pull_request'
+        id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)" >> "$GITHUB_OUTPUT"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > passed.txt
+      - uses: actions/upload-artifact@v6
+        if: github.event_name == 'pull_request' && needs.android-device.result == 'success'
+        with:
+          name: passed-e2e-${{ steps.tested.outputs.tree }}
+          path: passed.txt
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@v6
+        if: github.event_name == 'pull_request' && needs.desktop-update.result == 'success'
+        with:
+          name: passed-desktop-update-${{ steps.tested.outputs.tree }}
+          path: passed.txt
+          retention-days: 7
+          overwrite: true
 
   release:
     name: Release the apps this merge changed
     if: >-
       !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.plan.result == 'success' && needs.core.result == 'success' &&
-      needs.fuzz.result == 'success' &&
-      needs.desktop-tests.result == 'success' && needs.desktop-installer.result == 'success' &&
-      needs.relay-image.result == 'success' && needs.desktop-update.result == 'success' &&
-      needs.android-device.result == 'success'
-    needs: [plan, core, fuzz, desktop-tests, desktop-installer, desktop-update, relay-image, android-build, android-device]
+      needs.gate.result == 'success'
+    needs: [plan, android-build, gate]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -594,9 +703,8 @@ jobs:
     if: >-
       !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.plan.outputs.relay_release == 'true' &&
-      needs.plan.result == 'success' && needs.core.result == 'success' &&
-      needs.relay-image.result == 'success' && needs.android-device.result == 'success'
-    needs: [plan, core, relay-image, android-device]
+      needs.gate.result == 'success'
+    needs: [plan, gate]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -633,9 +741,8 @@ jobs:
     if: >-
       !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.plan.outputs.agent_release == 'true' &&
-      needs.plan.result == 'success' && needs.core.result == 'success' &&
-      needs.agent-image.result == 'success' && needs.android-device.result == 'success'
-    needs: [plan, core, agent-image, android-device]
+      needs.gate.result == 'success'
+    needs: [plan, gate]
     runs-on: ubuntu-latest
     permissions:
       contents: write
