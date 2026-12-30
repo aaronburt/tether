@@ -8,7 +8,9 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.Surface
 import java.nio.ByteBuffer
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
 
 class VideoPicture(
     val frame: UInt,
@@ -29,32 +31,37 @@ class VideoSource private constructor(
     private val holdingChanged: (VideoSource) -> Unit,
     private val ended: (VideoSource, Boolean) -> Unit,
 ) : ScreenSource {
-    private val lock = Any()
+    private val lock = ReentrantLock()
+    private val released = lock.newCondition()
     private var open = true
     private var held = false
     private var header = ByteArray(0)
     private val worker = thread(name = "tether-screen-video") { work() }
 
     override fun seen(frame: UInt) {
-        val changed = synchronized(lock) { pace.seen(frame, SystemClock.elapsedRealtime()) }
+        val changed = lock.withLock { pace.seen(frame, SystemClock.elapsedRealtime()) }
         if (changed) applyBitRate()
         reviewHolding()
     }
 
-    val holding: Boolean get() = synchronized(lock) { held }
+    val holding: Boolean get() = lock.withLock { held }
 
     private fun reviewHolding() {
-        val changed = synchronized(lock) {
+        val changed = lock.withLock {
             val now = SystemClock.elapsedRealtime()
             val before = held
             held = if (held) !pace.hasCaughtUp(now) else pace.isBehind(now)
+            if (!held) released.signalAll()
             held != before
         }
         if (changed) holdingChanged(this)
     }
 
     override fun close() {
-        synchronized(lock) { open = false }
+        lock.withLock {
+            open = false
+            released.signalAll()
+        }
         if (Thread.currentThread() !== worker) worker.join()
         runCatching { codec.stop() }
         codec.release()
@@ -64,7 +71,7 @@ class VideoSource private constructor(
     private fun work() {
         try {
             val info = MediaCodec.BufferInfo()
-            while (isOpen()) {
+            while (awaitRelease()) {
                 val index = codec.dequeueOutputBuffer(info, OUTPUT_WAIT_US)
                 if (index < 0) continue
                 val data = read(codec.getOutputBuffer(index), info)
@@ -76,7 +83,12 @@ class VideoSource private constructor(
         }
     }
 
-    private fun isOpen() = synchronized(lock) { open }
+    private fun awaitRelease(): Boolean = lock.withLock {
+        while (open && held) released.await()
+        open
+    }
+
+    private fun isOpen() = lock.withLock { open }
 
     private fun read(buffer: ByteBuffer?, info: MediaCodec.BufferInfo): ByteArray {
         val data = ByteArray(info.size)
@@ -93,12 +105,12 @@ class VideoSource private constructor(
         val key = flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
         val whole = if (key) header + data else data
         if (whole.size > ScreenStream.MAX_FRAME_BYTES) {
-            synchronized(lock) { pace.slower(SystemClock.elapsedRealtime()) }
+            lock.withLock { pace.slower(SystemClock.elapsedRealtime()) }
             return false
         }
         if (whole.isEmpty()) return true
         val picture = VideoPicture(nextFrame(), width, height, key, whole)
-        synchronized(lock) { pace.sent(picture.frame, SystemClock.elapsedRealtime()) }
+        lock.withLock { pace.sent(picture.frame, SystemClock.elapsedRealtime()) }
         send(picture)
         reviewHolding()
         return true
@@ -108,7 +120,7 @@ class VideoSource private constructor(
         val change = Bundle()
         change.putInt(
             MediaCodec.PARAMETER_KEY_VIDEO_BITRATE,
-            synchronized(lock) { pace.bitRate },
+            lock.withLock { pace.bitRate },
         )
         runCatching { codec.setParameters(change) }
     }
