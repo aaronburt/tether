@@ -1,29 +1,129 @@
+<div align="center">
+
+<img src="desktop/app/icons/icon.svg" width="96" alt="">
+
 # Tether
 
-End-to-end encrypted link between an Android phone and your desktops.
+**Your Android phone on your Windows PC, end-to-end encrypted, through a relay you host.**
 
-Milestone 1 is in progress. Nothing here is ready for use yet.
+[![CI](https://github.com/aaronburt/tether/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aaronburt/tether/actions/workflows/ci.yml)
 
-To work on the code, start with [AGENTS.md](AGENTS.md). The plans are in
-[docs](docs/roadmap.md).
+[Get started](#get-started) · [Features](#features) · [Security](#security) · [Docs](#documentation) · [Releases](https://github.com/aaronburt/tether/releases)
 
-## Layout
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/notifications-dark.png">
+  <img src="docs/images/notifications-light.png" width="860" alt="Tether for Windows showing phone notifications grouped by app">
+</picture>
 
-| Folder | Holds |
-| --- | --- |
-| `core/` | Rust: keys, handshake (`Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`), messages, pairing strings |
-| `server/` | The relay. [Install guide](server/README.md) |
-| `desktop/` | The Windows app and its connection library. [Guide](desktop/README.md) |
-| `android/` | The phone app. [Guide](android/README.md) |
-| `agent/` | The Home Assistant app. [Guide](agent/README.md) |
+</div>
 
-## Releases
+Tether shows your phone's notifications and calls on your PC, finds the phone
+when you lose it, and puts its screen on your desktop. Everything travels through
+a small server that you run and that cannot read any of it.
 
-A merge into `main` builds the Windows `.exe` and `.msi`, the Android `.apk` and
-the relay image. After the tests pass, each is released only if it changed since
-its last release, including changes to `core/`. Each has its own `major.minor`
-number (`desktop-v0.3`, `android-v0.5`, `relay-v0.2`). The minor number goes up by one per
-release; the major number is `VERSION_MAJOR` in `.github/workflows/ci.yml`.
+## Features
+
+| Feature | What you can do | Status |
+| --- | --- | --- |
+| **Notifications** | See alerts from the apps you choose. Search, filter, group and mute them, and clear them on both devices | Ready |
+| **Calls** | See recent and missed calls, with contact names if you allow it | Ready |
+| **Find phone** | Ring the phone, even on silent, and see it on a map | Ready |
+| **Do not disturb** | Switch it on and off from the PC | Preview |
+| **Screen** | Watch the phone's screen and, if you allow it, tap and swipe from the PC | Preview |
+| **Home Assistant** | Use the phone's notifications, calls, location and ringer in automations | Preview |
+
+**Ready** features work on a real phone and PC, though a few newer options, such
+as searching and grouping, are still being checked there. **Preview** features are
+in the current releases but have not had that check yet. The
+[to do list](docs/todo.md) has the details.
+
+You choose what to share. On the phone, each feature is off until you switch it
+on, and no app's notifications are sent until you pick it.
+
+### Find your phone
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/find-dark.jpg">
+  <img src="docs/images/find-light.jpg" width="860" alt="The Find phone page with a map, a marker and a Ring phone button">
+</picture>
+
+The phone sends its position only when you ask for it.
+
+### See and control its screen
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screen-dark.jpg">
+  <img src="docs/images/screen-light.jpg" width="860" alt="The Screen page showing the phone's display with Back, Home and Recents buttons">
+</picture>
+
+You approve every session on the phone. Control is a separate switch.
+
+### On the phone
+
+| Allow access | See your PCs | Choose your apps |
+| --- | --- | --- |
+| <img src="docs/images/phone-access.png" width="240" alt="Tether for Android asking for notification access"> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-home-dark.png"><img src="docs/images/phone-home.png" width="240" alt="Tether for Android with one connected PC"></picture> | <img src="docs/images/phone-apps.png" width="240" alt="The list of apps to mirror, each with a switch"> |
+
+### Manage devices from the relay
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/relay-dark.png">
+  <img src="docs/images/relay-light.png" width="860" alt="The relay's page listing four devices beside a form for adding another">
+</picture>
+
+Add, rename and remove PCs on one password-protected page. It shows which devices
+are connected, never what they send.
+
+<sub>Pictures use sample data. Map © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.</sub>
+
+## How it works
+
+```mermaid
+flowchart LR
+  Phone[Android phone] <-->|encrypted| Relay[Your relay]
+  Relay <-->|encrypted| PC1[Windows PC]
+  Relay <-->|encrypted| PC2[Another PC]
+  Relay <-->|encrypted| HA[Home Assistant]
+```
+
+The phone pairs separately with each PC by scanning a QR code. Only that phone
+and that PC hold the keys to what they send each other.
+
+## Get started
+
+You need a server with Docker and a domain name, a Windows PC, and a phone with
+Android 10 or later.
+
+1. **Run the relay.** Follow the [relay guide](server/README.md#install), then
+   sign in to its `/admin` page.
+2. **Install the Windows app.** Download the newest
+   [Tether for Windows](https://github.com/aaronburt/tether/releases?q=desktop-v&expanded=true)
+   `.exe` or `.msi`. It is not code signed, so Windows asks you to confirm.
+3. **Connect the PC.** Create a setup key on the `/admin` page and paste it into
+   the app, which then shows a QR code.
+4. **Install the Android app.** Download the newest
+   [Tether for Android](https://github.com/aaronburt/tether/releases?q=android-v&expanded=true)
+   `.apk`, or add it to [Obtainium](android/README.md#automatic-updates) for updates.
+5. **Pair the phone.** Follow the [steps on the phone](android/README.md#set-up)
+   to allow access, scan the code and pick your apps.
+
+To add a second PC, repeat steps 2, 3 and 5. For Home Assistant, follow its
+[own guide](agent/README.md).
+
+## Security
+
+- **End-to-end encryption.** Each connection is a
+  [Noise](https://noiseprotocol.org) session
+  (`Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`) with new session keys.
+- **A relay that cannot read.** It forwards encrypted frames and stores none of
+  them. It does see device names, when devices connect and how much they send.
+- **Keys stay on your devices.** They are kept in Windows Credential Manager, and
+  on Android in a file encrypted with an Android Keystore key.
+- **Tested on real traffic.** CI pairs an emulated phone with two test PCs and
+  checks that a recorder in the middle finds none of the messages readable.
+
+Tether has not had an independent security audit. The
+[design](docs/design.md) covers pairing, the protocol and its limits.
 
 ## Updating
 
@@ -33,8 +133,37 @@ release; the major number is `VERSION_MAJOR` in `.github/workflows/ci.yml`.
 | Android app | [Obtainium](android/README.md#automatic-updates) |
 | Relay | `docker compose pull && docker compose up -d` ([guide](server/README.md#update)) |
 
-## Test
+## Documentation
+
+| Guide | Covers |
+| --- | --- |
+| [Relay](server/README.md) | Installing, adding devices, settings and limits |
+| [Windows app](desktop/README.md) | Notifications, tray, finding the phone and screen sharing |
+| [Android app](android/README.md) | Setup, permissions and updates |
+| [Home Assistant](agent/README.md) | Setup and entities |
+| [Design](docs/design.md) | Pairing, encryption and messages |
+| [Roadmap](docs/roadmap.md) | What comes next, starting with file transfer |
+
+## Development
+
+Start with [AGENTS.md](AGENTS.md), then the build steps in each guide.
+
+| Folder | Holds |
+| --- | --- |
+| `core/` | Rust: keys, handshake, messages and pairing strings, shared by every app |
+| `server/` | The relay |
+| `desktop/` | The Windows app and its connection library |
+| `android/` | The phone app |
+| `agent/` | The Home Assistant app |
 
 ```
-cargo test
+cargo test --locked
 ```
+
+### Releases
+
+A merge into `main` builds the Windows `.exe` and `.msi`, the Android `.apk` and
+the relay image. After the tests pass, each is released only if it changed since
+its last release, including changes to `core/`. Each has its own `major.minor`
+number (`desktop-v0.3`, `android-v0.5`, `relay-v0.2`). The minor number goes up by one per
+release; the major number is `VERSION_MAJOR` in `.github/workflows/ci.yml`.
