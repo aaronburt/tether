@@ -4,13 +4,14 @@ use std::{
 };
 
 use crate::{
-    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, Error, FindState, ICONS,
-    Initiator, KeyPair, LOCATION, LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON,
-    MAX_NOTIFICATIONS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION,
-    MAX_SCREEN_FRAME_BYTES, MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX,
-    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PROTOCOL_VERSION, PairingCode,
-    PhoneStatus, PublicKey, RING, Refusal, RelayEvent, Role, SCREEN, SCREEN_CONTROL, ScreenControl,
-    ScreenFrameChunk, ScreenState, ScreenStatus, Secret, Session,
+    CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallState, ClientRequest, DISMISS, DND,
+    DndState, Error, FindState, ICONS, Initiator, KeyPair, LOCATION, LocationFix,
+    MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS, MAX_SCREEN_CHUNK,
+    MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, MEDIA, MediaAction,
+    MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef,
+    PHONE_STATUS, PROTOCOL_VERSION, PairingCode, PhoneStatus, PublicKey, RING, Refusal, RelayEvent,
+    Role, SCREEN, SCREEN_CONTROL, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus,
+    Secret, Session,
     message::{JPEG_SOI, MAX_KEY},
 };
 
@@ -45,6 +46,7 @@ pub enum Step {
     Locate { request: String },
     MediaControl { session: u32, action: MediaAction },
     SetDnd { on: bool },
+    CallControl { call: u32, action: CallAction },
     StartScreen,
     StopScreen,
     ScreenControl { control: ScreenControl },
@@ -108,6 +110,8 @@ struct State {
     desktop_can_control_media: bool,
     dnd: DndState,
     desktop_can_dnd: bool,
+    call: CallState,
+    desktop_can_control_calls: bool,
     screen: ScreenState,
     desktop_shows_screen: bool,
     desktop_controls_screen: bool,
@@ -179,6 +183,12 @@ fn media_frame(session: &mut Session, state: Option<MediaState>) -> Option<Step>
     Some(Step::Send { frame })
 }
 
+fn call_state_frame(session: &mut Session, state: CallState) -> Option<Step> {
+    let message = Message::call_state(state).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
 fn screen_state_frame(session: &mut Session, state: ScreenState) -> Option<Step> {
     let message = Message::screen_state(state).ok()?;
     let frame = session.send(&message).ok()?;
@@ -215,6 +225,7 @@ fn secure(
         DND.into(),
         SCREEN.into(),
         SCREEN_CONTROL.into(),
+        CALL_CONTROL.into(),
     ])?;
     let mut steps = vec![Step::Send {
         frame: session.send(&hello)?,
@@ -285,6 +296,8 @@ impl PhoneChannel {
                 desktop_can_control_media: false,
                 dnd: DndState::default(),
                 desktop_can_dnd: false,
+                call: CallState::default(),
+                desktop_can_control_calls: false,
                 screen: ScreenState::default(),
                 desktop_shows_screen: false,
                 desktop_controls_screen: false,
@@ -350,6 +363,7 @@ impl PhoneChannel {
                     state.location_request = None;
                     state.desktop_can_control_media = false;
                     state.desktop_can_dnd = false;
+                    state.desktop_can_control_calls = false;
                     state.desktop_shows_screen = false;
                     state.desktop_controls_screen = false;
                     state.link = Link::Secured(Box::new(session));
@@ -420,6 +434,16 @@ impl PhoneChannel {
                         vec![Step::SetDnd { on }]
                     }
                 }
+                Ok(Message::CallControl { call, action, .. })
+                    if state.desktop_can_control_calls =>
+                {
+                    state.link = Link::Secured(session);
+                    if state.call.permits(call, action) {
+                        vec![Step::CallControl { call, action }]
+                    } else {
+                        Vec::new()
+                    }
+                }
                 Ok(Message::ScreenStart { .. }) if state.desktop_shows_screen => {
                     state.link = Link::Secured(session);
                     if state.screen.allowed {
@@ -466,6 +490,8 @@ impl PhoneChannel {
                         media,
                         desktop_can_control_media,
                         desktop_can_dnd,
+                        call,
+                        desktop_can_control_calls,
                         screen,
                         desktop_shows_screen,
                         desktop_controls_screen,
@@ -475,6 +501,8 @@ impl PhoneChannel {
                     *desktop_can_locate = features.iter().any(|feature| feature == LOCATION);
                     *desktop_can_control_media = features.iter().any(|feature| feature == MEDIA);
                     *desktop_can_dnd = features.iter().any(|feature| feature == DND);
+                    *desktop_can_control_calls =
+                        features.iter().any(|feature| feature == CALL_CONTROL);
                     *desktop_shows_screen = features.iter().any(|feature| feature == SCREEN);
                     *desktop_controls_screen = *desktop_shows_screen
                         && features.iter().any(|feature| feature == SCREEN_CONTROL);
@@ -512,6 +540,9 @@ impl PhoneChannel {
                     }
                     if *desktop_can_dnd {
                         steps.extend(dnd_frame(&mut session, *dnd));
+                    }
+                    if *desktop_can_control_calls {
+                        steps.extend(call_state_frame(&mut session, call.clone()));
                     }
                     if *desktop_shows_screen {
                         steps.extend(screen_state_frame(&mut session, *screen));
@@ -628,6 +659,22 @@ impl PhoneChannel {
         let wanted = state.desktop_can_dnd;
         match &mut state.link {
             Link::Secured(session) if wanted => dnd_frame(session, dnd).into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn set_call(&self, call: CallState) -> Vec<Step> {
+        let call = call.fit();
+        let mut state = self.state();
+        if !call.is_valid() || state.call == call {
+            return Vec::new();
+        }
+        state.call = call.clone();
+        let wanted = state.desktop_can_control_calls;
+        match &mut state.link {
+            Link::Secured(session) if wanted => {
+                call_state_frame(session, call).into_iter().collect()
+            }
             _ => Vec::new(),
         }
     }

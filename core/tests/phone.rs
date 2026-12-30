@@ -1,9 +1,9 @@
 use tether_core::{
-    CALLS, COLORS, CallEntry, CallKind, ChannelId, DND, DndState, FindState, KeyPair, LOCATION,
-    LinkState, LocationFix, MAX_CALLS, MAX_SCREEN_CHUNK, MAX_SCREEN_FRAME_BYTES, Message,
-    Notification, PHONE_STATUS, PairingCode, PhoneChannel, PhoneNetwork, PhoneStatus, PowerState,
-    RING, Responder, SCREEN, SCREEN_CONTROL, ScreenControl, ScreenState, ScreenStatus, Secret,
-    Step, generate_phone_keys,
+    CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallKind, CallState, ChannelId, DND,
+    DndState, FindState, IncomingCall, KeyPair, LOCATION, LinkState, LocationFix, MAX_CALLS,
+    MAX_SCREEN_CHUNK, MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_STATUS, PairingCode,
+    PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, RING, Responder, SCREEN, SCREEN_CONTROL,
+    ScreenControl, ScreenState, ScreenStatus, Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -1122,4 +1122,128 @@ fn screen_frames_chunk_without_touching_unacknowledged_and_drop_invalid() {
             .is_empty()
     );
     assert!(channel.send_screen_frame(12, 1, 1080, jpeg).is_empty());
+}
+
+fn ringing(call: u32) -> CallState {
+    CallState {
+        available: true,
+        incoming: Some(IncomingCall {
+            call,
+            number: "555-0142".into(),
+            name: "Alex".into(),
+            can_decline: true,
+            can_silence: true,
+            silenced: false,
+        }),
+    }
+}
+
+fn welcome_calls(session: &mut tether_core::Session, channel: &PhoneChannel) -> Vec<CallState> {
+    let welcome = Message::welcome(vec![CALL_CONTROL.into()]).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    call_states(&received(session, &steps))
+}
+
+fn call_states(messages: &[Message]) -> Vec<CallState> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::CallState { state, .. } => Some(state.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn asked(
+    session: &mut tether_core::Session,
+    channel: &PhoneChannel,
+    call: u32,
+    action: CallAction,
+) -> Vec<Step> {
+    let command = Message::call_control(call, action).unwrap();
+    channel.received_frame(session.send(&command).unwrap())
+}
+
+#[test]
+fn call_control_is_refused_without_negotiation_and_does_not_carry_over() {
+    let (desktop, code, channel) = setup();
+    assert!(channel.set_call(ringing(1)).is_empty());
+
+    for action in [CallAction::Decline, CallAction::Silence] {
+        let mut session = secured(&desktop, &code, &channel);
+        assert_eq!(
+            asked(&mut session, &channel, 1, action),
+            vec![Step::Reconnect]
+        );
+    }
+
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome = Message::welcome(vec![RING.into()]).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    assert!(call_states(&received(&mut session, &steps)).is_empty());
+    assert!(channel.set_call(ringing(2)).is_empty());
+
+    let mut session = secured(&desktop, &code, &channel);
+    assert_eq!(welcome_calls(&mut session, &channel), vec![ringing(2)]);
+    let mut next = secured(&desktop, &code, &channel);
+    assert_eq!(
+        asked(&mut next, &channel, 2, CallAction::Decline),
+        vec![Step::Reconnect]
+    );
+}
+
+#[test]
+fn only_the_ringing_call_can_be_declined_or_silenced() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    assert_eq!(
+        welcome_calls(&mut session, &channel),
+        vec![CallState::default()]
+    );
+
+    assert!(asked(&mut session, &channel, 1, CallAction::Decline).is_empty());
+    assert_eq!(
+        call_states(&received(&mut session, &channel.set_call(ringing(4)))),
+        vec![ringing(4)]
+    );
+    assert!(channel.set_call(ringing(4)).is_empty());
+    assert!(asked(&mut session, &channel, 3, CallAction::Decline).is_empty());
+    for action in [CallAction::Decline, CallAction::Silence] {
+        assert_eq!(
+            asked(&mut session, &channel, 4, action),
+            vec![Step::CallControl { call: 4, action }]
+        );
+    }
+
+    let mut limited = ringing(5);
+    if let Some(incoming) = &mut limited.incoming {
+        incoming.can_decline = false;
+        incoming.silenced = true;
+    }
+    received(&mut session, &channel.set_call(limited));
+    assert!(asked(&mut session, &channel, 5, CallAction::Decline).is_empty());
+    assert!(asked(&mut session, &channel, 5, CallAction::Silence).is_empty());
+
+    received(
+        &mut session,
+        &channel.set_call(CallState {
+            available: true,
+            incoming: None,
+        }),
+    );
+    assert!(asked(&mut session, &channel, 5, CallAction::Silence).is_empty());
+    assert_eq!(channel.unacknowledged(), 0);
+}
+
+#[test]
+fn a_switched_off_phone_names_no_caller_and_obeys_nothing() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    welcome_calls(&mut session, &channel);
+    let off = CallState {
+        available: false,
+        ..ringing(9)
+    };
+    assert!(channel.set_call(off).is_empty());
+    assert!(asked(&mut session, &channel, 9, CallAction::Decline).is_empty());
 }
