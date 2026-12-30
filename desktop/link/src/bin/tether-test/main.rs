@@ -4,7 +4,8 @@ use std::{env, fs, process::ExitCode, time::Duration};
 
 use sha2::{Digest, Sha256};
 use tether_core::{
-    CallEntry, CallKind, KeyPair, Message, Notification, PairingCode, PublicKey, Secret, SetupKey,
+    CallAction, CallEntry, CallKind, KeyPair, Message, Notification, PairingCode, PublicKey,
+    Secret, SetupKey,
 };
 use tether_link::{FindCommand, Pairing, TestPhone, Timing, Update, run};
 use tokio::sync::mpsc;
@@ -85,6 +86,8 @@ async fn command(arguments: &[String]) -> Outcome {
             let (mut located, mut rung, mut stopped) = (false, false, false);
             let mut dnd_control: Option<mpsc::Sender<bool>> = None;
             let (mut dnd_on_sent, mut dnd_off_sent) = (false, false);
+            let mut call_control: Option<mpsc::Sender<(u32, CallAction)>> = None;
+            let mut asked = std::collections::HashSet::new();
             while let Some(update) = received.recv().await {
                 match update {
                     Update::Paired(pairing) => {
@@ -184,6 +187,34 @@ async fn command(arguments: &[String]) -> Outcome {
                             call.number
                         );
                         println!("call_hash {}", call_hash(&call));
+                    }
+                    Update::CallControl(sender) => call_control = Some(sender),
+                    Update::CallState(state) => {
+                        let Some(incoming) = state.incoming else {
+                            println!("ringing none available={}", state.available);
+                            continue;
+                        };
+                        println!(
+                            "ringing number={} can_decline={} can_silence={} silenced={}",
+                            incoming.number,
+                            incoming.can_decline,
+                            incoming.can_silence,
+                            incoming.silenced
+                        );
+                        let Some(control) = &call_control else {
+                            continue;
+                        };
+                        let action = if incoming.number.ends_with('1') {
+                            CallAction::Silence
+                        } else {
+                            CallAction::Decline
+                        };
+                        if incoming.permits(incoming.call, action)
+                            && asked.insert((incoming.call, action == CallAction::Silence))
+                        {
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                            control.send((incoming.call, action)).await?;
+                        }
                     }
                     Update::ScreenCommands(_) => {}
                     Update::ScreenState(state) => println!(

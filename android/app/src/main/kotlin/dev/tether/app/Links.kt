@@ -7,7 +7,9 @@ import android.net.NetworkCapabilities
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.OkHttpClient
+import uniffi.tether_core.CallAction
 import uniffi.tether_core.CallEntry
+import uniffi.tether_core.CallState
 import uniffi.tether_core.DndState
 import uniffi.tether_core.FindState
 import uniffi.tether_core.Notification
@@ -54,9 +56,17 @@ class Links(context: Context) {
     private val locator = Locator(context)
     private val dnd = DndController(context) { shareDnd(it) }
 
+    private val calling = CallController(
+        appContext,
+        canSilence = { notificationForwarder != null },
+        silenceRinger = { on -> notificationForwarder?.silenceCalls(on) == true },
+    ) { shareCall(it) }
+
     val ringing: Boolean get() = ringer.ringing
 
     fun dndState(): DndState = dnd.state()
+
+    fun callState(): CallState = calling.state()
 
     init {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -136,6 +146,16 @@ class Links(context: Context) {
                         }
                     }
                 },
+                callControl = { call, action ->
+                    main.execute {
+                        if (clients[id]?.first === channel && statuses.value[id] == Status.Connected) {
+                            when (action) {
+                                CallAction.DECLINE -> calling.decline(call)
+                                CallAction.SILENCE -> calling.silence(call)
+                            }
+                        }
+                    }
+                },
                 screenStart = { main.execute { onScreenStart(id) } },
                 screenStop = { main.execute { onScreenStop(id) } },
                 screenControl = { control -> main.execute { onScreenControl(id, control) } },
@@ -158,6 +178,7 @@ class Links(context: Context) {
             phoneStatus.current?.let(client::setPhoneStatus)
             client.setFind(find())
             client.setDnd(dnd.state())
+            client.setCall(calling.state())
             media.current?.let(client::setMedia)
             client.setScreen(screenStateFor(id))
             client.start()
@@ -200,6 +221,8 @@ class Links(context: Context) {
     fun allowDnd(allow: Boolean) = dnd.setAllowed(allow)
 
     fun refreshDnd() = dnd.publish()
+
+    fun allowCallControl(allow: Boolean) = calling.setAllowed(allow)
 
     fun refreshMedia() {
         if (choices.allowMedia && notificationForwarder != null && hasActiveClients()) {
@@ -391,6 +414,11 @@ class Links(context: Context) {
     @Synchronized
     private fun shareDnd(state: DndState) {
         clients.values.forEach { it.second.setDnd(state) }
+    }
+
+    @Synchronized
+    private fun shareCall(state: CallState) {
+        clients.values.forEach { it.second.setCall(state) }
     }
 
     private fun find() = FindState(ringAllowed, ringer.ringing, locationAllowed)

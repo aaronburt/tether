@@ -140,6 +140,22 @@ input:focus-visible {
   font-weight: 600;
 }
 
+#incoming {
+  background: #17324d;
+  color: #ffffff;
+}
+
+#incoming button {
+  background: #ffffff;
+  color: #17324d;
+  font-weight: 600;
+}
+
+#incoming-decline:not([hidden]) {
+  background: #b23a17;
+  color: #ffffff;
+}
+
 #problem {
   background: #b23a17;
   color: #ffffff;

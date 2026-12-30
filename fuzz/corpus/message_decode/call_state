@@ -1,0 +1,1 @@
+{"type":"call.state","id":"00000000000000000000000000000000","state":{"available":true,"incoming":{"call":1,"number":"555","name":"A","can_decline":true,"can_silence":true,"silenced":false}}}

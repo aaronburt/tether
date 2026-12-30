@@ -133,6 +133,8 @@ fields are rejected, and each side may send only its own types.
 | `media.control` | Desktop to phone | `session`, `action` |
 | `dnd.set` | Desktop to phone | `on` (boolean) |
 | `dnd.state` | Phone to desktop | `available`, `on`, `can_turn_off` (booleans) |
+| `call.state` | Phone to desktop | `state` (`available` and `incoming`, the ringing call or `null`) |
+| `call.control` | Desktop to phone | `call`, `action` (`decline` or `silence`) |
 | `screen.start` | Desktop to phone | |
 | `screen.stop` | Desktop to phone | |
 | `screen.state` | Phone to desktop | `allowed`, `status`, `can_control`, `width`, `height` |
@@ -305,6 +307,39 @@ connection as `"dnd"`. The switch applies to every paired PC.
   `available: false, on: false, can_turn_off: false` and ignores `dnd.set`.
   Turning the switch off also deactivates Tether's `AutomaticZenRule` if it is
   active. Any `SecurityException` is caught without crashing.
+
+## Incoming calls
+
+Control is off until switched on in the Android app and is negotiated on every
+connection as `"call-control"`. The switch applies to every paired PC. It needs
+Android's Phone permissions (`READ_PHONE_STATE` to know a call is ringing,
+`ANSWER_PHONE_CALLS` to decline it). The Home Assistant agent does not request
+this feature.
+
+- `call.state` is sent after `welcome` and on every change. `available` says
+  whether control is switched on and permitted. `incoming` is `null` unless a
+  call is ringing and `available` is true. It holds a nonzero 32-bit `call`
+  identifier, `number` (at most 64 bytes), `name` (at most 128 bytes),
+  `can_decline`, `can_silence` and `silenced`. The number is empty without call
+  log access, and the name without contacts access.
+- `call.control` names the advertised `call` and one `action`. Both the phone
+  and the desktop check that this call is still ringing and allows the action,
+  so a late press cannot reach another call. Neither message is queued or
+  resent. A phone that receives `call.control` from a desktop that did not
+  negotiate `"call-control"` ends the session.
+- Declining uses `TelecomManager.endCall`. That call ends the foreground call,
+  so `can_decline` is false for a call that arrives while another is in progress
+  (call waiting), and the phone checks it is still ringing first.
+- Silencing asks Android, through Tether's notification access, to disable call
+  sounds and vibration (`HINT_HOST_DISABLE_CALL_EFFECTS`). The phone lifts this
+  as soon as the call stops ringing, and Android lifts it if Tether's listener
+  stops.
+- Only cellular calls are covered. Calls made by apps such as WhatsApp are not.
+- A PC with **Privacy mode** on shows no name or number. **Do not disturb
+  pop-ups** and pause hold back the Windows pop-up, not the banner in the window.
+
+Anyone at a paired, unlocked PC can see who is calling and decline the call
+while the switch is on.
 
 ## Screen sharing and control
 

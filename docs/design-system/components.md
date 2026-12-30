@@ -51,7 +51,7 @@ then it keeps the action colour.
 | Settings row | Side fill, 8px corners, text at left, action at right (Relay row warns on `ws://`; Pop-ups row toggles Mute pop-ups; Do not disturb row shows live phone state and disables when offline, unavailable, or turned on manually on the phone; Startup row toggles Start with Windows; About row includes Check for updates with inline status) | |
 | Toggle switch | 40px by 22px pill checkbox (`switch` attribute with `role="switch"` fallback); secondary border and knob when off, action fill when on | Disabled at 60% opacity while saving; no slide motion when reduced motion is requested |
 | Confirm dialog | Title, one sentence, actions at the right on a side-colour strip | Cancel has focus |
-| Banner | Full width, centred | Update is navy with a white button; problem is red with a close button |
+| Banner | Full width, centred | Incoming call is navy with a white Silence button and a red Decline button; update is navy with a white button; problem is red with a close button |
 
 The window lists the newest 200 notifications and the newest 50 calls and keeps
 them only while the app runs.

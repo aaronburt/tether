@@ -5,11 +5,12 @@ use std::{
 };
 
 use tether_core::{
-    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, FindState, ICONS, LOCATION,
-    LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, MEDIA, MediaAction, MediaState, Message,
-    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS,
-    PROTOCOL_VERSION, PendingPeer, PhoneStatus, REPLY, RING, Refusal, RelayEvent, ReplyResult,
-    Responder, Role, SCREEN, SCREEN_CONTROL, ScreenState, ScreenStatus, Session,
+    CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallState, ClientRequest, DISMISS, DND,
+    DndState, FindState, ICONS, LOCATION, LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, MEDIA,
+    MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification,
+    NotificationRef, PHONE_STATUS, PROTOCOL_VERSION, PendingPeer, PhoneStatus, REPLY, RING,
+    Refusal, RelayEvent, ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL, ScreenState,
+    ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
@@ -73,6 +74,8 @@ pub enum Update {
     Media(Option<MediaState>),
     DndControl(mpsc::Sender<bool>),
     Dnd(DndState),
+    CallControl(mpsc::Sender<(u32, CallAction)>),
+    CallState(CallState),
     ScreenCommands(mpsc::Sender<ScreenCommand>),
     ScreenState(ScreenState),
     ScreenFrame(ScreenFrame),
@@ -167,6 +170,9 @@ struct SecuredPhone {
     dnd_commands: mpsc::Receiver<bool>,
     can_dnd: bool,
     dnd: DndState,
+    call_commands: mpsc::Receiver<(u32, CallAction)>,
+    can_control_calls: bool,
+    call: CallState,
     screen_commands: mpsc::Receiver<ScreenCommand>,
     can_screen: bool,
     can_control_screen: bool,
@@ -299,6 +305,7 @@ impl Kind {
                 DND,
                 SCREEN,
                 SCREEN_CONTROL,
+                CALL_CONTROL,
             ],
             Self::Service(_) => &[CALLS, RING, LOCATION, DND],
         }
@@ -495,6 +502,13 @@ impl Desktop {
                         phone.set_dnd(&mut socket, on).await?;
                         continue;
                     }
+                    Some((call, action)) = phone.call_commands.recv() => {
+                        if phone.call.permits(call, action) {
+                            let message = Message::call_control(call, action)?;
+                            socket.send(phone.session.send(&message)?).await?;
+                        }
+                        continue;
+                    }
                     Some(command) = phone.screen_commands.recv() => {
                         phone.screen_command(&mut socket, command).await?;
                         continue;
@@ -568,6 +582,8 @@ impl Desktop {
                 let (media_sender, media_commands) = mpsc::channel(8);
                 let mut can_media = false;
                 let (dnd_sender, dnd_commands) = mpsc::channel(8);
+                let (call_sender, call_commands) = mpsc::channel(8);
+                let mut can_control_calls = false;
                 let (screen_sender, screen_commands) = mpsc::channel(16);
                 let mut supports_pull = false;
                 let mut supports_status = false;
@@ -595,6 +611,7 @@ impl Desktop {
                     can_locate = supported.iter().any(|feature| feature == LOCATION);
                     can_media = supported.iter().any(|feature| feature == MEDIA);
                     can_dnd = supported.iter().any(|feature| feature == DND);
+                    can_control_calls = supported.iter().any(|feature| feature == CALL_CONTROL);
                     can_screen = supported.iter().any(|feature| feature == SCREEN);
                     can_control_screen =
                         can_screen && supported.iter().any(|feature| feature == SCREEN_CONTROL);
@@ -616,6 +633,9 @@ impl Desktop {
                         }
                         if can_dnd {
                             self.tell(Update::DndControl(dnd_sender)).await;
+                        }
+                        if can_control_calls {
+                            self.tell(Update::CallControl(call_sender)).await;
                         }
                         if can_screen {
                             self.tell(Update::ScreenCommands(screen_sender)).await;
@@ -647,6 +667,9 @@ impl Desktop {
                     dnd_commands,
                     can_dnd,
                     dnd: DndState::default(),
+                    call_commands,
+                    can_control_calls,
+                    call: CallState::default(),
                     screen_commands,
                     can_screen,
                     can_control_screen,
@@ -769,6 +792,13 @@ impl Desktop {
                         if phone.dnd != state {
                             phone.dnd = state;
                             self.tell(Update::Dnd(state)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::CallState { state, .. } => {
+                        if phone.can_control_calls && phone.call != state {
+                            phone.call = state.clone();
+                            self.tell(Update::CallState(state)).await;
                         }
                         return Ok(Phone::Secured(phone));
                     }

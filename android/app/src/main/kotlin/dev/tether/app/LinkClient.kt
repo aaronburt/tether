@@ -7,7 +7,9 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import uniffi.tether_core.CallAction
 import uniffi.tether_core.CallEntry
+import uniffi.tether_core.CallState
 import uniffi.tether_core.DndState
 import uniffi.tether_core.FindState
 import uniffi.tether_core.LinkState
@@ -44,6 +46,7 @@ class LinkClient(
     private val locate: ((LocationFix?) -> Unit) -> Unit = { reply -> reply(null) },
     private val dnd: (Boolean) -> Unit = {},
     private val mediaControl: (UInt, MediaAction) -> Unit = { _, _ -> },
+    private val callControl: (UInt, CallAction) -> Unit = { _, _ -> },
     private val screenStart: () -> Unit = {},
     private val screenStop: () -> Unit = {},
     private val screenControl: (ScreenControl) -> Unit = {},
@@ -87,6 +90,8 @@ class LinkClient(
     fun setDnd(state: DndState) = run { perform(channel.setDnd(state)) }
 
     fun setMedia(state: MediaState?) = run { perform(channel.setMedia(state)) }
+
+    fun setCall(state: CallState) = run { perform(channel.setCall(state)) }
 
     fun setScreen(state: ScreenState) = run { perform(channel.setScreen(state)) }
 
@@ -196,6 +201,8 @@ class LinkClient(
                 is Step.MediaControl -> mediaControl(step.session, step.action)
 
                 is Step.Named -> named(step.name)
+
+                is Step.CallControl -> callControl(step.call, step.action)
 
                 Step.StartScreen -> screenStart()
 

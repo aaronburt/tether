@@ -26,9 +26,9 @@ use tauri::{
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_window_state::StateFlags;
 use tether_core::{
-    CallKind, DndState, FindState, LocationFix, MAX_CALLS, MAX_NOTIFICATIONS, MAX_REPLY,
-    MediaAction, MediaState, Notification, NotificationRef, PhoneStatus, ReplyResult,
-    ScreenControl, ScreenState, ScreenStatus, SetupKey,
+    CallAction, CallKind, CallState, DndState, FindState, IncomingCall, LocationFix, MAX_CALLS,
+    MAX_NOTIFICATIONS, MAX_REPLY, MediaAction, MediaState, Notification, NotificationRef,
+    PhoneStatus, ReplyResult, ScreenControl, ScreenState, ScreenStatus, SetupKey,
 };
 use tether_link::{
     FindCommand, Pairing, ReplyCommand, ScreenCommand, Status, Timing, Update, describe,
@@ -211,6 +211,56 @@ impl DndControl {
     }
 }
 
+#[derive(Default)]
+struct CallControls {
+    commands: Option<mpsc::Sender<(u32, CallAction)>>,
+    state: CallState,
+}
+
+impl CallControls {
+    fn disconnected(&mut self) {
+        self.commands = None;
+        self.state = CallState::default();
+    }
+
+    fn send(&self, call: u32, action: CallAction) -> Result<(), String> {
+        if !self.state.permits(call, action) {
+            return Err("That call is no longer ringing.".into());
+        }
+        self.commands
+            .as_ref()
+            .ok_or("Connect your phone to control calls.")?
+            .try_send((call, action))
+            .map_err(|_| "Could not reach your phone. Try again.".into())
+    }
+
+    fn view(&self, private: bool) -> CallState {
+        let mut state = self.state.clone();
+        if private && let Some(incoming) = &mut state.incoming {
+            incoming.name.clear();
+            incoming.number.clear();
+        }
+        state
+    }
+
+    fn update(&mut self, state: CallState, private: bool) -> Option<IncomingCall> {
+        let before = self.state.incoming.as_ref().map(|incoming| incoming.call);
+        self.state = state;
+        self.view(private)
+            .incoming
+            .filter(|incoming| Some(incoming.call) != before)
+    }
+}
+
+fn caller(incoming: &IncomingCall) -> String {
+    match (incoming.name.as_str(), incoming.number.as_str()) {
+        ("", "") => "Unknown caller".into(),
+        ("", number) => number.into(),
+        (name, "") => name.into(),
+        (name, number) => format!("{name}, {number}"),
+    }
+}
+
 #[derive(Clone, Serialize)]
 struct ScreenView {
     available: bool,
@@ -335,6 +385,7 @@ struct Inner {
     media: Option<MediaState>,
     media_commands: Option<mpsc::Sender<(u32, MediaAction)>>,
     dnd: DndControl,
+    call_controls: CallControls,
     screen: ScreenSession,
     phone_status: Option<PhoneStatus>,
     colors: Vec<u32>,
@@ -374,6 +425,7 @@ struct View {
     find: FindView,
     media: Option<MediaState>,
     dnd: DndView,
+    incoming: CallState,
     screen: ScreenView,
     phone_status: Option<PhoneStatus>,
     colors: Vec<String>,
@@ -433,6 +485,7 @@ fn view_of(app: &AppHandle) -> View {
             inner.media.clone()
         },
         dnd: inner.dnd.view(),
+        incoming: inner.call_controls.view(inner.preferences.privacy),
         screen: inner.screen.view(),
         phone_status: inner.phone_status.clone(),
         colors: inner
@@ -471,6 +524,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
     let shared = app.state::<Shared>();
     let mut toast = None;
     let mut screen_frame = None;
+    let mut ringing = None;
     let mut reply_event = None;
     let mut publish_view = true;
     let update_tray = matches!(
@@ -497,6 +551,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     inner.media = None;
                     inner.media_commands = None;
                     inner.dnd.disconnected();
+                    inner.call_controls.disconnected();
                     inner.screen.disconnected();
                 }
                 inner.status = Some(status);
@@ -599,6 +654,12 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             Update::Media(state) => inner.media = state,
             Update::DndControl(sender) => inner.dnd.commands = Some(sender),
             Update::Dnd(state) => inner.dnd.state = state,
+            Update::CallControl(sender) => inner.call_controls.commands = Some(sender),
+            Update::CallState(state) => {
+                let private = inner.preferences.privacy;
+                let arrived = inner.call_controls.update(state, private);
+                ringing = arrived.filter(|_| inner.phone_alerts_enabled());
+            }
             Update::ScreenCommands(sender) => inner.screen.commands = Some(sender),
             Update::ScreenState(state) => {
                 if state.status != ScreenStatus::Live {
@@ -642,6 +703,9 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
     }
     if let Some((title, body, logo)) = toast {
         toast::show(app, &title, &body, logo.as_deref());
+    }
+    if let Some(incoming) = ringing {
+        toast::ring(app, &caller(&incoming), &incoming);
     }
     if update_tray {
         tray::refresh(app);
@@ -758,6 +822,17 @@ fn set_dnd(app: AppHandle, on: bool) -> Result<(), String> {
     let shared = app.state::<Shared>();
     let inner = shared.0.lock().expect("state lock");
     inner.dnd.send(on)
+}
+
+fn send_call(app: &AppHandle, call: u32, action: CallAction) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let inner = shared.0.lock().expect("state lock");
+    inner.call_controls.send(call, action)
+}
+
+#[tauri::command]
+fn call_control(app: AppHandle, call: u32, action: CallAction) -> Result<(), String> {
+    send_call(&app, call, action)
 }
 
 #[tauri::command]
@@ -1000,6 +1075,7 @@ fn main() {
             locate_phone,
             media_control,
             set_dnd,
+            call_control,
             screen_start,
             screen_stop,
             screen_control,
@@ -1045,6 +1121,40 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ringing_call_is_announced_once_and_only_it_can_be_answered_for() {
+        let ringing = |call| CallState {
+            available: true,
+            incoming: Some(IncomingCall {
+                call,
+                number: "555-0142".into(),
+                name: "Alex".into(),
+                can_decline: true,
+                can_silence: false,
+                silenced: false,
+            }),
+        };
+        let mut controls = CallControls::default();
+        let arrived = controls.update(ringing(1), false).unwrap();
+        assert_eq!(caller(&arrived), "Alex, 555-0142");
+        assert!(controls.update(ringing(1), false).is_none());
+        assert!(controls.send(2, CallAction::Decline).is_err());
+        assert!(controls.send(1, CallAction::Silence).is_err());
+        assert_eq!(
+            controls.send(1, CallAction::Decline),
+            Err("Connect your phone to control calls.".into())
+        );
+        let (sender, mut commands) = mpsc::channel(1);
+        controls.commands = Some(sender);
+        assert!(controls.send(1, CallAction::Decline).is_ok());
+        assert_eq!(commands.try_recv(), Ok((1, CallAction::Decline)));
+        let hidden = controls.update(ringing(2), true).unwrap();
+        assert_eq!(caller(&hidden), "Unknown caller");
+        controls.disconnected();
+        assert!(controls.send(2, CallAction::Decline).is_err());
+        assert!(controls.view(false).incoming.is_none());
+    }
 
     #[test]
     fn privacy_hides_caller_identity_until_switched_off() {

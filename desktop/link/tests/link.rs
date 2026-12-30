@@ -6,11 +6,12 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
-    CALLS, COLORS, CallEntry, CallKind, ClientRequest, DND, DndState, FindState, ICONS, Initiator,
-    KeyPair, LOCATION, LinkState, LocationFix, MAX_SCREEN_CHUNK, Message, Notification,
-    NotificationRef, PHONE_STATUS, PROTOCOL_VERSION, PhoneChannel, PhoneNetwork, PhoneStatus,
-    PowerState, Refusal, RelayEvent, ReplyResult, Role, SCREEN, ScreenControl, ScreenFrameChunk,
-    ScreenState, ScreenStatus, Secret, SetupKey, Step, generate_phone_keys,
+    CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallKind, CallState, ClientRequest, DND,
+    DndState, FindState, ICONS, IncomingCall, Initiator, KeyPair, LOCATION, LinkState, LocationFix,
+    MAX_SCREEN_CHUNK, Message, Notification, NotificationRef, PHONE_STATUS, PROTOCOL_VERSION,
+    PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, Refusal, RelayEvent, ReplyResult, Role,
+    SCREEN, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, Secret, SetupKey, Step,
+    generate_phone_keys,
 };
 use tether_link::{
     FindCommand, LinkError, Pairing, ReplyCommand, ScreenCommand, Status, TestPhone, Timing,
@@ -348,7 +349,7 @@ impl Handset {
                     }
                 };
                 assert!(
-                    welcomed.len() == 3
+                    welcomed.len() == 4
                         && welcomed
                             .iter()
                             .all(|step| matches!(step, Step::Send { .. }))
@@ -374,6 +375,7 @@ impl Handset {
                 | Step::Locate { .. }
                 | Step::MediaControl { .. }
                 | Step::SetDnd { .. }
+                | Step::CallControl { .. }
                 | Step::StartScreen
                 | Step::StopScreen
                 | Step::ScreenControl { .. }
@@ -1297,6 +1299,86 @@ async fn screen_ignores_unnegotiated_and_non_live_messages() {
         }
     };
     assert!(matches!(reply, Message::Ack { of, .. } if of == *colors.id()));
+}
+
+fn ringing_call(call: u32) -> CallState {
+    CallState {
+        available: true,
+        incoming: Some(IncomingCall {
+            call,
+            number: "555-0142".into(),
+            name: "Alex".into(),
+            can_decline: true,
+            can_silence: true,
+            silenced: false,
+        }),
+    }
+}
+
+#[tokio::test]
+async fn a_desktop_declines_only_the_ringing_call() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    channel.set_call(ringing_call(3));
+    let mut handset = Handset::connect(channel.clone()).await;
+    let control = loop {
+        if let Update::CallControl(control) = desktop.next().await {
+            break control;
+        }
+    };
+    loop {
+        if let Update::CallState(state) = desktop.next().await {
+            assert_eq!(state, ringing_call(3));
+            break;
+        }
+    }
+    handset.answer_pull(None).await;
+
+    control.send((2, CallAction::Decline)).await.unwrap();
+    control.send((3, CallAction::Silence)).await.unwrap();
+    let wanted = vec![Step::CallControl {
+        call: 3,
+        action: CallAction::Silence,
+    }];
+    loop {
+        let steps = handset.turn().await;
+        if !steps.is_empty() {
+            assert_eq!(steps, wanted);
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn call_state_is_ignored_unless_negotiated() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![COLORS.into()]).await;
+    assert!(
+        matches!(welcome, Message::Welcome { features, .. } if !features.iter().any(|f| f == CALL_CONTROL))
+    );
+    let unsolicited = Message::call_state(ringing_call(1)).unwrap();
+    phone
+        .socket
+        .send(Frame::binary(phone.session.send(&unsolicited).unwrap()))
+        .await
+        .unwrap();
+    phone
+        .deliver(&Message::phone_colors(vec![1]).unwrap())
+        .await;
+    loop {
+        match desktop.next().await {
+            Update::CallState(_) | Update::CallControl(_) => {
+                panic!("accepted unnegotiated call control")
+            }
+            Update::Colors(_) => break,
+            _ => {}
+        }
+    }
 }
 
 #[tokio::test]

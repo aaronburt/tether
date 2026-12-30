@@ -67,6 +67,10 @@ class NotificationForwarder : NotificationListenerService() {
         }
     }
 
+    fun silenceCalls(on: Boolean): Boolean = runCatching {
+        requestListenerHints(if (on) HINT_HOST_DISABLE_CALL_EFFECTS else 0)
+    }.isSuccess
+
     private fun eligible(posted: StatusBarNotification): Boolean {
         val skipped = Notification.FLAG_ONGOING_EVENT or
             Notification.FLAG_FOREGROUND_SERVICE or

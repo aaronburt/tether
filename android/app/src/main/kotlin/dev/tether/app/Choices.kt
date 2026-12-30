@@ -38,6 +38,10 @@ class Choices(context: Context) {
         get() = preferences.getBoolean("allow_dnd", false)
         set(value) = preferences.edit().putBoolean("allow_dnd", value).apply()
 
+    var allowCallControl: Boolean
+        get() = preferences.getBoolean("allow_call_control", false)
+        set(value) = preferences.edit().putBoolean("allow_call_control", value).apply()
+
     var allowMedia: Boolean
         get() = preferences.getBoolean("allow_media", false)
         set(value) = preferences.edit().putBoolean("allow_media", value).apply()

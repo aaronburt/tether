@@ -18,7 +18,7 @@ It remembers its size, position and maximized state on exit.
   192px sidebar     the rest
 ```
 
-Banners for an update or a problem sit above both columns. The setup screen has
+Banners for an incoming call, an update or a problem sit above both columns. The setup screen has
 no sidebar: a single card, 460px wide, centred on the chrome colour.
 
 | Thing | Value |

@@ -53,6 +53,16 @@ adb reverse tcp:8080 tcp:8080
 adb logcat -G 4M
 adb logcat -c
 
+mkdir -p "$screens"
+adb logcat -v raw -s TetherE2EHost:I 2>/dev/null | while read -r verb number; do
+    case "$verb" in
+        call) adb emu gsm call "$number" </dev/null || true ;;
+        cancel) adb emu gsm cancel "$number" </dev/null >/dev/null 2>&1 || true ;;
+        silenced) adb shell dumpsys audio </dev/null >"$screens/audio-while-silenced.txt" || true ;;
+    esac
+done &
+pids+=($! $(jobs -p %%))
+
 while true; do
     adb emu geo fix -0.1200 51.5000 >/dev/null 2>&1 || true
     sleep 2
@@ -106,6 +116,9 @@ for desktop in a b; do
     grep -q '^dnd available=true on=true can_turn_off=true$' "$log"
     grep -q '^dnd available=true on=false can_turn_off=false$' "$log"
     grep -q '^dnd available=true on=true can_turn_off=false$' "$log"
+    grep -q '^ringing number=5550101 can_decline=true can_silence=true silenced=false$' "$log"
+    grep -q '^ringing number=5550101 can_decline=true can_silence=true silenced=true$' "$log"
+    grep -q '^ringing number=5550102 can_decline=true can_silence=true silenced=false$' "$log"
     grep -q '^screen allowed=true status=Idle can_control=false size=0x0$' "$log"
     grep -q '^screen allowed=false status=Idle can_control=false size=0x0$' "$log"
     echo "desktop $desktop received all $(wc -l <"$work/sent") payloads and $(wc -l <"$work/calls-sent") call entry, each once"
@@ -116,7 +129,7 @@ cat "$work"/desktop-*.log | grep -q 'could not be decrypted'
 
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 grep -q "$(hex '"type":"join"')" "$work/recording"
-for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors media.state media.control tether-e2e-track phone.status phone-status phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.control can_control 555-0199; do
+for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors media.state media.control tether-e2e-track phone.status phone-status phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.control can_control call.state call.control can_silence 5550101 5550102 555-0199; do
     if grep -q "$(hex "$phrase")" "$work/recording"; then
         echo "found '$phrase' in the clear"
         exit 1
