@@ -12,6 +12,25 @@ $App = (Resolve-Path $App).Path
 $failures = @()
 $results = @()
 
+function Move-List($Window, $Id, $Percent) {
+    $walker = [Windows.Automation.TreeWalker]::RawViewWalker
+    $part = Find-Part $Window $Id
+    $scrolling = $null
+    while ($part -and -not $part.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern, [ref]$scrolling)) {
+        $part = $walker.GetParent($part)
+    }
+    if (-not $scrolling) { throw "$Id does not scroll" }
+    $scrolling.SetScrollPercent([Windows.Automation.ScrollPattern]::NoScroll, $Percent)
+    Start-Sleep -Milliseconds 300
+}
+
+function Assert-Loads-What-Shows($Window, $Id, $Kind, $All) {
+    foreach ($percent in 100, 0, 50, 100, 100) { Move-List $Window $Id $percent }
+    $loaded = (Find-Part $Window $Id).FindAll([Windows.Automation.TreeScope]::Descendants,
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Kind)).Count
+    if ($loaded -eq 0 -or $loaded -ge $All) { throw "$Id has $loaded parts loaded at its end, of $All in the whole list" }
+}
+
 $stage = Start-Stage "$target/debug/tether-native-stage.exe" $Out
 try {
     foreach ($look in @('dark', 'light') | Where-Object { $_ -in $Sections }) {
@@ -43,6 +62,11 @@ try {
                         $mark = Get-Content $saved.FullName -Stream Zone.Identifier
                         if ($mark -notcontains 'ZoneId=3') { throw 'The file from the phone is not marked as received.' }
                     }
+                    'calls-end' {
+                        Assert-Loads-What-Shows $window 'calls' ([Windows.Automation.ControlType]::Text) 200
+                        [void](Find-Part $window '=+1 555 0149')
+                    }
+                    'photos-end' { Assert-Loads-What-Shows $window 'photo-grid' ([Windows.Automation.ControlType]::Button) 48 }
                     'startup' { Show-Part $window 'autostart' }
                 }
             }
@@ -55,9 +79,11 @@ try {
                 'reply-sent' = @()
                 'privacy' = @('privacy')
                 'calls' = @('privacy', 'nav-calls')
+                'calls-end' = @()
                 'links-and-text' = @('nav-shared')
                 'files' = @()
                 'photos' = @('nav-photos')
+                'photos-end' = @()
                 'find-phone' = @('nav-find')
                 'screen-idle' = @('nav-screen')
                 'screen' = @('screen-toggle')
