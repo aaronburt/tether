@@ -1,18 +1,34 @@
-# Tether for Windows, native
+# Tether for Windows
 
-A WinUI 3 version of the [Windows app](../../desktop/README.md) that uses less
-memory. It is new. Both are released, and this one is meant to replace the other
-[later](../../docs/native-windows.md).
+The Windows app, made with WinUI 3. It has the same screens as the
+[previous one](../../desktop/README.md) and uses less memory. Both are released
+until this one [replaces the other](../../docs/native-windows.md).
 
 ## Install
 
 Download `tether-native-…-setup.exe` from the newest
-[Tether Native for Windows](https://github.com/aaronburt/tether/releases?q=native-v&expanded=true)
+[Tether for Windows (native)](https://github.com/aaronburt/tether/releases?q=native-v&expanded=true)
 release and run it. It needs 64-bit Windows 10 version 1809 or later and no
 administrator rights. It is not code signed, so Windows asks you to confirm.
 
-It installs beside Tether and changes nothing there. Pair it with its own setup
-key, like another PC. If both run, both show each notification.
+Then set up your [relay](../../server/README.md), create a setup key for this PC on
+its `/admin` page and paste the key into the app. What each screen does is in the
+[previous app's guide](../../desktop/README.md#phone-status).
+
+If you have the previous app, this one installs beside it and changes nothing
+there. Pair it with its own setup key, like another PC. If both run, both show
+each notification.
+
+Both are called Tether, so until this one replaces the other, tell them apart by:
+
+| | This one | The previous app |
+| --- | --- | --- |
+| **Settings → About** | `Tether 0.… (native)` | No `(native)` |
+| Installed apps in Windows | Lower version, such as 0.3 | Higher version, such as 0.33.0 |
+| Task Manager, **Details** | `tether-native.exe` | `tether-desktop.exe` |
+
+Versions 0.1 and 0.2 were called Tether Native. Updating renames them and keeps
+the pairing.
 
 ## Update
 
@@ -29,8 +45,8 @@ app that it matches and a button to check for updates.
 
 ## Uninstall
 
-Unpair in **Settings** first if you are not coming back, then remove Tether Native
-under **Settings → Apps** in Windows. Removing it alone keeps the pairing and
+Unpair in **Settings** first if you are not coming back, then remove the
+Tether with the lower version under **Settings → Apps** in Windows. Removing it alone keeps the pairing and
 settings, so installing it again carries on where you were.
 
 ## How it is made
@@ -85,8 +101,9 @@ be type-checked with
 
 ## Separate from the installed app
 
-It is called Tether Native and has its own folder, Credential Manager entry,
-settings, cache, startup entry and pop-up identity. `--profile NAME`
+It has its own folder, Credential Manager entry, settings, cache, startup entry
+and pop-up identity. The names of some still say Tether Native, so that updates
+find them. `--profile NAME`
 gives each name its own set, so test pairings never touch a real one. A test in
 `engine/src/host.rs` checks this.
 
@@ -98,7 +115,7 @@ GitHub Windows machine on 2026-12-30:
 | App | Window open | In the tray |
 | --- | --- | --- |
 | Tether 0.33 | 78 MB in 7 processes | 79 MB |
-| Tether Native | 30 MB in 1 process | 29 MB |
+| Native | 30 MB in 1 process | 29 MB |
 
 After opening every screen, the map, the photos and the live phone screen, the
 native app holds 47 MB, and 43 MB in the tray. The nightly run measures this

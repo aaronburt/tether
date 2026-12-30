@@ -1,9 +1,10 @@
 # Replacing the Windows app with the native one
 
 The owner wants the [native Windows app](../windows/native/README.md) to replace
-the one in `desktop/` once it does everything that one does. Until then both are
-released, side by side. The replacement is built and tested in CI. It has not been
+the one in `desktop/`, and new installs already get the native one. Until then both
+are released, side by side. The replacement is built and tested in CI. It has not been
 released, and that needs the owner's word, because it reaches every installed copy.
+The owner is considering 1.0 as its version.
 
 ## Before the switch
 
@@ -20,7 +21,7 @@ released, and that needs the owner's word, because it reaches every installed co
 
 | | `beside`, released today | `replacing` |
 | --- | --- | --- |
-| Name | Tether Native | Tether |
+| Name people see | Tether | Tether |
 | Program | `%LOCALAPPDATA%\Programs\Tether Native\tether-native.exe` | `%LOCALAPPDATA%\Tether\tether-desktop.exe` |
 | Pairing in Credential Manager | `Tether Native` | `Tether` |
 | Settings | `%APPDATA%\dev.tether.native` | `%APPDATA%\dev.tether.desktop` |
@@ -32,8 +33,9 @@ format. Nothing is copied or converted, so nobody pairs again, and going back
 finds it all there too. Only the window position, the sidebar and the list view
 start from their defaults.
 
-Someone who also has Tether Native keeps it as a second app with its own pairing,
-and can unpair and remove it.
+Someone who also has the `beside` edition keeps it as a second app with its own
+pairing, and can unpair and remove it. Both show the name Tether. The
+[guide](../windows/native/README.md#install) says how to tell them apart.
 
 ## Deliver it
 

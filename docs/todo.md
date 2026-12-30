@@ -46,6 +46,8 @@ What it needs before it can replace the current app is in
 | Incoming calls and replies in the native app on a real phone and PC | Done | Verified by owner on real hardware with 0.1, 2026-12-30 |
 | Pop-ups, saving a photo, unpairing, **Clear all** and **Start with Windows** in the native app on a real phone and PC | Not checked | The owner's general word on 0.1 did not name these |
 | Installs, upgrades with its pairing kept and uninstalls without touching the current app | Partly | CI does this on Windows beside the released app. The owner installed 0.1 beside the current app. Upgrading and uninstalling not tried on a real PC |
+| Called Tether, and the default Windows install | Partly | From 0.3. CI updates the released 0.2 and checks that no old name is left and that neither app touches the other. Not tried on a real PC |
+| Replace the current app on PCs that have it | Blocked | Waits for 0.3 updating itself on the owner's PC, and the owner's word |
 | Updates itself, only when signed | Partly | Built. CI refuses an altered and a replayed update and installs a genuine one. Not tried with a published release |
 
 ## Notification controls

@@ -132,7 +132,7 @@ impl Window {
         let identity = self.session.app.identity();
         let own = format!("{} {}", identity.name, env!("TETHER_VERSION"));
         match identity.edition {
-            Edition::Beside => format!("{own}, matching Tether {}", self.state.version),
+            Edition::Beside => format!("{own} (native), matching Tether {}", self.state.version),
             Edition::Replacing => own,
         }
     }

@@ -9,9 +9,9 @@ fn main() {
         value
     };
     let version = setting("TETHER_VERSION", "0.0");
-    let (name, feed) = match setting("TETHER_EDITION", "beside").as_str() {
-        "beside" => ("Tether Native", "native-updates"),
-        "replacing" => ("Tether", "desktop-updates"),
+    let feed = match setting("TETHER_EDITION", "beside").as_str() {
+        "beside" => "native-updates",
+        "replacing" => "desktop-updates",
         other => panic!("there is no edition {other}"),
     };
     setting("TETHER_UPDATE_KEY", "");
@@ -19,21 +19,21 @@ fn main() {
         "TETHER_UPDATE_FEED",
         &format!("{RELEASES}/{feed}/latest.json"),
     );
-    windows(name, &version);
+    windows(&version);
 }
 
 #[cfg(not(windows))]
-fn windows(_: &str, _: &str) {}
+fn windows(_: &str) {}
 
 #[cfg(windows)]
-fn windows(name: &str, version: &str) {
+fn windows(version: &str) {
     use std::{env, fs, path::Path};
 
     windows_reactor_setup::as_self_contained();
     winresource::WindowsResource::new()
         .set_icon("icons/icon.ico")
-        .set("ProductName", name)
-        .set("FileDescription", name)
+        .set("ProductName", "Tether")
+        .set("FileDescription", "Tether")
         .set("ProductVersion", version)
         .set("FileVersion", version)
         .compile()

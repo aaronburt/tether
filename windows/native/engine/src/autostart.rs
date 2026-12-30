@@ -10,7 +10,7 @@ const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 pub fn enabled(identity: &Identity) -> bool {
     CURRENT_USER
         .open(RUN)
-        .and_then(|key| key.get_string(&identity.name))
+        .and_then(|key| key.get_string(&identity.entry))
         .is_ok()
 }
 
@@ -22,12 +22,12 @@ pub fn set(identity: &Identity, enabled: bool) -> Result<(), String> {
     if enabled {
         let program = std::env::current_exe().map_err(|error| error.to_string())?;
         key.set_string(
-            &identity.name,
+            &identity.entry,
             format!("\"{}\" --minimized", program.display()),
         )
         .map_err(|error| error.to_string())
     } else if self::enabled(identity) {
-        key.remove_value(&identity.name)
+        key.remove_value(&identity.entry)
             .map_err(|error| error.to_string())
     } else {
         Ok(())

@@ -6,21 +6,27 @@ New-Item $Out -ItemType Directory -Force | Out-Null
 $Out = (Resolve-Path $Out).Path
 $target = (Resolve-Path "$PSScriptRoot/../target").Path
 
-$name = 'Tether Native'
-$folder = "$env:LOCALAPPDATA\Programs\$name"
+$name = 'Tether'
+$kept = 'Tether Native'
+$folder = "$env:LOCALAPPDATA\Programs\$kept"
 $program = "$folder\tether-native.exe"
-$shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$name.lnk"
-$entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
+$menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+$shortcut = "$menu\Tether\Tether.lnk"
+$formerShortcut = "$menu\Tether Native.lnk"
+$currentShortcut = "$menu\Tether.lnk"
+$entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$kept"
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $current = "$env:LOCALAPPDATA\Tether"
 
 function Assert($Condition, $Problem) { if (-not $Condition) { throw $Problem } }
 
-function Install($Version) {
+function Install {
     $setup = Start-Process "$target/installer/tether-native-$Version-setup.exe" '/S' -Wait -PassThru
     Assert ($setup.ExitCode -eq 0) "The $Version installer ended with $($setup.ExitCode)."
     Assert ((Get-ItemProperty $entry).DisplayVersion -eq $Version) "Windows does not list $name $Version."
-    Assert (Test-Path $shortcut) 'There is no Start menu shortcut.'
+    Assert ((Get-ItemProperty $entry).DisplayName -eq $name) "Windows lists $((Get-ItemProperty $entry).DisplayName)."
+    Assert ((Get-Target $shortcut) -eq $program) 'The Start menu shortcut does not open it.'
+    Assert (-not (Test-Path $formerShortcut)) 'The shortcut with its former name was left behind.'
     Assert (-not (Test-Path "$folder.old")) 'The previous version was left behind.'
 }
 
@@ -28,15 +34,23 @@ function Uninstall {
     Start-Process "$folder\uninstall.exe" '/S' -Wait
     $until = (Get-Date).AddSeconds(60)
     while ((Test-Path $entry) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 250 }
-    foreach ($left in $folder, $shortcut, $entry) { Assert (-not (Test-Path $left)) "$left was left behind." }
+    foreach ($left in $folder, (Split-Path $shortcut), $entry) { Assert (-not (Test-Path $left)) "$left was left behind." }
 }
 
-function Get-Startup { (Get-ItemProperty $run -ErrorAction SilentlyContinue).$name }
+function Get-Startup { (Get-ItemProperty $run -ErrorAction SilentlyContinue).$kept }
+
+function Get-Target($Path) { if (Test-Path $Path) { [IO.Path]::GetFullPath((New-Object -ComObject WScript.Shell).CreateShortcut($Path).TargetPath) } }
 
 function Get-CurrentApp {
     $files = Get-ChildItem $current -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Path) $($_.Hash)" }
     $listing = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tether' | Out-String
-    ($files -join "`n") + $listing
+    ($files -join "`n") + $listing + (Get-Target $currentShortcut)
+}
+
+function Assert-Untouched($Process, $After) {
+    Assert (-not $Process.HasExited) "The native app stopped after $After."
+    Assert ((Get-Target $shortcut) -eq $program) "The native app lost its shortcut after $After."
+    Assert ((Get-ItemProperty $entry).DisplayVersion -eq $Version) "Windows no longer lists the native app after $After."
 }
 
 $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$target/release/tether-native.exe"))
@@ -52,7 +66,9 @@ try {
     Send-Cue 'certificate' | Set-Content "$target/stage-certificate.pem"
     $env:SSL_CERT_FILE = "$target/stage-certificate.pem"
 
-    Install '0.0'
+    $setup = Start-Process "$target/tether-native-released-setup.exe" '/S' -Wait -PassThru
+    Assert ($setup.ExitCode -eq 0) "The released installer ended with $($setup.ExitCode)."
+    Assert (Test-Path $formerShortcut) 'The released version is not the one called Tether Native.'
     Assert (-not (Get-Startup)) 'The installer turned on Start with Windows.'
     $old = Start-Process $program -PassThru
     $window = Wait-Window $old
@@ -63,11 +79,11 @@ try {
     Save-Window $window "$Out/installed.png"
     Set-Content "$folder\left-over.txt" 'from the version before'
     if (-not (Test-Path $run)) { New-Item $run | Out-Null }
-    Set-ItemProperty $run $name '"C:\an older copy\tether-native.exe" --minimized'
+    Set-ItemProperty $run $kept '"C:\an older copy\tether-native.exe" --minimized'
 
     $old.EnableRaisingEvents = $true
     $handle = $old.Handle
-    Install $Version
+    Install
     Assert ($old.WaitForExit(1000)) 'The old version kept running.'
     Assert ($old.ExitCode -eq 0) "The old version did not close by itself: $($old.ExitCode)."
     Assert (-not (Test-Path "$folder\left-over.txt")) 'A file of the old version is still there.'
@@ -78,6 +94,8 @@ try {
     $new = Start-Process $program -PassThru
     $window = Wait-Window $new
     [void](Find-Part $window '=Waiting for phone' 20)
+    $title = [Windows.Automation.AutomationElement]::FromHandle($window).Current.Name
+    Assert ($title -eq $name) "The window is called $title."
     Press-Part $window 'nav-settings'
     Save-Window $window "$Out/upgraded.png"
 
@@ -85,14 +103,24 @@ try {
     Assert ($new.WaitForExit(1000)) 'The app kept running after it was removed.'
     Assert (-not (Get-Startup)) 'Windows would still start the removed app.'
 
-    Install $Version
+    Install
     $again = Start-Process $program -PassThru
     [void](Find-Part (Wait-Window $again) '=Waiting for phone' 20)
-    Stop-Process -Id $again.Id -Force
 
     Assert (-not $beside.HasExited) 'The current app stopped.'
     Assert ((Get-CurrentApp) -eq $before) 'The current app was changed.'
-    'Installed, upgraded with its pairing kept, removed and installed again beside the current app.'
+
+    Stop-Process -Id $beside.Id -Force
+    Start-Process "$current\uninstall.exe" '/S' -Wait
+    $until = (Get-Date).AddSeconds(60)
+    while ((Test-Path $currentShortcut) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 250 }
+    Assert (-not (Test-Path $currentShortcut)) 'The current app was not removed.'
+    Assert-Untouched $again 'removing the current app'
+    Start-Process "$target/released-setup.exe" '/S' -Wait
+    Assert ((Get-Target $currentShortcut) -like "$current\*") 'The current app was not installed again.'
+    Assert-Untouched $again 'installing the current app'
+    Stop-Process -Id $again.Id -Force
+    'Upgraded Tether Native with its pairing kept, removed it and installed it again, and neither app touched the other.'
 }
 catch {
     Save-Screen "$Out/failed.png"
