@@ -1,9 +1,10 @@
 use tether_core::{
-    CALLS, COLORS, CallEntry, CallKind, ChannelId, DND, DndState, FindState, KeyPair, LOCATION,
-    LinkState, LocationFix, MAX_CALLS, MAX_SCREEN_CHUNK, MAX_SCREEN_FRAME_BYTES, Message,
-    Notification, PHONE_STATUS, PairingCode, PhoneChannel, PhoneNetwork, PhoneStatus, PowerState,
-    RING, Responder, SCREEN, SCREEN_CONTROL, SHARE_TEXT, ScreenControl, ScreenState, ScreenStatus,
-    Secret, Step, generate_phone_keys,
+    CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallKind, CallState, ChannelId, DND,
+    DndState, FindState, IncomingCall, KeyPair, LOCATION, LinkState, LocationFix, MAX_CALLS,
+    MAX_PHOTO_BYTES, MAX_SCREEN_CHUNK, MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_STATUS,
+    PHOTO_CHUNK, PHOTOS, PairingCode, PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY,
+    RING, ReplyResult, Responder, SCREEN, SCREEN_CONTROL, SHARE_TEXT, ScreenControl, ScreenState,
+    ScreenStatus, Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -1255,4 +1256,355 @@ fn shared_text_is_confirmed_once_and_never_resent() {
             .received_frame(session.send(&again).unwrap())
             .is_empty()
     );
+}
+
+fn ringing(call: u32) -> CallState {
+    CallState {
+        available: true,
+        incoming: Some(IncomingCall {
+            call,
+            number: "555-0142".into(),
+            name: "Alex".into(),
+            can_decline: true,
+            can_silence: true,
+            silenced: false,
+        }),
+    }
+}
+
+fn welcome_calls(session: &mut tether_core::Session, channel: &PhoneChannel) -> Vec<CallState> {
+    let welcome = Message::welcome(vec![CALL_CONTROL.into()]).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    call_states(&received(session, &steps))
+}
+
+fn call_states(messages: &[Message]) -> Vec<CallState> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::CallState { state, .. } => Some(state.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn asked(
+    session: &mut tether_core::Session,
+    channel: &PhoneChannel,
+    call: u32,
+    action: CallAction,
+) -> Vec<Step> {
+    let command = Message::call_control(call, action).unwrap();
+    channel.received_frame(session.send(&command).unwrap())
+}
+
+#[test]
+fn call_control_is_refused_without_negotiation_and_does_not_carry_over() {
+    let (desktop, code, channel) = setup();
+    assert!(channel.set_call(ringing(1)).is_empty());
+
+    for action in [CallAction::Decline, CallAction::Silence] {
+        let mut session = secured(&desktop, &code, &channel);
+        assert_eq!(
+            asked(&mut session, &channel, 1, action),
+            vec![Step::Reconnect]
+        );
+    }
+
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome = Message::welcome(vec![RING.into()]).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    assert!(call_states(&received(&mut session, &steps)).is_empty());
+    assert!(channel.set_call(ringing(2)).is_empty());
+
+    let mut session = secured(&desktop, &code, &channel);
+    assert_eq!(welcome_calls(&mut session, &channel), vec![ringing(2)]);
+    let mut next = secured(&desktop, &code, &channel);
+    assert_eq!(
+        asked(&mut next, &channel, 2, CallAction::Decline),
+        vec![Step::Reconnect]
+    );
+}
+
+#[test]
+fn only_the_ringing_call_can_be_declined_or_silenced() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    assert_eq!(
+        welcome_calls(&mut session, &channel),
+        vec![CallState::default()]
+    );
+
+    assert!(asked(&mut session, &channel, 1, CallAction::Decline).is_empty());
+    assert_eq!(
+        call_states(&received(&mut session, &channel.set_call(ringing(4)))),
+        vec![ringing(4)]
+    );
+    assert!(channel.set_call(ringing(4)).is_empty());
+    assert!(asked(&mut session, &channel, 3, CallAction::Decline).is_empty());
+    for action in [CallAction::Decline, CallAction::Silence] {
+        assert_eq!(
+            asked(&mut session, &channel, 4, action),
+            vec![Step::CallControl { call: 4, action }]
+        );
+    }
+
+    let mut limited = ringing(5);
+    if let Some(incoming) = &mut limited.incoming {
+        incoming.can_decline = false;
+        incoming.silenced = true;
+    }
+    received(&mut session, &channel.set_call(limited));
+    assert!(asked(&mut session, &channel, 5, CallAction::Decline).is_empty());
+    assert!(asked(&mut session, &channel, 5, CallAction::Silence).is_empty());
+
+    received(
+        &mut session,
+        &channel.set_call(CallState {
+            available: true,
+            incoming: None,
+        }),
+    );
+    assert!(asked(&mut session, &channel, 5, CallAction::Silence).is_empty());
+    assert_eq!(channel.unacknowledged(), 0);
+}
+
+#[test]
+fn a_switched_off_phone_names_no_caller_and_obeys_nothing() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    welcome_calls(&mut session, &channel);
+    let off = CallState {
+        available: false,
+        ..ringing(9)
+    };
+    assert!(channel.set_call(off).is_empty());
+    assert!(asked(&mut session, &channel, 9, CallAction::Decline).is_empty());
+}
+
+fn read(session: &mut tether_core::Session, steps: &[Step]) -> Vec<Message> {
+    steps
+        .iter()
+        .map(|step| match step {
+            Step::Send { frame } => session.receive(frame).unwrap(),
+            other => panic!("not a message: {other:?}"),
+        })
+        .collect()
+}
+
+fn offered(messages: &[Message]) -> Vec<(&str, i64, bool)> {
+    messages
+        .iter()
+        .map(|message| match message {
+            Message::NotificationReplyable {
+                key,
+                time,
+                replyable,
+                ..
+            } => (key.as_str(), *time, *replyable),
+            other => panic!("not an offer: {other:?}"),
+        })
+        .collect()
+}
+
+fn answered(messages: &[Message]) -> (tether_core::MessageId, ReplyResult) {
+    match messages {
+        [Message::NotificationReplied { of, result, .. }] => (of.clone(), *result),
+        other => panic!("not an answer: {other:?}"),
+    }
+}
+
+#[test]
+fn a_reply_needs_the_switch_negotiation_and_the_exact_notification() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    assert!(channel.set_replyable("k".into(), 1, true).is_empty());
+    let reply = Message::notification_reply("k".into(), 1, "on my way".into()).unwrap();
+    assert_eq!(
+        channel.received_frame(session.send(&reply).unwrap()),
+        vec![Step::Reconnect],
+    );
+
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome = Message::welcome(vec![REPLY.into()]).unwrap();
+    assert!(
+        channel
+            .received_frame(session.send(&welcome).unwrap())
+            .is_empty(),
+        "nothing is offered while the switch is off"
+    );
+    let steps = channel.received_frame(session.send(&reply).unwrap());
+    assert_eq!(
+        answered(&read(&mut session, &steps)),
+        (reply.id().clone(), ReplyResult::Off)
+    );
+
+    let steps = channel.allow_replies(true);
+    assert_eq!(offered(&read(&mut session, &steps)), [("k", 1, true)]);
+    assert!(channel.set_replyable("k".into(), 1, true).is_empty());
+
+    for (key, time) in [("k", 2), ("other", 1)] {
+        let stale = Message::notification_reply(key.into(), time, "hello".into()).unwrap();
+        let steps = channel.received_frame(session.send(&stale).unwrap());
+        assert_eq!(
+            answered(&read(&mut session, &steps)),
+            (stale.id().clone(), ReplyResult::Gone)
+        );
+    }
+
+    let reply = Message::notification_reply("k".into(), 1, "on my way".into()).unwrap();
+    let request = reply.id().as_str().to_owned();
+    assert_eq!(
+        channel.received_frame(session.send(&reply).unwrap()),
+        vec![Step::Reply {
+            request: request.clone(),
+            key: "k".into(),
+            time: 1,
+            text: "on my way".into(),
+        }]
+    );
+    assert!(
+        channel
+            .replied("0".repeat(32), ReplyResult::Sent)
+            .is_empty()
+    );
+    let steps = channel.replied(request.clone(), ReplyResult::Sent);
+    assert_eq!(
+        answered(&read(&mut session, &steps)),
+        (reply.id().clone(), ReplyResult::Sent)
+    );
+    assert!(channel.replied(request, ReplyResult::Sent).is_empty());
+
+    let steps = channel.allow_replies(false);
+    assert_eq!(offered(&read(&mut session, &steps)), [("k", 1, false)]);
+    let steps = channel.allow_replies(true);
+    read(&mut session, &steps);
+
+    let steps = channel.remove("k".into());
+    read(&mut session, &steps);
+    let late = Message::notification_reply("k".into(), 1, "too late".into()).unwrap();
+    let steps = channel.received_frame(session.send(&late).unwrap());
+    assert_eq!(
+        answered(&read(&mut session, &steps)),
+        (late.id().clone(), ReplyResult::Gone)
+    );
+}
+
+#[test]
+fn offers_are_sent_again_to_each_new_session_that_asks() {
+    let (desktop, code, channel) = setup();
+    channel.allow_replies(true);
+    channel.set_replyable("k".into(), 7, true);
+    let welcome = Message::welcome(vec![REPLY.into()]).unwrap();
+    for _ in 0..2 {
+        let mut session = secured(&desktop, &code, &channel);
+        let steps = channel.received_frame(session.send(&welcome).unwrap());
+        assert_eq!(offered(&read(&mut session, &steps)), [("k", 7, true)]);
+    }
+}
+
+fn photo_session(features: &[&str]) -> (std::sync::Arc<PhoneChannel>, tether_core::Session) {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome =
+        Message::welcome(features.iter().map(|feature| feature.to_string()).collect()).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    received(&mut session, &steps);
+    (channel, session)
+}
+
+#[test]
+fn photo_requests_without_negotiation_end_the_session() {
+    for request in [
+        Message::photos_pull().unwrap(),
+        Message::photos_get(1, 0, 1).unwrap(),
+    ] {
+        let (channel, mut session) = photo_session(&[]);
+        assert!(channel.set_photos(true).is_empty());
+        assert!(channel.photos_changed().is_empty());
+        assert_eq!(
+            channel.received_frame(session.send(&request).unwrap()),
+            vec![Step::Reconnect]
+        );
+    }
+}
+
+#[test]
+fn nothing_is_read_or_sent_while_photo_sharing_is_off() {
+    let (channel, mut session) = photo_session(&[PHOTOS]);
+    let pull = Message::photos_pull().unwrap();
+    let steps = channel.received_frame(session.send(&pull).unwrap());
+    assert!(matches!(
+        received(&mut session, &steps).as_slice(),
+        [Message::PhotosComplete {
+            available: false,
+            ..
+        }]
+    ));
+    let get = Message::photos_get(1, 0, 1).unwrap();
+    let steps = channel.received_frame(session.send(&get).unwrap());
+    assert!(matches!(
+        received(&mut session, &steps).as_slice(),
+        [Message::PhotosFailed { .. }]
+    ));
+}
+
+#[test]
+fn turning_photo_sharing_off_drops_pending_and_cached_photos() {
+    let (channel, mut session) = photo_session(&[PHOTOS]);
+    let steps = channel.set_photos(true);
+    assert!(matches!(
+        received(&mut session, &steps).as_slice(),
+        [Message::PhotosState {
+            available: true,
+            ..
+        }]
+    ));
+
+    let pull = Message::photos_pull().unwrap();
+    channel.received_frame(session.send(&pull).unwrap());
+    let get = Message::photos_get(1, 0, 1).unwrap();
+    channel.received_frame(session.send(&get).unwrap());
+    received(&mut session, &channel.set_photos(false));
+    assert!(
+        channel
+            .recent_photos(pull.id().as_str().into(), Some(Vec::new()))
+            .is_empty()
+    );
+    assert!(
+        channel
+            .photo_data(get.id().as_str().into(), Some(vec![1]))
+            .is_empty()
+    );
+
+    received(&mut session, &channel.set_photos(true));
+    let get = Message::photos_get(1, 0, 1).unwrap();
+    channel.received_frame(session.send(&get).unwrap());
+    let steps = channel.photo_data(get.id().as_str().into(), Some(vec![7; PHOTO_CHUNK * 3]));
+    assert_eq!(received(&mut session, &steps).len(), 1);
+    received(&mut session, &channel.set_photos(false));
+    received(&mut session, &channel.set_photos(true));
+    let next = Message::photos_get(1, 1, 1).unwrap();
+    assert_eq!(
+        channel.received_frame(session.send(&next).unwrap()),
+        vec![Step::ReadPhoto {
+            request: next.id().as_str().into(),
+            photo: 1
+        }]
+    );
+}
+
+#[test]
+fn an_unreadable_or_oversized_photo_is_reported_as_failed() {
+    let (channel, mut session) = photo_session(&[PHOTOS]);
+    received(&mut session, &channel.set_photos(true));
+    for data in [None, Some(Vec::new()), Some(vec![0; MAX_PHOTO_BYTES + 1])] {
+        let get = Message::photos_get(1, 0, 1).unwrap();
+        channel.received_frame(session.send(&get).unwrap());
+        let steps = channel.photo_data(get.id().as_str().into(), data);
+        assert!(matches!(
+            received(&mut session, &steps).as_slice(),
+            [Message::PhotosFailed { .. }]
+        ));
+    }
 }

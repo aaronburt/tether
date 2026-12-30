@@ -115,6 +115,9 @@ fields are rejected, and each side may send only its own types.
 | `notification.posted` | Phone to desktop | `key`, `app`, `title`, `text`, `time` |
 | `notification.removed` | Phone to desktop | `key` |
 | `notification.dismiss` | Desktop to phone | `items`, 1–16 notification keys and posting times |
+| `notification.replyable` | Phone to desktop | `key`, `time`, `replyable` |
+| `notification.reply` | Desktop to phone | `key`, `time`, `text` (nonblank, at most 4,096 bytes) |
+| `notification.replied` | Phone to desktop | `of`, `result` (`sent`, `gone`, `off` or `failed`) |
 | `notifications.pull` | Desktop to phone | |
 | `notifications.item` | Phone to desktop | `of`, `notification` (key, app, title, text, time) |
 | `notifications.complete` | Phone to desktop | `of`, `available` |
@@ -134,11 +137,20 @@ fields are rejected, and each side may send only its own types.
 | `text.shared` | Phone to desktop | `text` |
 | `text.received` | Phone to desktop | `of`, `accepted` (boolean) |
 | `text.state` | Phone to desktop | `receive` (boolean) |
+| `call.state` | Phone to desktop | `state` (`available` and `incoming`, the ringing call or `null`) |
+| `call.control` | Desktop to phone | `call`, `action` (`decline` or `silence`) |
 | `screen.start` | Desktop to phone | |
 | `screen.stop` | Desktop to phone | |
 | `screen.state` | Phone to desktop | `allowed`, `status`, `can_control`, `width`, `height` |
 | `screen.frame` | Phone to desktop | `frame_id`, `chunk`, `total`, `width`, `height`, `data` (base64 JPEG, at most 45 KiB decoded) |
 | `screen.control` | Desktop to phone | `control` (`tap`, `swipe`, `back`, `home` or `recents`) |
+| `photos.state` | Phone to desktop | `available` |
+| `photos.pull` | Desktop to phone | |
+| `photos.item` | Phone to desktop | `of`, `photo` (number), `time`, `thumbnail` (base64 JPEG, at most 32 KiB decoded) |
+| `photos.complete` | Phone to desktop | `of`, `available` |
+| `photos.get` | Desktop to phone | `photo`, `from` (chunk number), `count` (1–8) |
+| `photos.chunk` | Phone to desktop | `of`, `chunk`, `total`, `data` (base64, at most 45 KiB decoded) |
+| `photos.failed` | Phone to desktop | `of` |
 | `ack` | Desktop to phone | `of` |
 
 Long text is cut to fit. For `call.logged`, `key` is at most 512 bytes,
@@ -161,6 +173,26 @@ matching entries after sending. Android only cancels active, clearable
 notifications that it mirrored, still allows and whose key and posting time
 match. Android's removal events update the other paired desktops. Delivery is
 best effort if the link drops or Android revokes notification access.
+
+### Replies
+
+**Allow replies from PCs** is off by default on the phone. When both peers
+negotiate `"reply"` and the switch is on, the phone sends
+`notification.replyable` for each mirrored notification with an Android action
+that takes typed text. It withdraws the offer with `replyable: false` when the
+action or the switch goes. The Home Assistant agent does not request this
+feature.
+
+A `notification.reply` names one notification by `key` and posting `time`. The
+phone answers `off` if the switch is off and `gone` unless it offered exactly
+that pair. Android then checks that the notification is still active, still
+allowed, and has the title and text that were mirrored, and only then fills in
+the app's own reply action. `sent` means that the app accepted the action, not
+that the message was delivered. `failed` means the action could not be run.
+
+Replies are never queued or resent, so a message cannot go out twice. The PC
+reports a reply as unconfirmed if no answer arrives within 15 seconds or the
+link drops, and keeps the typed text after any failure.
 
 `phone.colors` carries the main colours of the phone's home screen wallpaper,
 read from Android's `WallpaperColors`, which needs no permission. The image
@@ -222,6 +254,42 @@ dismissed on this PC, matched by key and posting time. If Android cannot
 read the notification shade, it reports `available: false` and the desktop
 keeps its list. Responses skip the live retry queue and expire with the
 connection or after 15 seconds.
+
+## Recent photos
+
+**Share recent photos** is off until switched on in the Android app, needs
+Android's photo permission, and is negotiated as `"photos"`. The switch applies
+to every paired PC. Services never ask for it. Where Android offers to share
+only selected photos, the PCs see only those.
+
+- `photos.state` tells a PC that sharing is on, or has been switched off. It is
+  sent after `welcome` while sharing is on, on each change of the switch, and
+  again when the phone's pictures change. A PC treats photos as unavailable
+  until it hears otherwise.
+- `photos.pull` asks for the newest pictures. The phone answers with up to 48
+  `photos.item` messages, newest first, each a small JPEG preview, and then
+  `photos.complete`. Videos are not included.
+- `photos.get` asks for part of one full picture, at most 8 chunks at a time.
+  The phone reads the picture when a request first names it, keeps it in memory
+  for that PC until its last chunk is sent, and answers `photos.chunk` messages
+  or `photos.failed`. A picture is at most 30 MiB. JPEG, PNG, GIF and WebP files
+  are sent as stored; other formats, and anything larger, are converted to JPEG
+  on the phone, at most 4096 pixels on a side. Android removes location details
+  from the files it hands to Tether, which does not ask to read them.
+- A PC asks for the next window no sooner than 200 ms after the last, which
+  keeps a transfer near 40 frames a second, inside the relay's limit of 100. It
+  gives up after 20 seconds of silence. A dropped connection ends the transfer;
+  resuming large files belongs to milestone 6.
+- No `photos.*` message is queued, resent or acknowledged. Turning the switch
+  off drops anything being read or sent. A phone that receives `photos.pull` or
+  `photos.get` from a desktop that did not negotiate `"photos"` ends the session.
+- A PC keeps previews and the open picture in memory only, and writes a picture
+  to its Downloads folder only when the user presses **Save**. It names the file
+  itself and takes the extension from the file's contents. Privacy mode hides
+  the photos.
+
+Anyone holding a paired, unlocked PC can see and save the phone's recent
+pictures while the switch is on.
 
 ## Ringing and location
 
@@ -286,6 +354,39 @@ connection as `"dnd"`. The switch applies to every paired PC.
   `available: false, on: false, can_turn_off: false` and ignores `dnd.set`.
   Turning the switch off also deactivates Tether's `AutomaticZenRule` if it is
   active. Any `SecurityException` is caught without crashing.
+
+## Incoming calls
+
+Control is off until switched on in the Android app and is negotiated on every
+connection as `"call-control"`. The switch applies to every paired PC. It needs
+Android's Phone permissions (`READ_PHONE_STATE` to know a call is ringing,
+`ANSWER_PHONE_CALLS` to decline it). The Home Assistant agent does not request
+this feature.
+
+- `call.state` is sent after `welcome` and on every change. `available` says
+  whether control is switched on and permitted. `incoming` is `null` unless a
+  call is ringing and `available` is true. It holds a nonzero 32-bit `call`
+  identifier, `number` (at most 64 bytes), `name` (at most 128 bytes),
+  `can_decline`, `can_silence` and `silenced`. The number is empty without call
+  log access, and the name without contacts access.
+- `call.control` names the advertised `call` and one `action`. Both the phone
+  and the desktop check that this call is still ringing and allows the action,
+  so a late press cannot reach another call. Neither message is queued or
+  resent. A phone that receives `call.control` from a desktop that did not
+  negotiate `"call-control"` ends the session.
+- Declining uses `TelecomManager.endCall`. That call ends the foreground call,
+  so `can_decline` is false for a call that arrives while another is in progress
+  (call waiting), and the phone checks it is still ringing first.
+- Silencing asks Android, through Tether's notification access, to disable call
+  sounds and vibration (`HINT_HOST_DISABLE_CALL_EFFECTS`). The phone lifts this
+  as soon as the call stops ringing, and Android lifts it if Tether's listener
+  stops.
+- Only cellular calls are covered. Calls made by apps such as WhatsApp are not.
+- A PC with **Privacy mode** on shows no name or number. **Do not disturb
+  pop-ups** and pause hold back the Windows pop-up, not the banner in the window.
+
+Anyone at a paired, unlocked PC can see who is calling and decline the call
+while the switch is on.
 
 ## Screen sharing and control
 
@@ -387,6 +488,8 @@ frames when behind. File transfer (milestone 6) waits until its milestone.
 - Android 13 and later may need "Allow restricted settings" before notification
   access, call log or Accessibility access can be granted. Onboarding and the
   toggle hints explain it.
+- Only notifications whose app provides a reply action can be answered. Apps
+  decide which have one, and Android has no general way to send a message.
 - Android 15 hides sensitive notification content from ordinary listeners.
   Showing two-factor codes through Shizuku comes later, off by default, with a
   clear warning.

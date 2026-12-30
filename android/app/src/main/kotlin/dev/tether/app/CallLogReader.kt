@@ -81,7 +81,7 @@ private fun callKind(type: Int): CallKind = when (type) {
     else -> CallKind.OTHER
 }
 
-private fun lookupName(context: Context, number: String): String {
+internal fun lookupName(context: Context, number: String): String {
     val uri = Uri.withAppendedPath(
         ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
         Uri.encode(number),

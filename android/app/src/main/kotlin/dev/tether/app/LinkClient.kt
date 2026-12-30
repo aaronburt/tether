@@ -7,7 +7,9 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import uniffi.tether_core.CallAction
 import uniffi.tether_core.CallEntry
+import uniffi.tether_core.CallState
 import uniffi.tether_core.DndState
 import uniffi.tether_core.FindState
 import uniffi.tether_core.LinkState
@@ -16,7 +18,9 @@ import uniffi.tether_core.MediaAction
 import uniffi.tether_core.MediaState
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
+import uniffi.tether_core.Photo
 import uniffi.tether_core.PhoneStatus
+import uniffi.tether_core.ReplyResult
 import uniffi.tether_core.ScreenControl
 import uniffi.tether_core.ScreenState
 import uniffi.tether_core.Step
@@ -37,15 +41,20 @@ class LinkClient(
     private val executor: ScheduledExecutorService,
     private val dismiss: (List<uniffi.tether_core.NotificationRef>) -> Unit = {},
     private val readActiveNotifications: ((List<Notification>?) -> Unit) -> Unit = { reply -> reply(null) },
+    private val reply: (String, Long, String, (ReplyResult) -> Unit) -> Unit =
+        { _, _, _, answer -> answer(ReplyResult.GONE) },
     private val ring: (Boolean) -> Unit = {},
     private val locate: ((LocationFix?) -> Unit) -> Unit = { reply -> reply(null) },
     private val dnd: (Boolean) -> Unit = {},
     private val mediaControl: (UInt, MediaAction) -> Unit = { _, _ -> },
+    private val callControl: (UInt, CallAction) -> Unit = { _, _ -> },
     private val screenStart: () -> Unit = {},
     private val screenStop: () -> Unit = {},
     private val screenControl: (ScreenControl) -> Unit = {},
     private val named: (String) -> Unit = {},
     private val showText: (String, (Boolean) -> Unit) -> Unit = { _, reply -> reply(false) },
+    private val recentPhotos: ((List<Photo>?) -> Unit) -> Unit = { reply -> reply(null) },
+    private val readPhoto: (ULong, (ByteArray?) -> Unit) -> Unit = { _, reply -> reply(null) },
     private val changed: (Status) -> Unit,
 ) {
     @Volatile
@@ -72,6 +81,11 @@ class LinkClient(
 
     fun remove(key: String) = run { perform(channel.remove(key)) }
 
+    fun allowReplies(allow: Boolean) = run { perform(channel.allowReplies(allow)) }
+
+    fun replyable(key: String, time: Long, replyable: Boolean) =
+        run { perform(channel.setReplyable(key, time, replyable)) }
+
     fun setCalls(calls: List<CallEntry>) = run { perform(channel.setCalls(calls)) }
 
     fun setColors(colors: List<UInt>) = run { perform(channel.setColors(colors)) }
@@ -83,6 +97,8 @@ class LinkClient(
     fun setDnd(state: DndState) = run { perform(channel.setDnd(state)) }
 
     fun setMedia(state: MediaState?) = run { perform(channel.setMedia(state)) }
+
+    fun setCall(state: CallState) = run { perform(channel.setCall(state)) }
 
     fun setScreen(state: ScreenState) = run { perform(channel.setScreen(state)) }
 
@@ -112,6 +128,10 @@ class LinkClient(
             delivered(false)
         }
     }
+
+    fun setPhotos(available: Boolean) = run { perform(channel.setPhotos(available)) }
+
+    fun photosChanged() = run { perform(channel.photosChanged()) }
 
     fun sendScreenFrame(frameId: UInt, width: UShort, height: UShort, jpeg: ByteArray): Boolean {
         val activeSocket = socket ?: return false
@@ -197,6 +217,39 @@ class LinkClient(
                     }
                 }
 
+                is Step.PullPhotos -> {
+                    val requestedOn = socket ?: return
+                    recentPhotos { photos ->
+                        run {
+                            if (socket === requestedOn) {
+                                perform(channel.recentPhotos(step.request, photos))
+                            }
+                        }
+                    }
+                }
+
+                is Step.ReadPhoto -> {
+                    val requestedOn = socket ?: return
+                    readPhoto(step.photo) { data ->
+                        run {
+                            if (socket === requestedOn) {
+                                perform(channel.photoData(step.request, data))
+                            }
+                        }
+                    }
+                }
+
+                is Step.Reply -> {
+                    val requestedOn = socket ?: return
+                    reply(step.key, step.time, step.text) { result ->
+                        run {
+                            if (socket === requestedOn) {
+                                perform(channel.replied(step.request, result))
+                            }
+                        }
+                    }
+                }
+
                 is Step.Ring -> ring(step.ring)
 
                 is Step.Locate -> {
@@ -228,6 +281,7 @@ class LinkClient(
                 }
 
                 is Step.TextDelivered -> awaitedTexts.remove(step.token)?.invoke(true)
+                is Step.CallControl -> callControl(step.call, step.action)
 
                 Step.StartScreen -> screenStart()
 

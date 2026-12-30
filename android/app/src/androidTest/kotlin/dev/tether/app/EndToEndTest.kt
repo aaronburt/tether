@@ -2,6 +2,7 @@ package dev.tether.app
 
 import android.Manifest
 import android.app.NotificationManager
+import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadata
@@ -12,7 +13,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.service.notification.NotificationListenerService
 import android.provider.CallLog
+import android.provider.MediaStore
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -33,6 +36,7 @@ import uniffi.tether_core.Notification
 import uniffi.tether_core.NotificationRef
 import uniffi.tether_core.PhoneChannel
 import uniffi.tether_core.generatePhoneKeys
+import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -56,6 +60,8 @@ class EndToEndTest {
         app.choices.allowMedia = false
         app.choices.shareLocation = false
         app.choices.allowDnd = false
+        app.choices.sharePhotos = false
+        app.choices.allowCallControl = false
         app.choices.allowScreen = false
         app.choices.allowScreenControl = false
         app.choices.receiveText = false
@@ -85,9 +91,11 @@ class EndToEndTest {
             aCallThroughTheObserver()
             theDesktopsRingAndFindThePhone()
             theDesktopsControlDoNotDisturb()
+            theDesktopsStopAnIncomingCall()
             theDesktopsSeeScreenSharingToggle()
             theDesktopsSeeOptedInMedia()
             textTravelsBothWays()
+            theDesktopsFetchTheNewestPhoto()
         }
     }
 
@@ -213,6 +221,57 @@ class EndToEndTest {
             app.choices.shareLocation = false
             LinkService.refresh(app)
         }
+    }
+
+    private fun theDesktopsStopAnIncomingCall() {
+        for (permission in listOf(
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.ANSWER_PHONE_CALLS,
+            Manifest.permission.READ_CALL_LOG,
+        )) {
+            shell("pm grant ${app.packageName} $permission")
+        }
+        app.choices.allowCallControl = true
+        try {
+            LinkService.refresh(app)
+            await("call control to be offered") { app.links.callState().available }
+            SystemClock.sleep(SETTLE)
+
+            host("call $SILENCED_CALLER")
+            await("a desktop to silence the call") {
+                app.links.callState().incoming?.silenced == true
+            }
+            await("Android to mute the ringer") {
+                app.links.notificationForwarder?.currentListenerHints ==
+                    NotificationListenerService.HINT_HOST_DISABLE_CALL_EFFECTS
+            }
+            host("silenced")
+            SystemClock.sleep(SETTLE)
+            host("cancel $SILENCED_CALLER")
+            await("the silenced call to end") { app.links.callState().incoming == null }
+            await("the ringer to be restored") {
+                app.links.notificationForwarder?.currentListenerHints == 0
+            }
+            SystemClock.sleep(SETTLE)
+
+            host("call $DECLINED_CALLER")
+            var rang = false
+            await("a desktop to decline the call") {
+                val incoming = app.links.callState().incoming
+                rang = rang || incoming != null
+                rang && incoming == null
+            }
+            SystemClock.sleep(SETTLE)
+        } finally {
+            host("cancel $SILENCED_CALLER")
+            host("cancel $DECLINED_CALLER")
+            app.choices.allowCallControl = false
+            LinkService.refresh(app)
+        }
+    }
+
+    private fun host(request: String) {
+        Log.i("TetherE2EHost", request)
     }
 
     private fun theDesktopsControlDoNotDisturb() {
@@ -353,6 +412,43 @@ class EndToEndTest {
         }
     }
 
+    private fun theDesktopsFetchTheNewestPhoto() {
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        shell("pm grant ${app.packageName} $permission")
+        val picture = ByteArrayOutputStream().also { output ->
+            val noise = java.util.Random(7)
+            val pixels = IntArray(600 * 600) { noise.nextInt() or -0x1000000 }
+            Bitmap.createBitmap(pixels, 600, 600, Bitmap.Config.ARGB_8888)
+                .compress(Bitmap.CompressFormat.PNG, 100, output)
+        }.toByteArray()
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "tether-e2e-photo-${System.currentTimeMillis()}.png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        }
+        val resolver = app.contentResolver
+        val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
+        try {
+            checkNotNull(resolver.openOutputStream(uri)).use { it.write(picture) }
+            val digest = MessageDigest.getInstance("SHA-256").digest(picture)
+            Log.i(
+                "TetherE2EPhoto",
+                "photo_hash ${picture.size} " + digest.joinToString("") { "%02x".format(it) },
+            )
+            app.choices.sharePhotos = true
+            LinkService.refresh(app)
+            SystemClock.sleep(SETTLE * 3)
+        } finally {
+            app.choices.sharePhotos = false
+            LinkService.refresh(app)
+            SystemClock.sleep(SETTLE)
+            resolver.delete(uri, null, null)
+        }
+    }
+
     private fun callKey(number: String, time: Long): String {
         val found = app.contentResolver.query(
             CallLog.Calls.CONTENT_URI,
@@ -405,6 +501,8 @@ class EndToEndTest {
 
     private companion object {
         const val SETTLE = 4_000L
+        const val SILENCED_CALLER = "5550101"
+        const val DECLINED_CALLER = "5550102"
         const val PATIENCE = 30_000L
     }
 }

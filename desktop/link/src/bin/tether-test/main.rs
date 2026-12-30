@@ -4,9 +4,12 @@ use std::{env, fs, process::ExitCode, time::Duration};
 
 use sha2::{Digest, Sha256};
 use tether_core::{
-    CallEntry, CallKind, KeyPair, Message, Notification, PairingCode, PublicKey, Secret, SetupKey,
+    CallAction, CallEntry, CallKind, KeyPair, Message, Notification, PairingCode, PublicKey,
+    Secret, SetupKey,
 };
-use tether_link::{FindCommand, Pairing, TestPhone, Timing, Update, run};
+use tether_link::{
+    FindCommand, Pairing, PhotoCommand, PhotoUpdate, TestPhone, Timing, Update, run,
+};
 use tokio::sync::mpsc;
 
 const USAGE: &str = "usage:
@@ -84,9 +87,12 @@ async fn command(arguments: &[String]) -> Outcome {
             let mut finder: Option<mpsc::Sender<FindCommand>> = None;
             let (mut located, mut rung, mut stopped) = (false, false, false);
             let mut dnd_control: Option<mpsc::Sender<bool>> = None;
+            let mut photo_commands: Option<mpsc::Sender<PhotoCommand>> = None;
             let (mut dnd_on_sent, mut dnd_off_sent) = (false, false);
             let mut texts: Option<mpsc::Sender<(u64, String)>> = None;
             let mut text_sent = false;
+            let mut call_control: Option<mpsc::Sender<(u32, CallAction)>> = None;
+            let mut asked = std::collections::HashSet::new();
             while let Some(update) = received.recv().await {
                 match update {
                     Update::Paired(pairing) => {
@@ -99,7 +105,10 @@ async fn command(arguments: &[String]) -> Outcome {
                     | Update::Cleared(_)
                     | Update::SyncStarted
                     | Update::SyncUnavailable
-                    | Update::SyncTimedOut => {}
+                    | Update::SyncTimedOut
+                    | Update::Replies(_) => {}
+                    Update::Replyable { replyable, .. } => println!("replyable {replyable}"),
+                    Update::Replied { result, .. } => println!("replied {result:?}"),
                     Update::Posted(n) => {
                         println!("{}: {} | {}", n.app, n.title, n.text);
                         println!("hash {}", hash(&n));
@@ -183,6 +192,65 @@ async fn command(arguments: &[String]) -> Outcome {
                             call.number
                         );
                         println!("call_hash {}", call_hash(&call));
+                    }
+                    Update::PhotoCommands(sender) => photo_commands = Some(sender),
+                    Update::Photos(update) => {
+                        let Some(photos) = &photo_commands else {
+                            continue;
+                        };
+                        match update {
+                            PhotoUpdate::Available(available) => {
+                                println!("photos available={available}");
+                                if available {
+                                    photos.send(PhotoCommand::List).await?;
+                                }
+                            }
+                            PhotoUpdate::List(Some(list)) => {
+                                println!("photos listed {}", list.len());
+                                if let Some(newest) = list.first() {
+                                    photos.send(PhotoCommand::Fetch(newest.id)).await?;
+                                }
+                            }
+                            PhotoUpdate::Data { bytes, .. } => println!(
+                                "photo_hash {} {}",
+                                bytes.len(),
+                                Sha256::digest(&bytes)
+                                    .iter()
+                                    .map(|byte| format!("{byte:02x}"))
+                                    .collect::<String>()
+                            ),
+                            PhotoUpdate::List(None) => println!("photos unlisted"),
+                            PhotoUpdate::Failed { .. } => println!("photo failed"),
+                            PhotoUpdate::Progress { .. } => {}
+                        }
+                    }
+                    Update::CallControl(sender) => call_control = Some(sender),
+                    Update::CallState(state) => {
+                        let Some(incoming) = state.incoming else {
+                            println!("ringing none available={}", state.available);
+                            continue;
+                        };
+                        println!(
+                            "ringing number={} can_decline={} can_silence={} silenced={}",
+                            incoming.number,
+                            incoming.can_decline,
+                            incoming.can_silence,
+                            incoming.silenced
+                        );
+                        let Some(control) = &call_control else {
+                            continue;
+                        };
+                        let action = if incoming.number.ends_with('1') {
+                            CallAction::Silence
+                        } else {
+                            CallAction::Decline
+                        };
+                        if incoming.permits(incoming.call, action)
+                            && asked.insert((incoming.call, action == CallAction::Silence))
+                        {
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                            control.send((incoming.call, action)).await?;
+                        }
                     }
                     Update::ScreenCommands(_) => {}
                     Update::TextSender(sender) => texts = Some(sender),

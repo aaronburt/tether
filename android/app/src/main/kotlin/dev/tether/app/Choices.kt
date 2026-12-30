@@ -22,6 +22,10 @@ class Choices(context: Context) {
         get() = preferences.getBoolean("share_calls", false)
         set(value) = preferences.edit().putBoolean("share_calls", value).apply()
 
+    var sharePhotos: Boolean
+        get() = preferences.getBoolean("share_photos", false)
+        set(value) = preferences.edit().putBoolean("share_photos", value).apply()
+
     var ringPhone: Boolean
         get() = preferences.getBoolean("ring_phone", false)
         set(value) = preferences.edit().putBoolean("ring_phone", value).apply()
@@ -30,9 +34,17 @@ class Choices(context: Context) {
         get() = preferences.getBoolean("share_location", false)
         set(value) = preferences.edit().putBoolean("share_location", value).apply()
 
+    var allowReply: Boolean
+        get() = preferences.getBoolean("allow_reply", false)
+        set(value) = preferences.edit().putBoolean("allow_reply", value).apply()
+
     var allowDnd: Boolean
         get() = preferences.getBoolean("allow_dnd", false)
         set(value) = preferences.edit().putBoolean("allow_dnd", value).apply()
+
+    var allowCallControl: Boolean
+        get() = preferences.getBoolean("allow_call_control", false)
+        set(value) = preferences.edit().putBoolean("allow_call_control", value).apply()
 
     var allowMedia: Boolean
         get() = preferences.getBoolean("allow_media", false)

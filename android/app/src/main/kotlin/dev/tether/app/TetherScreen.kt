@@ -28,10 +28,15 @@ data class Access(
     val askCallLog: () -> Unit,
     val locationAccess: Boolean,
     val askLocation: () -> Unit,
+    val callControlAccess: Boolean,
+    val askCallControl: () -> Unit,
     val dndAccess: Boolean,
     val openDndAccess: () -> Unit,
     val screenControlAccess: Boolean,
     val openAccessibilitySettings: () -> Unit,
+    val photoAccess: Boolean,
+    val selectedPhotosOnly: Boolean,
+    val askPhotos: () -> Unit,
 )
 
 @Composable

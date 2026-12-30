@@ -63,6 +63,13 @@ panel. The name comes from Android's device settings and falls back to the
 phone model. Tether uses Android's battery and network updates without any
 new permissions. Wi-Fi names, carriers and network addresses stay on the phone.
 
+## Replies
+
+**Allow replies from PCs** is off by default. Turn it on to let paired PCs
+answer notifications that have their own reply button, such as most messaging
+apps. Tether types the text into that button for you, using notification
+access and no new permission.
+
 ## Media controls
 
 **Allow media controls** is off by default. Turn it on to share playback
@@ -74,6 +81,20 @@ Tether uses Android's highest-priority playing session and falls back to a
 paused player. Each PC can use supported playback controls and adjust the
 player's volume, including a remote output when supported. Turn off the
 switch to remove the player and stop accepting commands.
+
+## Recent photos
+
+**Share recent photos** is off by default and applies to every paired PC. Android
+asks for photo access when you turn it on. On Android 14 and later you can allow
+all photos or only the ones you pick. A PC can then see previews of your latest
+48 pictures and fetch the ones you open there. Videos are not shared.
+
+## Incoming calls
+
+**Allow call control** is off by default. Turning it on asks for the Phone
+permissions, and for call log and contacts access so the PC can show the number
+and name. Each paired PC can then silence or decline a ringing call. It covers
+cellular calls only.
 
 ## Ring the phone and find it
 

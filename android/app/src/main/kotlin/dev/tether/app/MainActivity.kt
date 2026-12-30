@@ -44,6 +44,20 @@ class MainActivity : ComponentActivity() {
                 if (hasPairingsOrLinks()) LinkService.refresh(this)
                 resumed.intValue++
             }
+            val photos = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions(),
+            ) {
+                app.choices.sharePhotos = hasPhotoAccess(this)
+                if (hasPairingsOrLinks()) LinkService.refresh(this)
+                resumed.intValue++
+            }
+            val callControl = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions(),
+            ) {
+                app.choices.allowCallControl = hasCallControlAccess(this)
+                if (hasPairingsOrLinks()) LinkService.refresh(this)
+                resumed.intValue++
+            }
             val background = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission(),
             ) { shareLocationIfAllowed() }
@@ -122,11 +136,25 @@ class MainActivity : ComponentActivity() {
                             ),
                         )
                     },
+                    callControlAccess = hasCallControlAccess(this),
+                    askCallControl = {
+                        callControl.launch(
+                            arrayOf(
+                                Manifest.permission.READ_PHONE_STATE,
+                                Manifest.permission.ANSWER_PHONE_CALLS,
+                                Manifest.permission.READ_CALL_LOG,
+                                Manifest.permission.READ_CONTACTS,
+                            ),
+                        )
+                    },
                     dndAccess = hasDndAccess(this),
                     openDndAccess = {
                         open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
                     },
                     screenControlAccess = hasScreenControlAccess(this),
+                    photoAccess = hasPhotoAccess(this),
+                    selectedPhotosOnly = hasOnlySelectedPhotos(this),
+                    askPhotos = { photos.launch(photoPermissions()) },
                     openAccessibilitySettings = {
                         open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     },

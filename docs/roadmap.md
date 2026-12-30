@@ -21,6 +21,13 @@ They use Android's existing notification access.
 The owner also requested sending links and short text between the phone and the
 desktop. Clipboard sync is not part of it.
 
+The owner also requested recent photos on the desktop: previews, and one full
+picture when it is opened or saved. It does not include sending other files,
+which is milestone 6.
+
+The owner also requested replying to notifications from the PC, behind its own
+switch on the phone.
+
 Later, not yet ordered: SMS, two-factor codes
 through Shizuku and a Linux desktop build.
 

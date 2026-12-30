@@ -5,16 +5,18 @@ use std::{
 };
 
 use tether_core::{
-    CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, FindState, ICONS, LOCATION,
-    LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, MEDIA, MediaAction, MediaState, Message,
-    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS,
-    PROTOCOL_VERSION, PendingPeer, PhoneStatus, RING, Refusal, RelayEvent, Responder, Role, SCREEN,
-    SCREEN_CONTROL, SHARE_TEXT, ScreenState, ScreenStatus, Session,
+    CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallState, ClientRequest, DISMISS, DND,
+    DndState, FindState, ICONS, LOCATION, LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, MEDIA,
+    MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification,
+    NotificationRef, PHONE_STATUS, PHOTOS, PROTOCOL_VERSION, PendingPeer, PhoneStatus, Photo,
+    REPLY, RING, Refusal, RelayEvent, ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL,
+    SHARE_TEXT, ScreenState, ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
 use crate::{
     LinkError, Pairing,
+    photos::{PhotoCommand, PhotoUpdate, Photos},
     screen::{IncomingChunk, Reassembler, ScreenCommand, ScreenFrame},
     socket::{Incoming, Socket},
 };
@@ -23,6 +25,8 @@ const REMEMBERED: usize = 1000;
 const PULL_TIMEOUT: Duration = Duration::from_secs(15);
 const LOCATE_TIMEOUT: Duration = Duration::from_secs(45);
 const AWAITED_TEXTS: usize = 16;
+const REPLY_TIMEOUT: Duration = Duration::from_secs(15);
+const PENDING_REPLIES: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
@@ -40,13 +44,28 @@ pub enum Update {
     Paired(Box<Pairing>),
     Dismissals(mpsc::Sender<Vec<NotificationRef>>),
     Cleared(Vec<NotificationRef>),
+    Replies(mpsc::Sender<ReplyCommand>),
+    Replyable {
+        key: String,
+        time: i64,
+        replyable: bool,
+    },
+    Replied {
+        target: NotificationRef,
+        result: Option<ReplyResult>,
+    },
     Posted(Notification),
     SyncStarted,
     SyncUnavailable,
     SyncTimedOut,
     ActiveNotifications(Vec<Notification>),
-    Removed { key: String },
-    Icon { app: String, png: Vec<u8> },
+    Removed {
+        key: String,
+    },
+    Icon {
+        app: String,
+        png: Vec<u8>,
+    },
     Call(CallEntry),
     Colors(Vec<u32>),
     PhoneStatus(PhoneStatus),
@@ -57,13 +76,32 @@ pub enum Update {
     Media(Option<MediaState>),
     DndControl(mpsc::Sender<bool>),
     Dnd(DndState),
+    CallControl(mpsc::Sender<(u32, CallAction)>),
+    CallState(CallState),
     ScreenCommands(mpsc::Sender<ScreenCommand>),
     ScreenState(ScreenState),
     ScreenFrame(ScreenFrame),
     TextSender(mpsc::Sender<(u64, String)>),
     TextReceive(bool),
     TextShared(String),
-    TextResult { token: u64, accepted: bool },
+    TextResult {
+        token: u64,
+        accepted: bool,
+    },
+    PhotoCommands(mpsc::Sender<PhotoCommand>),
+    Photos(PhotoUpdate),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplyCommand {
+    pub target: NotificationRef,
+    pub text: String,
+}
+
+struct PendingReply {
+    id: MessageId,
+    target: NotificationRef,
+    deadline: Instant,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,6 +166,9 @@ struct SecuredPhone {
     dismissals: mpsc::Receiver<Vec<NotificationRef>>,
     supports_pull: bool,
     supports_status: bool,
+    reply_commands: mpsc::Receiver<ReplyCommand>,
+    can_reply: bool,
+    replying: Vec<PendingReply>,
     pull: Option<NotificationPull>,
     commands: mpsc::Receiver<FindCommand>,
     can_ring: bool,
@@ -140,6 +181,9 @@ struct SecuredPhone {
     dnd_commands: mpsc::Receiver<bool>,
     can_dnd: bool,
     dnd: DndState,
+    call_commands: mpsc::Receiver<(u32, CallAction)>,
+    can_control_calls: bool,
+    call: CallState,
     screen_commands: mpsc::Receiver<ScreenCommand>,
     can_screen: bool,
     can_control_screen: bool,
@@ -149,6 +193,9 @@ struct SecuredPhone {
     can_share_text: bool,
     receives_text: bool,
     texts_sent: VecDeque<(MessageId, u64)>,
+    photo_commands: mpsc::Receiver<PhotoCommand>,
+    can_photos: bool,
+    photos: Photos,
 }
 
 impl SecuredPhone {
@@ -170,6 +217,31 @@ impl SecuredPhone {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    async fn reply(
+        &mut self,
+        socket: &mut Socket,
+        command: ReplyCommand,
+    ) -> Result<Option<Update>, LinkError> {
+        let ReplyCommand { target, text } = command;
+        let message = Message::notification_reply(target.key.clone(), target.time, text);
+        let (Ok(message), true) = (
+            message,
+            self.can_reply && self.replying.len() < PENDING_REPLIES,
+        ) else {
+            return Ok(Some(Update::Replied {
+                target,
+                result: Some(ReplyResult::Failed),
+            }));
+        };
+        socket.send(self.session.send(&message)?).await?;
+        self.replying.push(PendingReply {
+            id: message.id().clone(),
+            target,
+            deadline: Instant::now() + REPLY_TIMEOUT,
+        });
+        Ok(None)
     }
 
     async fn command(
@@ -241,6 +313,20 @@ impl SecuredPhone {
         socket.send(self.session.send(&message)?).await
     }
 
+    async fn photo_command(
+        &mut self,
+        socket: &mut Socket,
+        command: PhotoCommand,
+    ) -> Result<(), LinkError> {
+        if !self.can_photos {
+            return Ok(());
+        }
+        if let Some(message) = self.photos.command(command, Instant::now())? {
+            socket.send(self.session.send(&message)?).await?;
+        }
+        Ok(())
+    }
+
     fn accepts(&self, id: &MessageId) -> bool {
         self.pull
             .as_ref()
@@ -265,12 +351,15 @@ impl Kind {
                 MEDIA,
                 DISMISS,
                 NOTIFICATION_PULL,
+                REPLY,
                 RING,
                 LOCATION,
                 DND,
                 SCREEN,
                 SCREEN_CONTROL,
                 SHARE_TEXT,
+                PHOTOS,
+                CALL_CONTROL,
             ],
             Self::Service(_) => &[CALLS, RING, LOCATION, DND],
         }
@@ -435,6 +524,17 @@ impl Desktop {
                         self.tell(Update::Cleared(items)).await;
                         continue;
                     }
+                    Some(command) = phone.reply_commands.recv() => {
+                        if let Some(update) = phone.reply(&mut socket, command).await? {
+                            self.tell(update).await;
+                        }
+                        continue;
+                    }
+                    () = expiry(phone.replying.first().map(|reply| reply.deadline)) => {
+                        let reply = phone.replying.remove(0);
+                        self.tell(Update::Replied { target: reply.target, result: None }).await;
+                        continue;
+                    }
                     Some(()) = self.refresh.recv() => {
                         if phone.pull_notifications(&mut socket).await? {
                             self.tell(Update::SyncStarted).await;
@@ -456,6 +556,13 @@ impl Desktop {
                         phone.set_dnd(&mut socket, on).await?;
                         continue;
                     }
+                    Some((call, action)) = phone.call_commands.recv() => {
+                        if phone.call.permits(call, action) {
+                            let message = Message::call_control(call, action)?;
+                            socket.send(phone.session.send(&message)?).await?;
+                        }
+                        continue;
+                    }
                     Some(command) = phone.screen_commands.recv() => {
                         phone.screen_command(&mut socket, command).await?;
                         continue;
@@ -463,6 +570,20 @@ impl Desktop {
                     Some((token, text)) = phone.text_commands.recv() => {
                         if !phone.send_text(&mut socket, token, text).await? {
                             self.tell(Update::TextResult { token, accepted: false }).await;
+                        }
+                        continue;
+                    }
+                    Some(command) = phone.photo_commands.recv() => {
+                        phone.photo_command(&mut socket, command).await?;
+                        continue;
+                    }
+                    () = expiry(phone.photos.deadline()) => {
+                        let (message, updates) = phone.photos.expire(Instant::now())?;
+                        if let Some(message) = message {
+                            socket.send(phone.session.send(&message)?).await?;
+                        }
+                        for update in updates {
+                            self.tell(Update::Photos(update)).await;
                         }
                         continue;
                     }
@@ -529,13 +650,19 @@ impl Desktop {
             Phone::Pending(pending) => {
                 let (mut session, key, hello) = pending.confirm(frame)?;
                 let (sender, dismissals) = mpsc::channel(1);
+                let (replier, reply_commands) = mpsc::channel(PENDING_REPLIES);
+                let mut can_reply = false;
                 let (commander, commands) = mpsc::channel(8);
                 let (media_sender, media_commands) = mpsc::channel(8);
                 let mut can_media = false;
                 let (dnd_sender, dnd_commands) = mpsc::channel(8);
+                let (call_sender, call_commands) = mpsc::channel(8);
+                let mut can_control_calls = false;
                 let (screen_sender, screen_commands) = mpsc::channel(16);
                 let (text_sender, text_commands) = mpsc::channel(8);
                 let mut can_share_text = false;
+                let (photo_sender, photo_commands) = mpsc::channel(8);
+                let mut can_photos = false;
                 let mut supports_pull = false;
                 let mut supports_status = false;
                 let mut can_ring = false;
@@ -557,10 +684,13 @@ impl Desktop {
                     }
                     supports_status = supported.iter().any(|feature| feature == PHONE_STATUS);
                     supports_pull = supported.iter().any(|feature| feature == NOTIFICATION_PULL);
+                    can_reply = supported.iter().any(|feature| feature == REPLY);
                     can_ring = supported.iter().any(|feature| feature == RING);
                     can_locate = supported.iter().any(|feature| feature == LOCATION);
                     can_media = supported.iter().any(|feature| feature == MEDIA);
                     can_dnd = supported.iter().any(|feature| feature == DND);
+                    can_photos = supported.iter().any(|feature| feature == PHOTOS);
+                    can_control_calls = supported.iter().any(|feature| feature == CALL_CONTROL);
                     can_screen = supported.iter().any(|feature| feature == SCREEN);
                     can_control_screen =
                         can_screen && supported.iter().any(|feature| feature == SCREEN_CONTROL);
@@ -572,6 +702,9 @@ impl Desktop {
                         if can_dismiss {
                             self.tell(Update::Dismissals(sender)).await;
                         }
+                        if can_reply {
+                            self.tell(Update::Replies(replier)).await;
+                        }
                         if can_ring || can_locate {
                             self.tell(Update::Finder(commander)).await;
                         }
@@ -580,6 +713,12 @@ impl Desktop {
                         }
                         if can_dnd {
                             self.tell(Update::DndControl(dnd_sender)).await;
+                        }
+                        if can_photos {
+                            self.tell(Update::PhotoCommands(photo_sender)).await;
+                        }
+                        if can_control_calls {
+                            self.tell(Update::CallControl(call_sender)).await;
                         }
                         if can_screen {
                             self.tell(Update::ScreenCommands(screen_sender)).await;
@@ -599,6 +738,9 @@ impl Desktop {
                     dismissals,
                     supports_pull,
                     supports_status,
+                    reply_commands,
+                    can_reply,
+                    replying: Vec::new(),
                     pull: None,
                     commands,
                     can_ring,
@@ -611,6 +753,9 @@ impl Desktop {
                     dnd_commands,
                     can_dnd,
                     dnd: DndState::default(),
+                    call_commands,
+                    can_control_calls,
+                    call: CallState::default(),
                     screen_commands,
                     can_screen,
                     can_control_screen,
@@ -620,6 +765,9 @@ impl Desktop {
                     can_share_text,
                     receives_text: false,
                     texts_sent: VecDeque::new(),
+                    photo_commands,
+                    can_photos,
+                    photos: Photos::default(),
                 });
                 if phone.pull_notifications(socket).await? {
                     self.tell(Update::SyncStarted).await;
@@ -655,6 +803,34 @@ impl Desktop {
                                 !pull.cleared.iter().any(|cleared| cleared.matches(item))
                             });
                             self.tell(Update::ActiveNotifications(pull.items)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::NotificationReplyable {
+                        key,
+                        time,
+                        replyable,
+                        ..
+                    } => {
+                        if phone.can_reply {
+                            self.tell(Update::Replyable {
+                                key,
+                                time,
+                                replyable,
+                            })
+                            .await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::NotificationReplied { of, result, .. } => {
+                        if let Some(index) = phone.replying.iter().position(|reply| reply.id == of)
+                        {
+                            let target = phone.replying.remove(index).target;
+                            self.tell(Update::Replied {
+                                target,
+                                result: Some(result),
+                            })
+                            .await;
                         }
                         return Ok(Phone::Secured(phone));
                     }
@@ -709,6 +885,13 @@ impl Desktop {
                         if phone.dnd != state {
                             phone.dnd = state;
                             self.tell(Update::Dnd(state)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::CallState { state, .. } => {
+                        if phone.can_control_calls && phone.call != state {
+                            phone.call = state.clone();
+                            self.tell(Update::CallState(state)).await;
                         }
                         return Ok(Phone::Secured(phone));
                     }
@@ -780,6 +963,60 @@ impl Desktop {
                         let sent = phone.texts_sent.iter().position(|(id, _)| *id == of);
                         if let Some((_, token)) = sent.and_then(|at| phone.texts_sent.remove(at)) {
                             self.tell(Update::TextResult { token, accepted }).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::PhotosState { available, .. } => {
+                        if phone.can_photos {
+                            let update = phone.photos.state(available);
+                            self.tell(Update::Photos(update)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::PhotosItem {
+                        of,
+                        photo,
+                        time,
+                        thumbnail,
+                        ..
+                    } => {
+                        if let Some(thumbnail) = Message::thumbnail_bytes(&thumbnail) {
+                            let photo = Photo {
+                                id: photo,
+                                time,
+                                thumbnail,
+                            };
+                            phone
+                                .photos
+                                .item(&of, photo)
+                                .map_err(|_| LinkError::Protocol)?;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::PhotosComplete { of, available, .. } => {
+                        if let Some(update) = phone.photos.complete(&of, available) {
+                            self.tell(Update::Photos(update)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::PhotosChunk {
+                        of,
+                        chunk,
+                        total,
+                        data,
+                        ..
+                    } => {
+                        if let Some(data) = Message::photo_chunk_bytes(&data)
+                            && let Some(update) =
+                                phone.photos.chunk(&of, chunk, total, &data, Instant::now())
+                        {
+                            self.tell(Update::Photos(update)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::PhotosFailed { of, .. } => {
+                        if let Some(update) = phone.photos.failed(&of) {
+                            self.tell(Update::Photos(update)).await;
                         }
                         return Ok(Phone::Secured(phone));
                     }

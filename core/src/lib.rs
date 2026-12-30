@@ -6,24 +6,30 @@ mod keys;
 mod message;
 mod pairing;
 mod phone;
+mod photo;
 mod relay;
 
 pub use error::Error;
 pub use handshake::{Initiator, MAX_FRAME, MAX_PLAINTEXT, PendingPeer, Responder, Role, Session};
 pub use keys::{ChannelId, KeyPair, PublicKey, Secret};
 pub use message::{
-    CALLS, COLORS, CallEntry, CallKind, DISMISS, DND, DndState, FindState, ICONS, LOCATION,
-    LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_DISMISS, MAX_ICON,
-    MAX_NOTIFICATIONS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION,
-    MAX_SCREEN_FRAME_BYTES, MAX_SCREEN_SWIPE_MS, MAX_SHARED_TEXT, MEDIA, MediaAction, MediaState,
-    Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef,
-    PHONE_STATUS, PhoneNetwork, PhoneStatus, PowerState, RING, SCREEN, SCREEN_CONTROL, SHARE_TEXT,
-    ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, shareable,
+    CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallKind, CallState, DISMISS, DND,
+    DndState, FindState, ICONS, IncomingCall, LOCATION, LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS,
+    MAX_COLORS, MAX_DISMISS, MAX_ICON, MAX_NOTIFICATIONS, MAX_REPLY, MAX_SCREEN_CHUNK,
+    MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, MAX_SCREEN_SWIPE_MS,
+    MAX_SHARED_TEXT, MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX,
+    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PhoneNetwork, PhoneStatus,
+    PowerState, REPLY, RING, ReplyResult, SCREEN, SCREEN_CONTROL, SHARE_TEXT, ScreenControl,
+    ScreenFrameChunk, ScreenState, ScreenStatus, shareable,
 };
 pub use pairing::{PairingCode, SetupKey};
 pub use phone::{
     DesktopSummary, LinkState, PhoneChannel, PhoneKeys, Step, generate_phone_keys,
     read_pairing_code,
+};
+pub use photo::{
+    MAX_PHOTO_BYTES, MAX_PHOTO_CHUNKS, MAX_PHOTOS, MAX_THUMBNAIL, PHOTO_CHUNK, PHOTO_WINDOW,
+    PHOTOS, Photo,
 };
 pub use relay::{ClientRequest, Refusal, RelayEvent};
 

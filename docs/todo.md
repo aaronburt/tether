@@ -32,7 +32,7 @@ several items on an emulator and with test clients, which does not replace one.
 | Live phone name, battery level, charging state and network type | Partly | Protocol and sidebar tests cover updates and disconnects. Check charging, renaming and switching between Wi-Fi and mobile data on a real phone and Windows PC. |
 | Tray phone battery and charging status, battery alerts and delayed disconnect alerts | Partly | Automated tests cover thresholds, cancellation and mute settings. Verify the tray and pop-ups on Windows. |
 | Privacy mode in the sidebar | Partly | Tested preview and caller masking. Verify Windows pop-ups and restart persistence on a PC. |
-| Connection diagnostics | Partly | Tested relay round trips, reconnects, sync and access states. Check permission changes on hardware. |
+| Connection diagnostics | Partly | Owner confirmed use away from home and reconnecting on 2026-12-30. Tested relay round trips, sync and access states. Check permission changes on hardware. |
 | Optional media player and controls | Partly | Protocol and UI tests cover playback, unsupported actions and stale sessions. Verify artwork, volume, player switching and revocation with real Android players. |
 
 ## Notification controls
@@ -40,17 +40,37 @@ several items on an emulator and with test clients, which does not replace one.
 | Item | State | Notes |
 | --- | --- | --- |
 | Clear mirrored notifications on the PC and phone together | Done | Verified by owner on a Windows PC and paired phone |
-| Individual and grouped dismissal, search, app and call filters, sync status, compact layout, sidebar badges and per-app rules | Partly | Tested the interface with sample data. Check live syncing and dismissal with a paired PC and phone. |
+| Individual and grouped dismissal, search, app and call filters, sync status, compact layout, sidebar badges and per-app rules | Partly | Owner confirmed notifications work on 2026-12-30. Tested the interface with sample data; search, filters, grouping, per-app rules and badges have not been signed off by name. |
 | Windows tray shortcuts and remembered window geometry | Not checked | Verify ring, Do not disturb, pause and resume, window placement and startup in the tray on Windows. |
 | Reloading the desktop restores active mirrored notifications | Done | Verified by owner on a Windows PC and paired phone |
+
+## Recent photos
+
+| Item | State | Notes |
+| --- | --- | --- |
+| The PC lists the phone's recent pictures and opens and saves one, only while **Share recent photos** is on | Partly | Built. CI tests the protocol and, on an emulator, fetches one picture to two desktop test clients. Check on a real phone and Windows PC, including HEIC pictures and Android's "selected photos" choice |
+
+## Incoming calls
+
+| Item | State | Notes |
+| --- | --- | --- |
+| Decline or silence a ringing call from the PC, off until **Allow call control** is on | Partly | Built. CI rings the emulator and two test desktops silence one call and decline another |
+| On a real phone and Windows PC, the banner and pop-up name the caller, **Silence** stops the sound and vibration and **Decline** ends the call | Open | Requires real hardware |
+
+## Replies from the PC
+
+| Item | State | Notes |
+| --- | --- | --- |
+| `notification.replyable`, `.reply` and `.replied` messages, `"reply"` negotiation, **Allow replies from PCs** switch and reply box on Windows | Partly | Core, link, sidebar and Android reply-action tests. No end-to-end run with another app's notification |
+| On a real phone and PC, a reply reaches the other person in a messaging app and by text message, and a dismissed notification shows the failure | Open | Requires real hardware |
 
 ## Home Assistant agent
 
 | Item | State | Notes |
 | --- | --- | --- |
-| The agent pairs from a setup key and publishes the phone over MQTT | Partly | CI tests it against a relay and the phone's core. Also tried once against Home Assistant 2026.12.4 and Mosquitto with a simulated phone |
+| The agent pairs from a setup key and publishes the phone over MQTT | Done | CI tests it against a relay and the phone's core; verified by owner on real hardware, 2026-12-30 |
 | **Auto pull location** keeps the Location tracker current on a schedule | Partly | Built. CI tests it against a relay and the phone's core; not yet tried with a real phone |
-| On Home Assistant OS with Mosquitto, the app installs, pairs with a real phone and its entities work | Open | Requires a real Home Assistant and phone. The image must be public on GitHub |
+| On Home Assistant OS with Mosquitto, the app installs, pairs with a real phone and its entities work | Done | Verified by owner on real hardware, 2026-12-30 |
 
 ## Managing devices from the web
 
@@ -66,11 +86,11 @@ lifecycle and optional dual-gated screen control rules.
 
 | Item | State | Notes |
 | --- | --- | --- |
-| `screen.*` messages, `"screen"` / `"screen-control"` negotiation, `PhoneChannel::set_screen` / `send_screen_frame`, tests, fuzz seeds and [design.md](design.md) update | Partly | Built in `core/`; waiting for CI |
-| Desktop link bounded reassembly buffer, `tether-test` support and **Screen** view with read-only and control-enabled modes | Partly | Built in `desktop/link/` and `desktop/app/`; waiting for CI |
-| Android `ScreenShareService` (`FOREGROUND_SERVICE_MEDIA_PROJECTION`), per-session consent, minimal `ScreenControlService` (`canPerformGestures="true"`, no `canRetrieveWindowContent`) and opt-in switches | Partly | Built in `android/` with default-off `screen.state` and plaintext-absence E2E checks; waiting for CI |
+| `screen.*` messages, `"screen"` / `"screen-control"` negotiation, `PhoneChannel::set_screen` / `send_screen_frame`, tests, fuzz seeds and [design.md](design.md) update | Done | CI passes; screen sharing verified by owner on 2026-12-30 |
+| Desktop link bounded reassembly buffer, `tether-test` support and **Screen** view with read-only and control-enabled modes | Done | CI passes; screen sharing verified by owner on 2026-12-30 |
+| Android `ScreenShareService` (`FOREGROUND_SERVICE_MEDIA_PROJECTION`), per-session consent, minimal `ScreenControlService` (`canPerformGestures="true"`, no `canRetrieveWindowContent`) and opt-in switches | Done | CI passes; screen sharing verified by owner on 2026-12-30 |
 | Desktop viewer zoom, pan, control mode, full screen and always on top | Partly | Checked with generated frames and mocked window calls. Verify native window behavior and gesture alignment with a paired Windows PC and phone. |
-| On a real phone (Android 15+/16) and Windows PC, screen sharing runs smoothly over the relay and stops cleanly on revocation, Stop or link drop | Open | Requires real hardware |
+| On a real phone (Android 15+/16) and Windows PC, screen sharing runs smoothly over the relay and stops cleanly on revocation, Stop or link drop | Done | Verified by owner on real hardware, 2026-12-30 |
 | On a real phone and PC, optional **Allow screen control** works only while sharing is live and stops immediately when either switch or Accessibility access is turned off | Open | Requires real hardware |
 
 ## Milestone 4 checklist
