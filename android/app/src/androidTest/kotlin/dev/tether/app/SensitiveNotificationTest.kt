@@ -148,7 +148,7 @@ class SensitiveNotificationTest {
         const val LISTENER = "dev.tether.app/dev.tether.app.NotificationForwarder"
         const val PATIENCE = 15_000L
         const val SETTLE = 500L
-        const val SWIPES = 8
+        const val SWIPES = 25
         const val SWIPE_STEPS = 100
     }
 }
