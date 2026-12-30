@@ -2,8 +2,8 @@ package dev.tether.app
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -64,7 +63,14 @@ import uniffi.tether_core.generatePhoneKeys
 import uniffi.tether_core.readPairingCode
 
 @Composable
-fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> Unit) {
+fun HomeScreen(
+    app: TetherApp,
+    resumed: Int,
+    access: Access,
+    scroll: ScrollState,
+    openDangerous: () -> Unit,
+    chooseApps: () -> Unit,
+) {
     val context = LocalContext.current
     var changes by remember { mutableStateOf(0) }
     var nameChanges by remember { mutableIntStateOf(0) }
@@ -211,7 +217,7 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
         Column(
             Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -405,9 +411,6 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                     }
                 },
             )
-            if (SensitiveAccess.supported) {
-                SensitiveRow(app, resumed)
-            }
             SwitchRow(
                 title = "Allow replies from PCs",
                 summary = if (allowReply) {
@@ -501,6 +504,9 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                     }
                 },
             )
+            if (SensitiveAccess.supported) {
+                DangerousRow(resumed, openDangerous)
+            }
         }
         Column(
             Modifier
@@ -722,7 +728,6 @@ internal fun SwitchRow(
 
 @Composable
 private fun AppsRow(app: TetherApp, resumed: Int, open: () -> Unit) {
-    val extras = LocalExtras.current
     val summary = remember(resumed) {
         val count = app.choices.chosen.size
         when {
@@ -732,22 +737,19 @@ private fun AppsRow(app: TetherApp, resumed: Int, open: () -> Unit) {
             else -> "$count apps chosen"
         }
     }
-    Surface(color = extras.side, shape = Corner) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(onClick = open)
-                .heightIn(min = 72.dp)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Apps to mirror", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            }
-            Text("›", fontSize = 28.sp)
-        }
-    }
+    OpenRow("Apps to mirror", summary, open = open)
+}
+
+@Composable
+private fun DangerousRow(resumed: Int, open: () -> Unit) {
+    val context = LocalContext.current
+    val sensitive = remember(resumed) { SensitiveAccess.allowed(context) }
+    OpenRow(
+        title = "Dangerous",
+        summary = if (sensitive) "Sensitive notifications are on" else "Settings that need Shizuku",
+        titleColor = MaterialTheme.colorScheme.error,
+        open = open,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

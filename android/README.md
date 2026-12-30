@@ -82,7 +82,8 @@ It needs [Shizuku](https://shizuku.rikka.app/):
 
 1. Install Shizuku and start it, following its setup guide. Without root, this
    uses wireless debugging.
-2. Turn on **Show sensitive notifications** and allow Tether in Shizuku's
+2. Open **Dangerous** at the end of the main screen, turn on
+   **Show sensitive notifications** and allow Tether in Shizuku's
    prompt.
 
 Shizuku only has to run while you change the switch. The setting stays after

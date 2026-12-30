@@ -3,6 +3,8 @@ package dev.tether.app
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -11,7 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -39,11 +40,15 @@ data class Access(
     val askPhotos: () -> Unit,
 )
 
+private enum class Page { Home, Apps, Dangerous }
+
 @Composable
 fun TetherScreen(app: TetherApp, resumed: Int, access: Access) {
     TetherTheme {
-        var choosing by rememberSaveable { mutableStateOf(false) }
-        val home = access.notificationAccess && !choosing
+        var page by rememberSaveable { mutableStateOf(Page.Home) }
+        val scroll = rememberScrollState()
+        val goHome = { page = Page.Home }
+        val home = access.notificationAccess && page == Page.Home
         val night = isSystemInDarkTheme()
         val view = LocalView.current
         SideEffect {
@@ -54,11 +59,20 @@ fun TetherScreen(app: TetherApp, resumed: Int, access: Access) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             if (!access.notificationAccess) {
                 AccessScreen(access)
-            } else if (choosing) {
-                BackHandler { choosing = false }
-                AppsScreen(app) { choosing = false }
             } else {
-                HomeScreen(app, resumed, access) { choosing = true }
+                BackHandler(enabled = page != Page.Home, onBack = goHome)
+                when (page) {
+                    Page.Home -> HomeScreen(
+                        app = app,
+                        resumed = resumed,
+                        access = access,
+                        scroll = scroll,
+                        openDangerous = { page = Page.Dangerous },
+                        chooseApps = { page = Page.Apps },
+                    )
+                    Page.Apps -> AppsScreen(app, goHome)
+                    Page.Dangerous -> DangerousScreen(app, resumed, goHome)
+                }
             }
         }
     }

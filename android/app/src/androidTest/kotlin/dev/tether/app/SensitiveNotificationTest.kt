@@ -47,13 +47,20 @@ class SensitiveNotificationTest {
     fun switchStaysOffAndSaysWhyWithoutShizuku() {
         shell("cmd notification allow_listener $LISTENER")
         ActivityScenario.launch(MainActivity::class.java).use {
-            scrollTo(By.text("Show sensitive notifications")).click()
+            scrollTo(By.text("Dangerous")).click()
+            val switch = find(By.text("Show sensitive notifications"))
+            picture("dangerous")
+            switch.click()
             find(By.text("Show sensitive notifications?"))
             picture("sensitive-warning")
             find(By.text("Show them")).click()
-            scrollTo(By.textStartsWith("Shizuku is not running"))
+            find(By.textStartsWith("Shizuku is not running"))
             picture("sensitive-without-shizuku")
             assertFalse(SensitiveAccess.allowed(app))
+            device.pressBack()
+            find(By.textContains("Apps to mirror"))
+            find(By.text("Dangerous"))
+            picture("dangerous-row")
         }
     }
 
@@ -141,7 +148,7 @@ class SensitiveNotificationTest {
         const val LISTENER = "dev.tether.app/dev.tether.app.NotificationForwarder"
         const val PATIENCE = 15_000L
         const val SETTLE = 500L
-        const val SWIPES = 8
+        const val SWIPES = 25
         const val SWIPE_STEPS = 100
     }
 }

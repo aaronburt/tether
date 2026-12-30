@@ -48,7 +48,7 @@ several items on an emulator and with test clients, which does not replace one.
 
 | Item | State | Notes |
 | --- | --- | --- |
-| **Show sensitive notifications** uses Shizuku so two-factor codes are mirrored, off until confirmed | Partly | Built. CI grants and removes the access with the same command and checks what the listener receives on an emulator; it does not run Shizuku |
+| **Show sensitive notifications**, in the **Dangerous** menu, uses Shizuku so two-factor codes are mirrored, off until confirmed | Partly | Built. CI grants and removes the access with the same command and checks what the listener receives on an emulator; it does not run Shizuku |
 | On a real phone, turn it on and off through Shizuku and receive a real sign-in code on a PC | Open | Requires real hardware |
 
 ## Recent photos

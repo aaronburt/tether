@@ -18,6 +18,7 @@ flowchart LR
     Access -->|access granted| Home
     Home -->|scan| Scan --> Home
     Home <--> Apps[Apps to mirror]
+    Home <--> Dangerous
     Home -->|Unpair| Sheet[Unpair sheet] --> Home
   end
 ```
@@ -94,6 +95,7 @@ Pictures from the device tests on a small emulator screen.
 | Scan | Read the code on the PC |
 | Home | See each PC's link, pair, send a test, switch ringing, location, replies, media controls and call log on or off, reach the app choice |
 | Apps to mirror | Choose apps, or all of them |
+| Dangerous | Settings that use Shizuku, each with a warning before it turns on. Shown on Android 15 and later |
 | Unpair sheet | Confirm removing a PC |
 
 | Allow access | Home | Home, dark | Apps to mirror |
