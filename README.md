@@ -174,3 +174,8 @@ the relay image. After the tests pass, each is released only if it changed since
 its last release, including changes to `core/`. Each has its own `major.minor`
 number (`desktop-v0.3`, `android-v0.5`, `relay-v0.2`). The minor number goes up by one per
 release; the major number is `VERSION_MAJOR` in `.github/workflows/ci.yml`.
+
+The end-to-end test and the Windows update test run on the pull request. The
+build on `main` runs them again unless they already passed there on exactly the
+same files, which is the case when `main` has not moved since those checks. The
+nightly run always runs everything.
