@@ -6,12 +6,13 @@ use std::{
 use crate::{
     CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallState, ClientRequest, DISMISS, DND,
     DndState, Error, FindState, ICONS, Initiator, KeyPair, LOCATION, LocationFix,
-    MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS, MAX_SCREEN_CHUNK,
-    MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, MEDIA, MediaAction,
-    MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef,
-    PHONE_STATUS, PROTOCOL_VERSION, PairingCode, PhoneStatus, PublicKey, REPLY, RING, Refusal,
-    RelayEvent, ReplyResult, Role, SCREEN, SCREEN_CONTROL, ScreenControl, ScreenFrameChunk,
-    ScreenState, ScreenStatus, Secret, Session,
+    MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS, MAX_PHOTO_BYTES,
+    MAX_PHOTOS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES,
+    MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL,
+    Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK, PHOTOS, PROTOCOL_VERSION,
+    PairingCode, PhoneStatus, Photo, PublicKey, REPLY, RING, Refusal, RelayEvent, ReplyResult,
+    Role, SCREEN, SCREEN_CONTROL, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus,
+    Secret, Session,
     message::{JPEG_SOI, MAX_KEY},
 };
 
@@ -82,6 +83,13 @@ pub enum Step {
     Named {
         name: String,
     },
+    PullPhotos {
+        request: String,
+    },
+    ReadPhoto {
+        request: String,
+        photo: u64,
+    },
     Reconnect,
 }
 
@@ -117,8 +125,75 @@ enum Link {
     Secured(Box<Session>),
 }
 
+struct PhotoRead {
+    request: MessageId,
+    photo: u64,
+    from: u16,
+    count: u16,
+}
+
+#[derive(Default)]
+struct PhotoShare {
+    available: bool,
+    wanted: bool,
+    pull: Option<MessageId>,
+    read: Option<PhotoRead>,
+    cache: Option<(u64, Vec<u8>)>,
+}
+
+impl PhotoShare {
+    fn forget(&mut self) {
+        self.pull = None;
+        self.read = None;
+        self.cache = None;
+    }
+
+    fn state_frame(&self, session: &mut Session) -> Option<Step> {
+        let message = Message::photos_state(self.available).ok()?;
+        let frame = session.send(&message).ok()?;
+        Some(Step::Send { frame })
+    }
+
+    fn window(&mut self, session: &mut Session, read: PhotoRead) -> Vec<Step> {
+        let Some((_, data)) = self.cache.as_ref().filter(|(id, _)| *id == read.photo) else {
+            return failed_frame(session, read.request);
+        };
+        let total = data.len().div_ceil(PHOTO_CHUNK) as u16;
+        let end = total.min(read.from.saturating_add(read.count));
+        if read.from >= total {
+            return failed_frame(session, read.request);
+        }
+        let mut steps = Vec::new();
+        for (chunk, slice) in data
+            .chunks(PHOTO_CHUNK)
+            .enumerate()
+            .skip(read.from.into())
+            .take((end - read.from).into())
+        {
+            let Ok(frame) = Message::photos_chunk(read.request.clone(), chunk as u16, total, slice)
+                .and_then(|message| session.send(&message))
+            else {
+                return vec![Step::Reconnect];
+            };
+            steps.push(Step::Send { frame });
+        }
+        if end == total {
+            self.cache = None;
+        }
+        steps
+    }
+}
+
+fn failed_frame(session: &mut Session, of: MessageId) -> Vec<Step> {
+    Message::photos_failed(of)
+        .and_then(|message| session.send(&message))
+        .map(|frame| vec![Step::Send { frame }])
+        .unwrap_or_default()
+}
+
 struct State {
     link: Link,
+    photos: PhotoShare,
     unacknowledged: VecDeque<Message>,
     icons: HashMap<String, Vec<u8>>,
     can_dismiss: bool,
@@ -273,6 +348,7 @@ fn secure(
         DND.into(),
         SCREEN.into(),
         SCREEN_CONTROL.into(),
+        PHOTOS.into(),
         CALL_CONTROL.into(),
     ])?;
     let mut steps = vec![Step::Send {
@@ -322,6 +398,7 @@ impl PhoneChannel {
             ),
             state: Mutex::new(State {
                 link: Link::Idle,
+                photos: PhotoShare::default(),
                 unacknowledged: VecDeque::new(),
                 icons: HashMap::new(),
                 can_dismiss: false,
@@ -420,6 +497,8 @@ impl PhoneChannel {
                     state.desktop_can_control_calls = false;
                     state.desktop_shows_screen = false;
                     state.desktop_controls_screen = false;
+                    state.photos.wanted = false;
+                    state.photos.forget();
                     state.link = Link::Secured(Box::new(session));
                     steps
                 }
@@ -555,6 +634,51 @@ impl PhoneChannel {
                         Vec::new()
                     }
                 }
+                Ok(Message::PhotosPull { id }) if state.photos.wanted => {
+                    let steps = if state.photos.available {
+                        let request = id.as_str().to_owned();
+                        state.photos.pull = Some(id);
+                        vec![Step::PullPhotos { request }]
+                    } else {
+                        Message::photos_complete(id, false)
+                            .and_then(|message| session.send(&message))
+                            .map(|frame| vec![Step::Send { frame }])
+                            .unwrap_or_default()
+                    };
+                    state.link = Link::Secured(session);
+                    steps
+                }
+                Ok(Message::PhotosGet {
+                    id,
+                    photo,
+                    from,
+                    count,
+                }) if state.photos.wanted => {
+                    let read = PhotoRead {
+                        request: id,
+                        photo,
+                        from,
+                        count,
+                    };
+                    let cached = state
+                        .photos
+                        .cache
+                        .as_ref()
+                        .is_some_and(|(id, _)| *id == photo);
+                    let steps = if !state.photos.available {
+                        failed_frame(&mut session, read.request)
+                    } else if cached {
+                        state.photos.read = None;
+                        state.photos.window(&mut session, read)
+                    } else {
+                        let request = read.request.as_str().to_owned();
+                        state.photos.cache = None;
+                        state.photos.read = Some(read);
+                        vec![Step::ReadPhoto { request, photo }]
+                    };
+                    state.link = Link::Secured(session);
+                    steps
+                }
                 Ok(Message::Welcome { features, .. }) => {
                     state.can_dismiss = features.iter().any(|feature| feature == DISMISS);
                     state.desktop_pulls_notifications =
@@ -587,8 +711,10 @@ impl PhoneChannel {
                         screen,
                         desktop_shows_screen,
                         desktop_controls_screen,
+                        photos,
                         ..
                     } = &mut *state;
+                    photos.wanted = features.iter().any(|feature| feature == PHOTOS);
                     *desktop_can_ring = features.iter().any(|feature| feature == RING);
                     *desktop_can_locate = features.iter().any(|feature| feature == LOCATION);
                     *desktop_can_control_media = features.iter().any(|feature| feature == MEDIA);
@@ -643,6 +769,9 @@ impl PhoneChannel {
                     }
                     if *desktop_shows_screen {
                         steps.extend(screen_state_frame(&mut session, *screen));
+                    }
+                    if photos.wanted && photos.available {
+                        steps.extend(photos.state_frame(&mut session));
                     }
                     state.link = Link::Secured(session);
                     steps
@@ -845,6 +974,86 @@ impl PhoneChannel {
             steps.push(Step::Send { frame });
         }
         steps
+    }
+
+    pub fn set_photos(&self, available: bool) -> Vec<Step> {
+        let mut state = self.state();
+        let State { link, photos, .. } = &mut *state;
+        if photos.available == available {
+            return Vec::new();
+        }
+        photos.available = available;
+        if !available {
+            photos.forget();
+        }
+        match link {
+            Link::Secured(session) if photos.wanted => {
+                photos.state_frame(session).into_iter().collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn photos_changed(&self) -> Vec<Step> {
+        let mut state = self.state();
+        let State { link, photos, .. } = &mut *state;
+        match link {
+            Link::Secured(session) if photos.wanted && photos.available => {
+                photos.state_frame(session).into_iter().collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn recent_photos(&self, request: String, recent: Option<Vec<Photo>>) -> Vec<Step> {
+        let mut state = self.state();
+        let State { link, photos, .. } = &mut *state;
+        let Link::Secured(session) = link else {
+            return Vec::new();
+        };
+        let Some(id) = photos.pull.take_if(|id| id.as_str() == request) else {
+            return Vec::new();
+        };
+        let available = photos.available && recent.is_some();
+        let mut steps = Vec::new();
+        for photo in recent
+            .into_iter()
+            .flatten()
+            .filter(|_| available)
+            .take(MAX_PHOTOS)
+        {
+            let Ok(message) = Message::photos_item(id.clone(), &photo) else {
+                continue;
+            };
+            let Ok(frame) = session.send(&message) else {
+                return vec![Step::Reconnect];
+            };
+            steps.push(Step::Send { frame });
+        }
+        let Ok(frame) =
+            Message::photos_complete(id, available).and_then(|message| session.send(&message))
+        else {
+            return vec![Step::Reconnect];
+        };
+        steps.push(Step::Send { frame });
+        steps
+    }
+
+    pub fn photo_data(&self, request: String, data: Option<Vec<u8>>) -> Vec<Step> {
+        let mut state = self.state();
+        let State { link, photos, .. } = &mut *state;
+        let Link::Secured(session) = link else {
+            return Vec::new();
+        };
+        let Some(read) = photos.read.take_if(|read| read.request.as_str() == request) else {
+            return Vec::new();
+        };
+        let Some(data) = data.filter(|data| !data.is_empty() && data.len() <= MAX_PHOTO_BYTES)
+        else {
+            return failed_frame(session, read.request);
+        };
+        photos.cache = Some((read.photo, data));
+        photos.window(session, read)
     }
 
     pub fn located(&self, request: String, fix: Option<LocationFix>) -> Vec<Step> {

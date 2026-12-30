@@ -1,6 +1,7 @@
 package dev.tether.app
 
 import android.Manifest
+import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadata
@@ -13,6 +14,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.provider.CallLog
+import android.provider.MediaStore
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -33,6 +35,7 @@ import uniffi.tether_core.Notification
 import uniffi.tether_core.NotificationRef
 import uniffi.tether_core.PhoneChannel
 import uniffi.tether_core.generatePhoneKeys
+import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -54,6 +57,7 @@ class EndToEndTest {
         app.choices.allowMedia = false
         app.choices.shareLocation = false
         app.choices.allowDnd = false
+        app.choices.sharePhotos = false
         app.choices.allowCallControl = false
         app.choices.allowScreen = false
         app.choices.allowScreenControl = false
@@ -86,6 +90,7 @@ class EndToEndTest {
             theDesktopsStopAnIncomingCall()
             theDesktopsSeeScreenSharingToggle()
             theDesktopsSeeOptedInMedia()
+            theDesktopsFetchTheNewestPhoto()
         }
     }
 
@@ -371,6 +376,43 @@ class EndToEndTest {
         } finally {
             allow(false)
             session.release()
+        }
+    }
+
+    private fun theDesktopsFetchTheNewestPhoto() {
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        shell("pm grant ${app.packageName} $permission")
+        val picture = ByteArrayOutputStream().also { output ->
+            val noise = java.util.Random(7)
+            val pixels = IntArray(600 * 600) { noise.nextInt() or -0x1000000 }
+            Bitmap.createBitmap(pixels, 600, 600, Bitmap.Config.ARGB_8888)
+                .compress(Bitmap.CompressFormat.PNG, 100, output)
+        }.toByteArray()
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "tether-e2e-photo-${System.currentTimeMillis()}.png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        }
+        val resolver = app.contentResolver
+        val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
+        try {
+            checkNotNull(resolver.openOutputStream(uri)).use { it.write(picture) }
+            val digest = MessageDigest.getInstance("SHA-256").digest(picture)
+            Log.i(
+                "TetherE2EPhoto",
+                "photo_hash ${picture.size} " + digest.joinToString("") { "%02x".format(it) },
+            )
+            app.choices.sharePhotos = true
+            LinkService.refresh(app)
+            SystemClock.sleep(SETTLE * 3)
+        } finally {
+            app.choices.sharePhotos = false
+            LinkService.refresh(app)
+            SystemClock.sleep(SETTLE)
+            resolver.delete(uri, null, null)
         }
     }
 

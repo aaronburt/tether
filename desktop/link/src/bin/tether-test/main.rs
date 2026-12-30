@@ -7,7 +7,9 @@ use tether_core::{
     CallAction, CallEntry, CallKind, KeyPair, Message, Notification, PairingCode, PublicKey,
     Secret, SetupKey,
 };
-use tether_link::{FindCommand, Pairing, TestPhone, Timing, Update, run};
+use tether_link::{
+    FindCommand, Pairing, PhotoCommand, PhotoUpdate, TestPhone, Timing, Update, run,
+};
 use tokio::sync::mpsc;
 
 const USAGE: &str = "usage:
@@ -85,6 +87,7 @@ async fn command(arguments: &[String]) -> Outcome {
             let mut finder: Option<mpsc::Sender<FindCommand>> = None;
             let (mut located, mut rung, mut stopped) = (false, false, false);
             let mut dnd_control: Option<mpsc::Sender<bool>> = None;
+            let mut photo_commands: Option<mpsc::Sender<PhotoCommand>> = None;
             let (mut dnd_on_sent, mut dnd_off_sent) = (false, false);
             let mut call_control: Option<mpsc::Sender<(u32, CallAction)>> = None;
             let mut asked = std::collections::HashSet::new();
@@ -187,6 +190,37 @@ async fn command(arguments: &[String]) -> Outcome {
                             call.number
                         );
                         println!("call_hash {}", call_hash(&call));
+                    }
+                    Update::PhotoCommands(sender) => photo_commands = Some(sender),
+                    Update::Photos(update) => {
+                        let Some(photos) = &photo_commands else {
+                            continue;
+                        };
+                        match update {
+                            PhotoUpdate::Available(available) => {
+                                println!("photos available={available}");
+                                if available {
+                                    photos.send(PhotoCommand::List).await?;
+                                }
+                            }
+                            PhotoUpdate::List(Some(list)) => {
+                                println!("photos listed {}", list.len());
+                                if let Some(newest) = list.first() {
+                                    photos.send(PhotoCommand::Fetch(newest.id)).await?;
+                                }
+                            }
+                            PhotoUpdate::Data { bytes, .. } => println!(
+                                "photo_hash {} {}",
+                                bytes.len(),
+                                Sha256::digest(&bytes)
+                                    .iter()
+                                    .map(|byte| format!("{byte:02x}"))
+                                    .collect::<String>()
+                            ),
+                            PhotoUpdate::List(None) => println!("photos unlisted"),
+                            PhotoUpdate::Failed { .. } => println!("photo failed"),
+                            PhotoUpdate::Progress { .. } => {}
+                        }
                     }
                     Update::CallControl(sender) => call_control = Some(sender),
                     Update::CallState(state) => {

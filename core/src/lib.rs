@@ -6,6 +6,7 @@ mod keys;
 mod message;
 mod pairing;
 mod phone;
+mod photo;
 mod relay;
 
 pub use error::Error;
@@ -24,6 +25,10 @@ pub use pairing::{PairingCode, SetupKey};
 pub use phone::{
     DesktopSummary, LinkState, PhoneChannel, PhoneKeys, Step, generate_phone_keys,
     read_pairing_code,
+};
+pub use photo::{
+    MAX_PHOTO_BYTES, MAX_PHOTO_CHUNKS, MAX_PHOTOS, MAX_THUMBNAIL, PHOTO_CHUNK, PHOTO_WINDOW,
+    PHOTOS, Photo,
 };
 pub use relay::{ClientRequest, Refusal, RelayEvent};
 

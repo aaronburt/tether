@@ -40,6 +40,8 @@ class Links(context: Context) {
     private var repliesAllowed = false
     private var ringAllowed = false
     private var locationAllowed = false
+    private var photosAllowed = false
+    private val photos = PhotoLibrary(appContext, choices)
     private var screenAllowed = false
     private var screenControlAllowed = false
     private var screenStatus = ScreenStatus.IDLE
@@ -165,6 +167,8 @@ class Links(context: Context) {
                         announcedNames.value = choices.announcedNames
                     }
                 },
+                recentPhotos = photos::recent,
+                readPhoto = photos::read,
             ) { status ->
                 statuses.update { it + (id to status) }
                 if (status != Status.Connected) {
@@ -181,6 +185,7 @@ class Links(context: Context) {
             client.setCall(calling.state())
             media.current?.let(client::setMedia)
             client.setScreen(screenStateFor(id))
+            client.setPhotos(photosAllowed)
             client.start()
         }
         return Result.success(pairings.isNotEmpty())
@@ -207,6 +212,13 @@ class Links(context: Context) {
         locationAllowed = location
         if (!ring) stopRinging()
         shareFind()
+    }
+
+    @Synchronized
+    fun allowPhotos(allow: Boolean) {
+        photosAllowed = allow
+        clients.values.forEach { it.second.setPhotos(allow) }
+        if (allow) photos.watch { each { it.photosChanged() } } else photos.unwatch()
     }
 
     @Synchronized

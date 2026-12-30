@@ -1,10 +1,10 @@
 use tether_core::{
     CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallKind, CallState, ChannelId, DND,
     DndState, FindState, IncomingCall, KeyPair, LOCATION, LinkState, LocationFix, MAX_CALLS,
-    MAX_SCREEN_CHUNK, MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_STATUS, PairingCode,
-    PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY, RING, ReplyResult, Responder,
-    SCREEN, SCREEN_CONTROL, ScreenControl, ScreenState, ScreenStatus, Secret, Step,
-    generate_phone_keys,
+    MAX_PHOTO_BYTES, MAX_SCREEN_CHUNK, MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_STATUS,
+    PHOTO_CHUNK, PHOTOS, PairingCode, PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY,
+    RING, ReplyResult, Responder, SCREEN, SCREEN_CONTROL, ScreenControl, ScreenState, ScreenStatus,
+    Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -1367,5 +1367,111 @@ fn offers_are_sent_again_to_each_new_session_that_asks() {
         let mut session = secured(&desktop, &code, &channel);
         let steps = channel.received_frame(session.send(&welcome).unwrap());
         assert_eq!(offered(&read(&mut session, &steps)), [("k", 7, true)]);
+    }
+}
+
+fn photo_session(features: &[&str]) -> (std::sync::Arc<PhoneChannel>, tether_core::Session) {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome =
+        Message::welcome(features.iter().map(|feature| feature.to_string()).collect()).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    received(&mut session, &steps);
+    (channel, session)
+}
+
+#[test]
+fn photo_requests_without_negotiation_end_the_session() {
+    for request in [
+        Message::photos_pull().unwrap(),
+        Message::photos_get(1, 0, 1).unwrap(),
+    ] {
+        let (channel, mut session) = photo_session(&[]);
+        assert!(channel.set_photos(true).is_empty());
+        assert!(channel.photos_changed().is_empty());
+        assert_eq!(
+            channel.received_frame(session.send(&request).unwrap()),
+            vec![Step::Reconnect]
+        );
+    }
+}
+
+#[test]
+fn nothing_is_read_or_sent_while_photo_sharing_is_off() {
+    let (channel, mut session) = photo_session(&[PHOTOS]);
+    let pull = Message::photos_pull().unwrap();
+    let steps = channel.received_frame(session.send(&pull).unwrap());
+    assert!(matches!(
+        received(&mut session, &steps).as_slice(),
+        [Message::PhotosComplete {
+            available: false,
+            ..
+        }]
+    ));
+    let get = Message::photos_get(1, 0, 1).unwrap();
+    let steps = channel.received_frame(session.send(&get).unwrap());
+    assert!(matches!(
+        received(&mut session, &steps).as_slice(),
+        [Message::PhotosFailed { .. }]
+    ));
+}
+
+#[test]
+fn turning_photo_sharing_off_drops_pending_and_cached_photos() {
+    let (channel, mut session) = photo_session(&[PHOTOS]);
+    let steps = channel.set_photos(true);
+    assert!(matches!(
+        received(&mut session, &steps).as_slice(),
+        [Message::PhotosState {
+            available: true,
+            ..
+        }]
+    ));
+
+    let pull = Message::photos_pull().unwrap();
+    channel.received_frame(session.send(&pull).unwrap());
+    let get = Message::photos_get(1, 0, 1).unwrap();
+    channel.received_frame(session.send(&get).unwrap());
+    received(&mut session, &channel.set_photos(false));
+    assert!(
+        channel
+            .recent_photos(pull.id().as_str().into(), Some(Vec::new()))
+            .is_empty()
+    );
+    assert!(
+        channel
+            .photo_data(get.id().as_str().into(), Some(vec![1]))
+            .is_empty()
+    );
+
+    received(&mut session, &channel.set_photos(true));
+    let get = Message::photos_get(1, 0, 1).unwrap();
+    channel.received_frame(session.send(&get).unwrap());
+    let steps = channel.photo_data(get.id().as_str().into(), Some(vec![7; PHOTO_CHUNK * 3]));
+    assert_eq!(received(&mut session, &steps).len(), 1);
+    received(&mut session, &channel.set_photos(false));
+    received(&mut session, &channel.set_photos(true));
+    let next = Message::photos_get(1, 1, 1).unwrap();
+    assert_eq!(
+        channel.received_frame(session.send(&next).unwrap()),
+        vec![Step::ReadPhoto {
+            request: next.id().as_str().into(),
+            photo: 1
+        }]
+    );
+}
+
+#[test]
+fn an_unreadable_or_oversized_photo_is_reported_as_failed() {
+    let (channel, mut session) = photo_session(&[PHOTOS]);
+    received(&mut session, &channel.set_photos(true));
+    for data in [None, Some(Vec::new()), Some(vec![0; MAX_PHOTO_BYTES + 1])] {
+        let get = Message::photos_get(1, 0, 1).unwrap();
+        channel.received_frame(session.send(&get).unwrap());
+        let steps = channel.photo_data(get.id().as_str().into(), data);
+        assert!(matches!(
+            received(&mut session, &steps).as_slice(),
+            [Message::PhotosFailed { .. }]
+        ));
     }
 }

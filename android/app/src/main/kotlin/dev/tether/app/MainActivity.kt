@@ -44,6 +44,13 @@ class MainActivity : ComponentActivity() {
                 if (hasPairingsOrLinks()) LinkService.refresh(this)
                 resumed.intValue++
             }
+            val photos = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions(),
+            ) {
+                app.choices.sharePhotos = hasPhotoAccess(this)
+                if (hasPairingsOrLinks()) LinkService.refresh(this)
+                resumed.intValue++
+            }
             val callControl = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestMultiplePermissions(),
             ) {
@@ -145,6 +152,9 @@ class MainActivity : ComponentActivity() {
                         open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
                     },
                     screenControlAccess = hasScreenControlAccess(this),
+                    photoAccess = hasPhotoAccess(this),
+                    selectedPhotosOnly = hasOnlySelectedPhotos(this),
+                    askPhotos = { photos.launch(photoPermissions()) },
                     openAccessibilitySettings = {
                         open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     },

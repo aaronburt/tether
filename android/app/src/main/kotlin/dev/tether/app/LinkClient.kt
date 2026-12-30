@@ -18,6 +18,7 @@ import uniffi.tether_core.MediaAction
 import uniffi.tether_core.MediaState
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
+import uniffi.tether_core.Photo
 import uniffi.tether_core.PhoneStatus
 import uniffi.tether_core.ReplyResult
 import uniffi.tether_core.ScreenControl
@@ -51,6 +52,8 @@ class LinkClient(
     private val screenStop: () -> Unit = {},
     private val screenControl: (ScreenControl) -> Unit = {},
     private val named: (String) -> Unit = {},
+    private val recentPhotos: ((List<Photo>?) -> Unit) -> Unit = { reply -> reply(null) },
+    private val readPhoto: (ULong, (ByteArray?) -> Unit) -> Unit = { _, reply -> reply(null) },
     private val changed: (Status) -> Unit,
 ) {
     @Volatile
@@ -94,6 +97,10 @@ class LinkClient(
     fun setCall(state: CallState) = run { perform(channel.setCall(state)) }
 
     fun setScreen(state: ScreenState) = run { perform(channel.setScreen(state)) }
+
+    fun setPhotos(available: Boolean) = run { perform(channel.setPhotos(available)) }
+
+    fun photosChanged() = run { perform(channel.photosChanged()) }
 
     fun sendScreenFrame(frameId: UInt, width: UShort, height: UShort, jpeg: ByteArray): Boolean {
         val activeSocket = socket ?: return false
@@ -167,6 +174,28 @@ class LinkClient(
                         run {
                             if (socket === requestedOn) {
                                 perform(channel.activeNotifications(step.request, notifications))
+                            }
+                        }
+                    }
+                }
+
+                is Step.PullPhotos -> {
+                    val requestedOn = socket ?: return
+                    recentPhotos { photos ->
+                        run {
+                            if (socket === requestedOn) {
+                                perform(channel.recentPhotos(step.request, photos))
+                            }
+                        }
+                    }
+                }
+
+                is Step.ReadPhoto -> {
+                    val requestedOn = socket ?: return
+                    readPhoto(step.photo) { data ->
+                        run {
+                            if (socket === requestedOn) {
+                                perform(channel.photoData(step.request, data))
                             }
                         }
                     }

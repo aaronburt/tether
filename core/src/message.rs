@@ -1,7 +1,9 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, MAX_PLAINTEXT, Role};
+use crate::{
+    Error, MAX_PHOTO_CHUNKS, MAX_PLAINTEXT, MAX_THUMBNAIL, PHOTO_CHUNK, PHOTO_WINDOW, Photo, Role,
+};
 
 pub(crate) const MAX_KEY: usize = 512;
 const MAX_APP: usize = 256;
@@ -58,6 +60,16 @@ fn screen_chunk_of(encoded: &str, chunk: u16) -> Option<Vec<u8>> {
         return None;
     }
     Some(bytes)
+}
+
+fn thumbnail_of(encoded: &str) -> Option<Vec<u8>> {
+    let bytes = STANDARD.decode(encoded).ok()?;
+    (bytes.len() <= MAX_THUMBNAIL && bytes.starts_with(JPEG_SOI)).then_some(bytes)
+}
+
+fn photo_chunk_of(encoded: &str) -> Option<Vec<u8>> {
+    let bytes = STANDARD.decode(encoded).ok()?;
+    (!bytes.is_empty() && bytes.len() <= PHOTO_CHUNK).then_some(bytes)
 }
 
 fn unit_coord(value: f64) -> bool {
@@ -633,6 +645,41 @@ pub enum Message {
         id: MessageId,
         control: ScreenControl,
     },
+    #[serde(rename = "photos.state")]
+    PhotosState { id: MessageId, available: bool },
+    #[serde(rename = "photos.pull")]
+    PhotosPull { id: MessageId },
+    #[serde(rename = "photos.item")]
+    PhotosItem {
+        id: MessageId,
+        of: MessageId,
+        photo: u64,
+        time: i64,
+        thumbnail: String,
+    },
+    #[serde(rename = "photos.complete")]
+    PhotosComplete {
+        id: MessageId,
+        of: MessageId,
+        available: bool,
+    },
+    #[serde(rename = "photos.get")]
+    PhotosGet {
+        id: MessageId,
+        photo: u64,
+        from: u16,
+        count: u16,
+    },
+    #[serde(rename = "photos.chunk")]
+    PhotosChunk {
+        id: MessageId,
+        of: MessageId,
+        chunk: u16,
+        total: u16,
+        data: String,
+    },
+    #[serde(rename = "photos.failed")]
+    PhotosFailed { id: MessageId, of: MessageId },
 }
 
 fn cut(mut text: String, max: usize) -> String {
@@ -936,6 +983,77 @@ impl Message {
         Ok(message)
     }
 
+    pub fn photos_state(available: bool) -> Result<Self, Error> {
+        Ok(Self::PhotosState {
+            id: MessageId::generate()?,
+            available,
+        })
+    }
+
+    pub fn photos_pull() -> Result<Self, Error> {
+        Ok(Self::PhotosPull {
+            id: MessageId::generate()?,
+        })
+    }
+
+    pub fn photos_item(of: MessageId, photo: &Photo) -> Result<Self, Error> {
+        let message = Self::PhotosItem {
+            id: MessageId::generate()?,
+            of,
+            photo: photo.id,
+            time: photo.time,
+            thumbnail: STANDARD.encode(&photo.thumbnail),
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn photos_complete(of: MessageId, available: bool) -> Result<Self, Error> {
+        Ok(Self::PhotosComplete {
+            id: MessageId::generate()?,
+            of,
+            available,
+        })
+    }
+
+    pub fn photos_get(photo: u64, from: u16, count: u16) -> Result<Self, Error> {
+        let message = Self::PhotosGet {
+            id: MessageId::generate()?,
+            photo,
+            from,
+            count,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn photos_chunk(of: MessageId, chunk: u16, total: u16, data: &[u8]) -> Result<Self, Error> {
+        let message = Self::PhotosChunk {
+            id: MessageId::generate()?,
+            of,
+            chunk,
+            total,
+            data: STANDARD.encode(data),
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn photos_failed(of: MessageId) -> Result<Self, Error> {
+        Ok(Self::PhotosFailed {
+            id: MessageId::generate()?,
+            of,
+        })
+    }
+
+    pub fn thumbnail_bytes(encoded: &str) -> Option<Vec<u8>> {
+        thumbnail_of(encoded)
+    }
+
+    pub fn photo_chunk_bytes(encoded: &str) -> Option<Vec<u8>> {
+        photo_chunk_of(encoded)
+    }
+
     pub fn screen_chunk_bytes(encoded: &str, chunk: u16) -> Option<Vec<u8>> {
         screen_chunk_of(encoded, chunk)
     }
@@ -980,7 +1098,14 @@ impl Message {
             | Self::ScreenStop { id }
             | Self::ScreenState { id, .. }
             | Self::ScreenFrame { id, .. }
-            | Self::ScreenControl { id, .. } => id,
+            | Self::ScreenControl { id, .. }
+            | Self::PhotosState { id, .. }
+            | Self::PhotosPull { id }
+            | Self::PhotosItem { id, .. }
+            | Self::PhotosComplete { id, .. }
+            | Self::PhotosGet { id, .. }
+            | Self::PhotosChunk { id, .. }
+            | Self::PhotosFailed { id, .. } => id,
         }
     }
 
@@ -998,7 +1123,9 @@ impl Message {
             | Self::CallControl { .. }
             | Self::ScreenStart { .. }
             | Self::ScreenStop { .. }
-            | Self::ScreenControl { .. } => Role::Desktop,
+            | Self::ScreenControl { .. }
+            | Self::PhotosPull { .. }
+            | Self::PhotosGet { .. } => Role::Desktop,
             _ => Role::Phone,
         }
     }
@@ -1094,6 +1221,26 @@ impl Message {
                     && screen_chunk_of(data, *chunk).is_some()
             }
             Self::ScreenControl { control, .. } => control.is_valid(),
+            Self::PhotosState { .. } | Self::PhotosPull { .. } => true,
+            Self::PhotosItem { of, thumbnail, .. } => {
+                of.is_valid() && thumbnail_of(thumbnail).is_some()
+            }
+            Self::PhotosComplete { of, .. } | Self::PhotosFailed { of, .. } => of.is_valid(),
+            Self::PhotosGet { from, count, .. } => {
+                *from < MAX_PHOTO_CHUNKS && (1..=PHOTO_WINDOW).contains(count)
+            }
+            Self::PhotosChunk {
+                of,
+                chunk,
+                total,
+                data,
+                ..
+            } => {
+                of.is_valid()
+                    && (1..=MAX_PHOTO_CHUNKS).contains(total)
+                    && chunk < total
+                    && photo_chunk_of(data).is_some()
+            }
         };
         if fits && self.id().is_valid() {
             Ok(())
@@ -1884,5 +2031,33 @@ mod tests {
         fn random_bytes_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..4096)) {
             let _ = Message::decode(&bytes);
         }
+    }
+
+    #[test]
+    fn photo_messages_are_bounded_and_fit_one_frame() {
+        let of = Message::photos_pull().unwrap().id().clone();
+        let chunk = Message::photos_chunk(of.clone(), 0, 1, &[0xab; PHOTO_CHUNK]).unwrap();
+        assert_eq!(Message::decode(&chunk.encode().unwrap()).unwrap(), chunk);
+        let mut thumbnail = vec![0xff, 0xd8];
+        thumbnail.resize(MAX_THUMBNAIL, 0);
+        let mut photo = Photo {
+            id: u64::MAX,
+            time: i64::MIN,
+            thumbnail,
+        };
+        let item = Message::photos_item(of.clone(), &photo).unwrap();
+        assert_eq!(Message::decode(&item.encode().unwrap()).unwrap(), item);
+
+        photo.thumbnail.push(0);
+        assert!(Message::photos_item(of.clone(), &photo).is_err());
+        photo.thumbnail = b"\x89PNG".to_vec();
+        assert!(Message::photos_item(of.clone(), &photo).is_err());
+        assert!(Message::photos_chunk(of.clone(), 0, 1, &[0; PHOTO_CHUNK + 1]).is_err());
+        assert!(Message::photos_chunk(of.clone(), 0, 1, &[]).is_err());
+        assert!(Message::photos_chunk(of.clone(), 1, 1, &[1]).is_err());
+        assert!(Message::photos_chunk(of, 0, MAX_PHOTO_CHUNKS + 1, &[1]).is_err());
+        assert!(Message::photos_get(1, 0, 0).is_err());
+        assert!(Message::photos_get(1, 0, PHOTO_WINDOW + 1).is_err());
+        assert!(Message::photos_get(1, MAX_PHOTO_CHUNKS, 1).is_err());
     }
 }

@@ -34,6 +34,9 @@ data class Access(
     val openDndAccess: () -> Unit,
     val screenControlAccess: Boolean,
     val openAccessibilitySettings: () -> Unit,
+    val photoAccess: Boolean,
+    val selectedPhotosOnly: Boolean,
+    val askPhotos: () -> Unit,
 )
 
 @Composable

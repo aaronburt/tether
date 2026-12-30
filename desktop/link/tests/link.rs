@@ -8,14 +8,14 @@ use futures_util::{SinkExt, StreamExt};
 use tether_core::{
     CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallKind, CallState, ClientRequest, DND,
     DndState, FindState, ICONS, IncomingCall, Initiator, KeyPair, LOCATION, LinkState, LocationFix,
-    MAX_SCREEN_CHUNK, Message, Notification, NotificationRef, PHONE_STATUS, PROTOCOL_VERSION,
-    PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, Refusal, RelayEvent, ReplyResult, Role,
-    SCREEN, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, Secret, SetupKey, Step,
-    generate_phone_keys,
+    MAX_SCREEN_CHUNK, Message, Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK,
+    PHOTO_WINDOW, PROTOCOL_VERSION, PhoneChannel, PhoneNetwork, PhoneStatus, Photo, PowerState,
+    Refusal, RelayEvent, ReplyResult, Role, SCREEN, ScreenControl, ScreenFrameChunk, ScreenState,
+    ScreenStatus, Secret, SetupKey, Step, generate_phone_keys,
 };
 use tether_link::{
-    FindCommand, LinkError, Pairing, ReplyCommand, ScreenCommand, Status, TestPhone, Timing,
-    Update, run, run_service,
+    FindCommand, LinkError, Pairing, PhotoCommand, PhotoUpdate, ReplyCommand, ScreenCommand,
+    Status, TestPhone, Timing, Update, run, run_service,
 };
 use tether_relay::{Limits, Relay};
 use tokio::{
@@ -379,6 +379,8 @@ impl Handset {
                 | Step::StartScreen
                 | Step::StopScreen
                 | Step::ScreenControl { .. }
+                | Step::PullPhotos { .. }
+                | Step::ReadPhoto { .. }
                 | Step::Named { .. } => {}
                 Step::Reconnect => panic!("asked to reconnect"),
             }
@@ -1455,4 +1457,80 @@ async fn a_reply_reaches_the_phone_and_its_outcome_comes_back() {
             break;
         }
     }
+}
+
+#[tokio::test]
+async fn recent_photos_reach_the_desktop_and_a_large_one_arrives_whole() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    let mut handset = Handset::connect(channel.clone()).await;
+    let commands = loop {
+        if let Update::PhotoCommands(sender) = desktop.next().await {
+            break sender;
+        }
+    };
+    let steps = channel.set_photos(true);
+    handset.perform(&steps).await;
+    loop {
+        if let Update::Photos(update) = desktop.next().await {
+            assert_eq!(update, PhotoUpdate::Available(true));
+            break;
+        }
+    }
+
+    commands.send(PhotoCommand::List).await.unwrap();
+    let request = loop {
+        if let [Step::PullPhotos { request }] = handset.turn().await.as_slice() {
+            break request.clone();
+        }
+    };
+    let photo = Photo {
+        id: 41,
+        time: 1_700_000_000_000,
+        thumbnail: vec![0xff, 0xd8, 1, 2, 3],
+    };
+    let steps = channel.recent_photos(request, Some(vec![photo.clone()]));
+    handset.perform(&steps).await;
+    loop {
+        if let Update::Photos(update) = desktop.next().await {
+            assert_eq!(update, PhotoUpdate::List(Some(vec![photo.clone()])));
+            break;
+        }
+    }
+
+    let picture: Vec<u8> = (0..PHOTO_CHUNK * 20 + 5).map(|i| (i % 251) as u8).collect();
+    commands.send(PhotoCommand::Fetch(photo.id)).await.unwrap();
+    let request = loop {
+        if let [Step::ReadPhoto { request, photo: 41 }] = handset.turn().await.as_slice() {
+            break request.clone();
+        }
+    };
+    let steps = channel.photo_data(request, Some(picture.clone()));
+    assert_eq!(steps.len(), usize::from(PHOTO_WINDOW));
+    handset.perform(&steps).await;
+    let serving = tokio::spawn(async move {
+        loop {
+            let steps = handset.turn().await;
+            assert!(
+                !steps
+                    .iter()
+                    .any(|step| matches!(step, Step::ReadPhoto { .. }))
+            );
+        }
+    });
+    loop {
+        match desktop.next().await {
+            Update::Photos(PhotoUpdate::Data { photo: 41, bytes }) => {
+                assert_eq!(bytes, picture);
+                break;
+            }
+            Update::Photos(update) => {
+                assert!(matches!(update, PhotoUpdate::Progress { total: 21, .. }))
+            }
+            _ => {}
+        }
+    }
+    serving.abort();
 }

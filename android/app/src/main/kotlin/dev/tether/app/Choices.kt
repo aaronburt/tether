@@ -22,6 +22,10 @@ class Choices(context: Context) {
         get() = preferences.getBoolean("share_calls", false)
         set(value) = preferences.edit().putBoolean("share_calls", value).apply()
 
+    var sharePhotos: Boolean
+        get() = preferences.getBoolean("share_photos", false)
+        set(value) = preferences.edit().putBoolean("share_photos", value).apply()
+
     var ringPhone: Boolean
         get() = preferences.getBoolean("ring_phone", false)
         set(value) = preferences.edit().putBoolean("ring_phone", value).apply()

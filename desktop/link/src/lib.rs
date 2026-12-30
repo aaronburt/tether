@@ -1,6 +1,7 @@
 mod desktop;
 mod pairing;
 mod phone;
+mod photos;
 mod screen;
 mod socket;
 #[cfg(windows)]
@@ -12,6 +13,7 @@ pub use desktop::{
 };
 pub use pairing::Pairing;
 pub use phone::TestPhone;
+pub use photos::{PhotoCommand, PhotoUpdate};
 pub use screen::{FRAME_EXPIRY, ScreenCommand, ScreenFrame};
 #[cfg(windows)]
 pub use vault::Vault;

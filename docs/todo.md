@@ -37,6 +37,12 @@ several items on an emulator and with test clients, which does not replace one.
 | Windows tray shortcuts and remembered window geometry | Not checked | Verify ring, Do not disturb, pause and resume, window placement and startup in the tray on Windows. |
 | Reloading the desktop restores active mirrored notifications | Done | Verified by owner on a Windows PC and paired phone |
 
+## Recent photos
+
+| Item | State | Notes |
+| --- | --- | --- |
+| The PC lists the phone's recent pictures and opens and saves one, only while **Share recent photos** is on | Partly | Built. CI tests the protocol and, on an emulator, fetches one picture to two desktop test clients. Check on a real phone and Windows PC, including HEIC pictures and Android's "selected photos" choice |
+
 ## Incoming calls
 
 | Item | State | Notes |

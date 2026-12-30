@@ -2,6 +2,7 @@
 
 mod alerts;
 mod icons;
+mod photos;
 mod preferences;
 mod store;
 mod toast;
@@ -387,6 +388,7 @@ struct Inner {
     dnd: DndControl,
     call_controls: CallControls,
     screen: ScreenSession,
+    photos: photos::Library,
     phone_status: Option<PhoneStatus>,
     colors: Vec<u32>,
     icons: HashMap<String, icons::Icon>,
@@ -527,6 +529,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
     let mut ringing = None;
     let mut reply_event = None;
     let mut publish_view = true;
+    let mut photo_status = None;
     let update_tray = matches!(
         &update,
         Update::Status(_) | Update::PhoneStatus(_) | Update::Find(_) | Update::Dnd(_)
@@ -553,6 +556,8 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     inner.dnd.disconnected();
                     inner.call_controls.disconnected();
                     inner.screen.disconnected();
+                    inner.photos.disconnected();
+                    photo_status = Some(inner.photos.status());
                 }
                 inner.status = Some(status);
             }
@@ -680,6 +685,16 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 }
                 publish_view = false;
             }
+            Update::PhotoCommands(sender) => {
+                inner.photos.connected(sender);
+                photo_status = Some(inner.photos.status());
+                publish_view = false;
+            }
+            Update::Photos(update) => {
+                inner.photos.apply(update);
+                photo_status = Some(inner.photos.status());
+                publish_view = false;
+            }
             Update::Call(call) => {
                 inner.calls.retain(|entry| entry.key != call.key);
                 inner.calls.push(CallView {
@@ -700,6 +715,9 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
     }
     if let Some(frame) = screen_frame {
         let _ = app.emit("screen-frame", frame);
+    }
+    if let Some(status) = photo_status {
+        let _ = app.emit("photos", status);
     }
     if let Some((title, body, logo)) = toast {
         toast::show(app, &title, &body, logo.as_deref());
@@ -854,6 +872,91 @@ fn screen_control(app: AppHandle, control: ScreenControl) -> Result<(), String> 
     let shared = app.state::<Shared>();
     let inner = shared.0.lock().expect("state lock");
     inner.screen.send(ScreenCommand::Control(control))
+}
+
+fn with_photos<T>(app: &AppHandle, work: impl FnOnce(&mut photos::Library, bool) -> T) -> T {
+    let shared = app.state::<Shared>();
+    let mut inner = shared.0.lock().expect("state lock");
+    let hidden = inner.preferences.privacy;
+    work(&mut inner.photos, hidden)
+}
+
+const PHOTOS_HIDDEN: &str = "Photos are hidden while privacy mode is on.";
+
+#[tauri::command]
+fn photo_status(app: AppHandle) -> photos::PhotoStatus {
+    with_photos(&app, |photos, _| photos.status())
+}
+
+#[tauri::command]
+fn photo_list(app: AppHandle) -> Vec<photos::PhotoView> {
+    with_photos(
+        &app,
+        |photos, hidden| {
+            if hidden { Vec::new() } else { photos.list() }
+        },
+    )
+}
+
+#[tauri::command]
+fn photos_refresh(app: AppHandle) -> Result<(), String> {
+    let status = with_photos(&app, |photos, hidden| {
+        if !hidden {
+            photos.refresh()?;
+        }
+        Ok::<_, String>(photos.status())
+    })?;
+    let _ = app.emit("photos", status);
+    Ok(())
+}
+
+#[tauri::command]
+fn photo_open(app: AppHandle, id: String) -> Result<(), String> {
+    let id = id.parse().map_err(|_| "Unknown photo.")?;
+    let status = with_photos(&app, |photos, hidden| {
+        if hidden {
+            return Err(PHOTOS_HIDDEN.to_string());
+        }
+        photos.open(id)?;
+        Ok(photos.status())
+    })?;
+    let _ = app.emit("photos", status);
+    Ok(())
+}
+
+#[tauri::command]
+fn photo_close(app: AppHandle) {
+    let status = with_photos(&app, |photos, _| {
+        photos.close();
+        photos.status()
+    });
+    let _ = app.emit("photos", status);
+}
+
+#[tauri::command]
+async fn photo_data(app: AppHandle, id: String) -> Result<String, String> {
+    let id = id.parse().map_err(|_| "Unknown photo.")?;
+    with_photos(&app, |photos, hidden| {
+        if hidden {
+            return Err(PHOTOS_HIDDEN.to_string());
+        }
+        photos.picture(id)
+    })
+}
+
+#[tauri::command]
+async fn photo_save(app: AppHandle, id: String) -> Result<String, String> {
+    let id = id.parse().map_err(|_| "Unknown photo.")?;
+    let folder = app
+        .path()
+        .download_dir()
+        .map_err(|error| format!("Could not find your Downloads folder: {error}"))?;
+    with_photos(&app, |photos, hidden| {
+        if hidden {
+            return Err(PHOTOS_HIDDEN.to_string());
+        }
+        photos.save(id, &folder)
+    })
 }
 
 #[tauri::command]
@@ -1079,6 +1182,13 @@ fn main() {
             screen_start,
             screen_stop,
             screen_control,
+            photo_status,
+            photo_list,
+            photos_refresh,
+            photo_open,
+            photo_close,
+            photo_data,
+            photo_save,
             set_muted,
             set_privacy,
             set_phone_alerts,

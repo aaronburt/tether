@@ -82,6 +82,13 @@ paused player. Each PC can use supported playback controls and adjust the
 player's volume, including a remote output when supported. Turn off the
 switch to remove the player and stop accepting commands.
 
+## Recent photos
+
+**Share recent photos** is off by default and applies to every paired PC. Android
+asks for photo access when you turn it on. On Android 14 and later you can allow
+all photos or only the ones you pick. A PC can then see previews of your latest
+48 pictures and fetch the ones you open there. Videos are not shared.
+
 ## Incoming calls
 
 **Allow call control** is off by default. Turning it on asks for the Phone
