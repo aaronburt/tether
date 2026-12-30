@@ -66,6 +66,7 @@ What it needs before it can replace the current app is in
 | Windows tray shortcuts and remembered window geometry | Not checked | Verify ring, Do not disturb, pause and resume, window placement and startup in the tray on Windows. |
 | Silent notifications that disappear within 5 seconds, such as Home Assistant's "Updating sensors", stay on the phone | Partly | Built. The emulator test covers a brief background service and a silent notification that stays. Not tried with Home Assistant on a real phone |
 | Work in progress, such as Samsung Cloud's "Auto back up", stays on the phone however long it lasts | Partly | Built. Emulator tests cover flags, progress bars, categories and a service whose flag is cleared. Not tried with Samsung Cloud on a real phone |
+| **Debug** menu on the phone sends test notifications of each kind to the PCs | Partly | Built. Emulator tests cover each kind, the reply and two test desktops. Not tried with a real phone and PC |
 | Reloading the desktop restores active mirrored notifications | Done | Verified by owner on a Windows PC and paired phone |
 
 ## Sensitive notifications

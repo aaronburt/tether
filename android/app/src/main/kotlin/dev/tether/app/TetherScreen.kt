@@ -40,7 +40,7 @@ data class Access(
     val askPhotos: () -> Unit,
 )
 
-private enum class Page { Home, Apps, Dangerous }
+private enum class Page { Home, Apps, Debug, Dangerous }
 
 @Composable
 fun TetherScreen(app: TetherApp, resumed: Int, access: Access) {
@@ -67,10 +67,12 @@ fun TetherScreen(app: TetherApp, resumed: Int, access: Access) {
                         resumed = resumed,
                         access = access,
                         scroll = scroll,
+                        openDebug = { page = Page.Debug },
                         openDangerous = { page = Page.Dangerous },
                         chooseApps = { page = Page.Apps },
                     )
                     Page.Apps -> AppsScreen(app, goHome)
+                    Page.Debug -> DebugScreen(app, access, goHome)
                     Page.Dangerous -> DangerousScreen(app, resumed, goHome)
                 }
             }

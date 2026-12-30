@@ -64,6 +64,7 @@ them only while the app runs.
 | Outlined button | 1dp outline, full width. Disabled while a test is sending |
 | PC row | Cord, name, state, outlined Unpair, divider below |
 | Card | Side fill, 8dp corners |
+| Test notification card | Title, what should happen, and a bold "Send" in the action colour that reads "Sent" for 2 seconds |
 | "All apps" card | Header colour, with a switch that turns `Brand` orange when on |
 | App row | App's own icon, name, Material switch. All switches are on and disabled while "All apps" is on |
 | Unpair sheet | Bottom sheet with title, consequence, red button, "Keep paired" |

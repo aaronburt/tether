@@ -82,6 +82,9 @@ adb shell am instrument -w -r \
 for name in rustCoreEncryptsAndDecryptsOnDevice \
     twoDesktopsReceiveWhatThePhoneSendsAndNobodyElseDoes \
     appsScreenIsClearOfTheSystemBarsAndOpens \
+    testNotificationsAreMirroredAsTheirSummariesSay \
+    unfinishedAndBriefTestNotificationsStayOnThePhone \
+    theDebugMenuSendsTheChosenNotification \
     remoteControlCannotTouchTether \
     typingFromThePcFillsInTheFocusedField \
     typingFromThePcCannotReachTetherOrAnUnfocusedScreen \
@@ -107,6 +110,8 @@ for desktop in a b; do
     grep -q '^[^:]*: .*tether-e2e-all' "$log"
     grep -q '^[^:]*: .*tether-e2e-lasting' "$log"
     if grep 'tether-e2e-brief\|tether-e2e-work' "$log"; then exit 1; fi
+    grep -q '^[^:]*: .*Are you free later' "$log"
+    if grep 'This should stay on the phone' "$log"; then exit 1; fi
     grep -qF 'removed 0|dev.tether.app.test|2|' "$log"
     grep -q '^icon Tether test ' "$log"
     if grep -q 'tether-e2e-unchosen' "$log"; then exit 1; fi
@@ -143,7 +148,7 @@ cat "$work"/desktop-*.log | grep -q 'could not be decrypted'
 
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 grep -q "$(hex '"type":"join"')" "$work/recording"
-for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors media.state media.control tether-e2e-track phone.status phone-status phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.control screen-typing can_control call.state call.control can_silence 5550101 5550102 photos.state photos.pull photos.item photos.complete photos.get photos.chunk tether-e2e-photo text.send text.shared text.received text.state share-text 555-0199; do
+for phrase in tether-secret-phrase tether-e2e 'Are you free later' 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors media.state media.control tether-e2e-track phone.status phone-status phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.control screen-typing can_control call.state call.control can_silence 5550101 5550102 photos.state photos.pull photos.item photos.complete photos.get photos.chunk tether-e2e-photo text.send text.shared text.received text.state share-text 555-0199; do
     if grep -q "$(hex "$phrase")" "$work/recording"; then
         echo "found '$phrase' in the clear"
         exit 1

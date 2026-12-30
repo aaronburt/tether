@@ -87,7 +87,7 @@ class NotificationForwarder : NotificationListenerService() {
             !isBackgroundWork(posted.notification, !alerts(posted.key)) &&
             working[posted.key] != content(posted.notification) &&
             !isMediaPlayer(posted.notification) &&
-            app.choices.forwards(posted.packageName)
+            (app.choices.forwards(posted.packageName) || isTestNotification(this, posted))
     }
 
     fun activeForMirroring(): List<Forwarded>? {

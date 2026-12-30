@@ -47,7 +47,7 @@ class SensitiveNotificationTest {
     fun switchStaysOffAndSaysWhyWithoutShizuku() {
         shell("cmd notification allow_listener $LISTENER")
         ActivityScenario.launch(MainActivity::class.java).use {
-            scrollTo(By.text("Dangerous")).click()
+            device.scrollTo(By.text("Dangerous")).click()
             val switch = find(By.text("Show sensitive notifications"))
             picture("dangerous")
             switch.click()
@@ -105,30 +105,6 @@ class SensitiveNotificationTest {
         }
     }
 
-    private fun scrollTo(selector: BySelector): UiObject2 {
-        val middle = device.displayWidth / 2
-        val low = device.displayHeight * 7 / 10
-        val high = device.displayHeight * 4 / 10
-        repeat(SWIPES) {
-            val found = device.wait(Until.findObject(selector), SETTLE)
-            if (found != null && found.visibleBounds.bottom <= low) return settled(selector)
-            device.swipe(middle, low, middle, high, SWIPE_STEPS)
-            device.waitForIdle()
-        }
-        return find(selector)
-    }
-
-    private fun settled(selector: BySelector): UiObject2 {
-        var bounds = find(selector).visibleBounds
-        waitFor("$selector to stop moving") {
-            val previous = bounds
-            Thread.sleep(SETTLE)
-            bounds = find(selector).visibleBounds
-            bounds == previous
-        }
-        return find(selector)
-    }
-
     private fun find(selector: BySelector): UiObject2 {
         val found = device.wait(Until.findObject(selector), PATIENCE)
         if (found == null) picture("sensitive-failure")
@@ -147,8 +123,5 @@ class SensitiveNotificationTest {
     private companion object {
         const val LISTENER = "dev.tether.app/dev.tether.app.NotificationForwarder"
         const val PATIENCE = 15_000L
-        const val SETTLE = 500L
-        const val SWIPES = 25
-        const val SWIPE_STEPS = 100
     }
 }
