@@ -2,12 +2,12 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashSet,
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use tether_core::{CallAction, CallKind, MediaAction};
 use tether_native_engine::{
-    self as engine, AppHandle, Event, View as State,
+    self as engine, AppHandle, Event, Qr, View as State,
     preferences::AppRule,
     ui::{
         clock,
@@ -22,10 +22,25 @@ use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use crate::{
     bridge::Signal,
+    find::{Finder, Finding},
     glyphs,
     parts::{self, Kind},
+    photos::{Album, Browsing},
+    screen::{Viewer, Viewing},
+    settings::{Leaving, Setting},
+    shared::Sharing,
     theme::{DARK, LIGHT, Palette},
 };
+
+const TITLE_BAR: f64 = 32.0;
+const BANNER: f64 = 41.0;
+const KEY_0: u32 = 0x30;
+const KEY_NUMPAD0: u32 = 0x60;
+const KEY_ADD: u32 = 0x6b;
+const KEY_SUBTRACT: u32 = 0x6d;
+const KEY_F11: u32 = 0x7a;
+const KEY_PLUS: u32 = 0xbb;
+const KEY_MINUS: u32 = 0xbd;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -123,6 +138,18 @@ pub enum Message {
     Search(String),
     AppFilter(Option<String>),
     ClearFilters,
+    CallSearch(String),
+    CallFilter(Option<CallKind>),
+    ClearCallFilters,
+    FocusSearch,
+    SetupKey(String),
+    SetUp,
+    SetUpDone(Result<(), String>),
+    Sharing(Sharing),
+    Find(Finding),
+    Photos(Browsing),
+    Screen(Viewing),
+    Setting(Setting),
     Refresh,
     Dismiss(Vec<(String, i64)>),
     Rule(String, Option<AppRule>),
@@ -147,7 +174,17 @@ pub struct Window {
     pub call_filter: Option<CallKind>,
     pub badges: Badges,
     pub search_box: ElementRef<TextBox>,
-    handle: Rc<Cell<usize>>,
+    pub handle: Rc<Cell<usize>>,
+    pub read_at: Instant,
+    pub setup_key: String,
+    pub connecting: bool,
+    pub drawn_code: RefCell<Option<(Qr, EncodedImage)>>,
+    pub share_text: String,
+    pub finder: Finder,
+    pub album: Album,
+    pub viewer: Viewer,
+    pub leaving: Leaving,
+    pub ticking: Option<ComponentTimer>,
     failure: String,
     dismissed: String,
     placing: Option<ComponentTimer>,
@@ -215,8 +252,9 @@ impl Window {
         kept.section = section;
     }
 
-    fn refresh(&mut self) {
+    pub fn refresh(&mut self) {
         self.state = Rc::new(engine::view(self.app()));
+        self.read_at = Instant::now();
         let pairing = self.state.qr.is_some();
         let mut kept = self.session.kept.borrow_mut();
         if !self.state.set_up {
@@ -249,7 +287,80 @@ impl Window {
         if let Some(report) = report {
             self.report(report);
         }
+        if !self.state.set_up {
+            self.leaving = Leaving::No;
+        }
+        self.review_screen();
         self.count();
+    }
+
+    fn arrive(&mut self, context: &ComponentContext<Self>) {
+        self.look_at_photos();
+        self.review_screen();
+        if self.section() == Section::Find {
+            self.lay_tiles(context);
+        }
+        self.tick(context);
+    }
+
+    fn banners(&self) -> usize {
+        let ringing = self.secured() && self.state.incoming.incoming.is_some();
+        usize::from(ringing) + usize::from(self.problem().is_some())
+    }
+
+    pub fn stage(&self, bar: f64) -> (f64, f64) {
+        let full = self.viewer.full.is_some();
+        let side = if full { 0.0 } else { self.sidebar_width() };
+        let title = if full { 0.0 } else { TITLE_BAR };
+        let above = title + self.header_height() + BANNER * self.banners() as f64;
+        (
+            (self.size.0 - side).max(0.0),
+            (self.size.1 - above - bar).max(0.0),
+        )
+    }
+
+    pub fn clip(&self, content: View) -> View {
+        ScrollViewer::new()
+            .horizontal_scroll_bar_visibility(ScrollBarVisibility::Disabled)
+            .vertical_scroll_bar_visibility(ScrollBarVisibility::Disabled)
+            .content(content)
+            .into()
+    }
+
+    pub fn scroll(&self, content: View) -> View {
+        ScrollViewer::new()
+            .content(
+                Border::new()
+                    .max_width(848.0)
+                    .margin(Thickness::new(self.side(), 4.0, self.side(), 24.0))
+                    .horizontal_alignment(HorizontalAlignment::Stretch)
+                    .content(content),
+            )
+            .into()
+    }
+
+    pub fn tools_margin(&self) -> Thickness {
+        let (top, bottom) = if self.short() {
+            (12.0, 8.0)
+        } else {
+            (16.0, 12.0)
+        };
+        Thickness::new(self.side(), top, self.side(), bottom)
+    }
+
+    pub fn sheet(&self, header: View, tools: impl Into<View>, list: View) -> View {
+        Grid::new()
+            .rows([GridLength::Auto, GridLength::Auto, GridLength::STAR])
+            .children((
+                header,
+                Border::new().grid_row(1).content(tools),
+                Border::new().grid_row(2).content(list),
+            ))
+            .into()
+    }
+
+    fn header_height(&self) -> f64 {
+        if self.short() { 48.0 } else { 56.0 }
     }
 
     fn count(&mut self) {
@@ -414,24 +525,44 @@ impl Window {
     }
 
     pub fn header(&self, glyph: &str, name: &str, more: Vec<View>) -> View {
+        self.header_after(parts::nothing(), glyph, name, more)
+    }
+
+    pub fn header_after(&self, before: View, glyph: &str, name: &str, more: Vec<View>) -> View {
+        self.header_with(before, glyph, name, parts::nothing(), more)
+    }
+
+    pub fn header_with(
+        &self,
+        before: View,
+        glyph: &str,
+        name: &str,
+        after: View,
+        more: Vec<View>,
+    ) -> View {
         let p = &self.p;
         Border::new()
-            .height(if self.short() { 48.0 } else { 56.0 })
+            .height(self.header_height())
             .border_brush(p.line)
             .border_thickness(Thickness::new(0.0, 0.0, 0.0, 1.0))
             .padding(Thickness::xy(self.side(), 0.0))
             .content(
                 Grid::new()
-                    .columns([GridLength::Auto, GridLength::Auto, GridLength::STAR])
+                    .columns([GridLength::Auto, GridLength::STAR])
                     .column_spacing(12.0)
                     .children((
-                        parts::icon(glyph, 22.0, p.soft),
-                        parts::title(name, p.ink)
-                            .grid_column(1)
-                            .vertical_alignment(VerticalAlignment::Center)
-                            .automation_heading_level(AutomationHeadingLevel::Level1),
                         parts::across(12.0)
-                            .grid_column(2)
+                            .vertical_alignment(VerticalAlignment::Center)
+                            .children((
+                                before,
+                                parts::icon(glyph, 22.0, p.soft),
+                                parts::title(name, p.ink)
+                                    .vertical_alignment(VerticalAlignment::Center)
+                                    .automation_heading_level(AutomationHeadingLevel::Level1),
+                                after,
+                            )),
+                        parts::across(12.0)
+                            .grid_column(1)
                             .horizontal_alignment(HorizontalAlignment::Right)
                             .vertical_alignment(VerticalAlignment::Center)
                             .children(more),
@@ -440,8 +571,56 @@ impl Window {
             .into()
     }
 
+    fn keys(&self, ctx: &ViewContext<Self>) -> RoutedCallback<KeyEventInfo> {
+        let forward = ctx.forward();
+        let watching = self.watching();
+        let full = self.viewer.full.is_some();
+        RoutedCallback::new(move |event: KeyEventInfo| {
+            let control = event.modifiers.contains(InputModifiers::CONTROL);
+            let act = match event.key.0 {
+                key if control && key == VirtualKey::F.0 => Message::FocusSearch,
+                KEY_F11 if watching && !event.status.was_down => {
+                    Message::Screen(Viewing::FullScreen(!full))
+                }
+                key if full && key == VirtualKey::ESCAPE.0 => {
+                    Message::Screen(Viewing::FullScreen(false))
+                }
+                KEY_PLUS | KEY_ADD if watching && control => {
+                    Message::Screen(Viewing::Zoom(1, None))
+                }
+                KEY_MINUS | KEY_SUBTRACT if watching && control => {
+                    Message::Screen(Viewing::Zoom(-1, None))
+                }
+                KEY_0 | KEY_NUMPAD0 if watching && control => Message::Screen(Viewing::Fit),
+                _ => return false,
+            };
+            forward.call(act);
+            true
+        })
+    }
+
     fn page(&self, ctx: &mut ViewContext<Self>) -> View {
-        self.notifications(ctx)
+        if !self.state.set_up {
+            return self.setup(ctx);
+        }
+        let section = self.section();
+        if let Some(qr) = self
+            .state
+            .qr
+            .as_ref()
+            .filter(|_| section != Section::Settings)
+        {
+            return self.pairing(qr);
+        }
+        match section {
+            Section::Home => self.notifications(ctx),
+            Section::Calls => self.calls(ctx),
+            Section::Find => self.finding(ctx),
+            Section::Screen => self.screen(ctx),
+            Section::Shared => self.links(ctx),
+            Section::Photos => self.photos(ctx),
+            Section::Settings => self.settings(ctx),
+        }
     }
 }
 
@@ -471,6 +650,16 @@ impl Component for Window {
             badges: Badges::default(),
             search_box: ElementRef::new(),
             handle: Rc::default(),
+            read_at: Instant::now(),
+            setup_key: String::new(),
+            connecting: false,
+            drawn_code: RefCell::default(),
+            share_text: String::new(),
+            finder: Finder::default(),
+            album: Album::default(),
+            viewer: Viewer::default(),
+            leaving: Leaving::default(),
+            ticking: None,
             failure: String::new(),
             dismissed: String::new(),
             placing: None,
@@ -484,7 +673,14 @@ impl Component for Window {
 
     fn update(&mut self, message: Message, context: &ComponentContext<Self>) {
         match message {
-            Message::Signal(Signal::Engine(Event::State)) => self.refresh(),
+            Message::Signal(Signal::Engine(Event::State)) => {
+                self.refresh();
+                self.arrive(context);
+            }
+            Message::Signal(Signal::Engine(Event::Photos)) => self.look_at_photos(),
+            Message::Signal(Signal::Engine(Event::ScreenFrame(frame))) => {
+                self.receive_frame(frame);
+            }
             Message::Signal(Signal::Engine(Event::RelayLatency(latency))) => {
                 Rc::make_mut(&mut self.state).relay_latency_ms = Some(latency);
             }
@@ -508,8 +704,15 @@ impl Component for Window {
                 } else {
                     LIGHT
                 };
+                self.arrive(context);
             }
-            Message::Size(size) => self.size = (size.width, size.height),
+            Message::Size(size) => {
+                self.size = (size.width, size.height);
+                if self.section() == Section::Find {
+                    self.lay_tiles(context);
+                }
+            }
+            Message::Placement(_) if self.viewer.full.is_some() => {}
             Message::Placement(place) => {
                 self.session.layout.borrow_mut().bounds = Some(Bounds {
                     x: place.x,
@@ -532,6 +735,14 @@ impl Component for Window {
             Message::Go(section) => {
                 self.go(section);
                 self.count();
+                let find = &self.state.find;
+                if section == Section::Find && self.secured() && find.can_locate && !find.locating {
+                    self.find(Finding::Locate, context);
+                }
+                if section == Section::Photos {
+                    self.browse(Browsing::Refresh);
+                }
+                self.arrive(context);
             }
             Message::ToggleSettings => {
                 let next = {
@@ -544,6 +755,7 @@ impl Component for Window {
                 };
                 self.go(next);
                 self.count();
+                self.arrive(context);
             }
             Message::ToggleSidebar | Message::ToggleGroup | Message::ToggleCompact => {
                 {
@@ -584,6 +796,38 @@ impl Component for Window {
                 let _ = self.search_box.request_focus();
                 self.count();
             }
+            Message::CallSearch(text) => {
+                self.call_search = text;
+                self.count();
+            }
+            Message::CallFilter(kind) => {
+                self.call_filter = kind;
+                self.count();
+            }
+            Message::ClearCallFilters => {
+                self.call_search.clear();
+                self.call_filter = None;
+                let _ = self.search_box.request_focus();
+                self.count();
+            }
+            Message::FocusSearch => {
+                if self.state.paired && matches!(self.section(), Section::Home | Section::Calls) {
+                    let _ = self.search_box.request_focus();
+                }
+            }
+            Message::SetupKey(key) => self.setup_key = key,
+            Message::SetUp => self.connect(context),
+            Message::SetUpDone(result) => {
+                self.connecting = false;
+                if self.run(result) {
+                    self.setup_key.clear();
+                }
+            }
+            Message::Sharing(act) => self.share(act),
+            Message::Find(act) => self.find(act, context),
+            Message::Photos(act) => self.browse(act),
+            Message::Screen(act) => self.view_screen(act, context),
+            Message::Setting(setting) => self.set(setting, context),
             Message::Refresh => {
                 let done = engine::refresh_notifications(self.app());
                 self.run(done);
@@ -686,24 +930,29 @@ impl Component for Window {
         ctx.window_visuals(visuals);
         ctx.window_title(name.as_str());
 
+        let full = self.viewer.full.is_some();
         let content = Grid::new()
             .columns([GridLength::Auto, GridLength::STAR])
             .grid_row(2)
             .children((
-                parts::when(self.state.set_up, || self.sidebar(ctx)),
+                parts::when(self.state.set_up && !full, || self.sidebar(ctx)),
                 Border::new().grid_column(1).content(self.page(ctx)),
             ));
         let body = Grid::new()
             .background(self.p.bg)
             .rows([GridLength::Auto, GridLength::Auto, GridLength::STAR])
             .children((
-                TitleBar::new().title(name.as_str()),
+                parts::when(!full, || TitleBar::new().title(name.as_str()).into()),
                 Border::new().grid_row(1).content(self.banner(ctx)),
                 content,
             ));
-        Grid::new()
-            .keyed_children([keyed(if self.p.dark { "dark" } else { "light" }, body)])
-            .into()
+        Border::new()
+            .on_preview_key_down(self.keys(ctx))
+            .content(
+                Grid::new()
+                    .keyed_children([keyed(if self.p.dark { "dark" } else { "light" }, body)]),
+            )
+            .content_dialog(self.leaving_dialog(ctx))
     }
 }
 

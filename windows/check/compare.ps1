@@ -11,17 +11,11 @@ $released = Get-ChildItem "$env:LOCALAPPDATA/Tether", "$env:ProgramFiles/Tether"
     Where-Object Name -NotLike 'uninstall*' | Select-Object -First 1
 if (-not $released) { throw 'The released app was not installed.' }
 
-$stage = Start-Process "$target/debug/tether-native-stage.exe" '--replace-installed-pairing' -PassThru -NoNewWindow `
-    -RedirectStandardOutput "$Out/stage.txt" -RedirectStandardError "$Out/stage-errors.txt"
-$until = (Get-Date).AddSeconds(30)
-while ((Get-Content "$Out/stage.txt" -ErrorAction SilentlyContinue) -notcontains 'ready') {
-    if ($stage.HasExited -or (Get-Date) -gt $until) { throw "The stage did not start. $(Get-Content "$Out/stage-errors.txt")" }
-    Start-Sleep -Milliseconds 200
-}
+$stage = Start-Stage "$target/debug/tether-native-stage.exe" $Out '--replace-installed-pairing'
 
 $apps = @(
-    @{ Name = 'released'; Path = $released.FullName; Arguments = @() }
-    @{ Name = 'native'; Path = "$target/release/tether-native.exe"; Arguments = @('--profile', 'stage') }
+    @{ Name = 'released'; Start = { Start-Process $released.FullName -PassThru } }
+    @{ Name = 'native'; Start = { Start-Native $target $Out 'compare' } }
 )
 $results = @()
 try {
@@ -29,9 +23,7 @@ try {
         Set-Dark $dark
         $look = if ($dark) { 'dark' } else { 'light' }
         foreach ($app in $apps) {
-            $start = @{ FilePath = $app.Path; PassThru = $true }
-            if ($app.Arguments) { $start.ArgumentList = $app.Arguments }
-            $process = Start-Process @start
+            $process = & $app.Start
             try {
                 $window = Wait-Window $process
                 Start-Sleep -Seconds 10

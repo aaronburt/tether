@@ -6,6 +6,7 @@ pub mod photos;
 pub mod preferences;
 pub mod sharing;
 mod store;
+pub mod tiles;
 mod toast;
 pub mod tray;
 pub mod ui;
@@ -17,8 +18,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-pub use host::{AppHandle, Event, Folders, Identity, runtime};
-use host::{JoinHandle, spawn};
+pub use host::{AppHandle, Event, Folders, Identity, runtime, spawn};
+use host::JoinHandle;
 use preferences::{AppRule, Preferences};
 use qrcode::{QrCode, types::Color};
 use sharing::{Sharing, SharingView};
@@ -1124,6 +1125,7 @@ pub async fn unpair(app: AppHandle, without_relay: bool) -> Result<(), String> {
         pairing.leave().await.map_err(|error| error.to_string())?;
     }
     store::forget(app.identity())?;
+    tiles::forget(&app);
     {
         let shared = app.state();
         let mut inner = shared.0.lock().expect("state lock");
@@ -1166,6 +1168,8 @@ pub fn start(
             Err(problem) => inner.problem = Some(problem),
         }
     }
+    let shelf = app.clone();
+    runtime().spawn_blocking(move || tiles::tidy(&shelf));
     app
 }
 

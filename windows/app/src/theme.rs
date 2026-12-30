@@ -28,10 +28,15 @@ pub const CLEAR: Color = Color::argb(0, 255, 255, 255);
 pub const WHITE: Color = hex(0xffffff);
 pub const SUCCESS: Color = hex(0x22c55e);
 pub const WAITING: Color = hex(0xe8b93c);
+pub const MARKER: Color = hex(0x005fb8);
 pub const APART: Color = hex(0x8c9aa8);
 
 pub const fn hex(value: u32) -> Color {
     Color::rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
+}
+
+pub const fn faint(color: Color, alpha: u8) -> Color {
+    Color::argb(alpha, color.r, color.g, color.b)
 }
 
 pub const LIGHT: Palette = Palette {

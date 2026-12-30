@@ -24,6 +24,14 @@ fn luminance(color: u32) -> f64 {
 }
 
 impl Window {
+    pub fn sidebar_width(&self) -> f64 {
+        match (self.session.layout.borrow().collapsed, self.narrow()) {
+            (true, _) => 61.0,
+            (_, true) => 216.0,
+            _ => 256.0,
+        }
+    }
+
     pub fn sidebar(&self, ctx: &ViewContext<Self>) -> View {
         let p = &self.p;
         let collapsed = self.session.layout.borrow().collapsed;
@@ -32,11 +40,7 @@ impl Window {
             (true, _) => 12.0,
             _ => 16.0,
         };
-        let width = match (collapsed, self.narrow()) {
-            (true, _) => 61.0,
-            (_, true) => 216.0,
-            _ => 256.0,
-        };
+        let width = self.sidebar_width();
         let edge = if collapsed { 8.0 } else { 16.0 };
         let (top, bottom) = if self.short() {
             (12.0, 8.0)

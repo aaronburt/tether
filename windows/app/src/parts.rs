@@ -223,3 +223,21 @@ pub fn centred(p: &Palette, heading_text: &str, body: &str, more: View) -> View 
         ))
         .into()
 }
+
+pub trait Placed {
+    fn at(self, x: f64, y: f64) -> Self;
+}
+
+macro_rules! placed {
+    ($($part:ty),*) => {$(
+        impl Placed for $part {
+            fn at(self, x: f64, y: f64) -> Self {
+                self.horizontal_alignment(HorizontalAlignment::Left)
+                    .vertical_alignment(VerticalAlignment::Top)
+                    .margin(Thickness::new(x, y, 0.0, 0.0))
+            }
+        }
+    )*};
+}
+
+placed!(Image, Ellipse);

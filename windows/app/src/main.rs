@@ -1,10 +1,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod calls;
+mod desktop;
+mod find;
 #[allow(dead_code)]
 mod glyphs;
 mod inbox;
+mod pairing;
 mod parts;
+mod photos;
+mod screen;
+mod settings;
+mod shared;
 mod sidebar;
 mod theme;
 mod tray;

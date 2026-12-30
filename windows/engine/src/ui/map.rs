@@ -23,6 +23,16 @@ impl Tile {
             self.row
         )
     }
+
+    pub fn name(self) -> String {
+        let count = 1i64 << self.zoom;
+        format!(
+            "{}-{}-{}.png",
+            self.zoom,
+            self.column.rem_euclid(count),
+            self.row
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

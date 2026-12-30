@@ -112,3 +112,35 @@ function Set-Dark($Dark) {
         Set-ItemProperty $key $name ([int](-not $Dark)) -Type DWord
     }
 }
+
+function Start-Stage($Program, $Out, $Extra) {
+    $start = @{
+        FilePath = $Program
+        PassThru = $true
+        NoNewWindow = $true
+        RedirectStandardOutput = "$Out/stage.txt"
+        RedirectStandardError = "$Out/stage-errors.txt"
+    }
+    if ($Extra) { $start.ArgumentList = $Extra }
+    $stage = Start-Process @start
+    $until = (Get-Date).AddSeconds(30)
+    while ((Get-Content "$Out/stage.txt" -ErrorAction SilentlyContinue) -notcontains 'ready') {
+        if ($stage.HasExited -or (Get-Date) -gt $until) {
+            throw "The stage did not start. $(Get-Content "$Out/stage-errors.txt")"
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    $stage
+}
+
+function Start-Native($Target, $Out, $Name) {
+    $env:RUST_BACKTRACE = '1'
+    Start-Process "$Target/release/tether-native.exe" '--profile', 'stage' -PassThru -NoNewWindow `
+        -RedirectStandardError "$Out/$Name-errors.txt" -RedirectStandardOutput "$Out/$Name-output.txt"
+}
+
+function Save-Crashes($Path) {
+    Start-Sleep -Seconds 2
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2 } -MaxEvents 5 -ErrorAction SilentlyContinue |
+        Format-List TimeCreated, ProviderName, Message | Out-String -Width 200 | Set-Content $Path
+}

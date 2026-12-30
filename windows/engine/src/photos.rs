@@ -25,7 +25,7 @@ pub struct OpenView {
     pub failed: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct PhotoStatus {
     pub connected: bool,
     pub available: bool,
