@@ -6,11 +6,8 @@ use std::{
 };
 
 use serde::Serialize;
-use tether_core::{ChannelId, ChannelSummary, DndState, FindState, Refusal, SetupString};
-use tether_link::{
-    FindCommand, LinkError, Pairing, Status, Timing, Update, describe, label_channel,
-    list_channels, revoke_channel, run_service,
-};
+use tether_core::{DndState, FindState, Refusal, SetupKey};
+use tether_link::{FindCommand, LinkError, Pairing, Status, Timing, Update, describe, run_service};
 use tokio::{
     sync::mpsc,
     task::{AbortHandle, JoinSet},
@@ -48,15 +45,11 @@ pub struct Overview {
     pub shared: Option<Shared>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct Devices {
-    pub setup: String,
-    pub this: ChannelId,
-    pub channels: Vec<ChannelSummary>,
-}
-
 fn explain(error: LinkError) -> String {
     match error {
+        LinkError::Refused(Refusal::Refused) => {
+            "The relay did not accept that key. Each key works once, so make a new one.".into()
+        }
         LinkError::Refused(Refusal::BadRequest) => {
             "Your relay did not understand that. Update the relay, then try again.".into()
         }
@@ -131,57 +124,19 @@ impl Agent {
         Ok(agent)
     }
 
-    pub async fn set_up(self: &Arc<Self>, setup: &str) -> Result<(), String> {
-        let setup = SetupString::parse(setup)
-            .map_err(|_| "That is not a setup string from a Tether relay.".to_string())?;
+    pub async fn set_up(self: &Arc<Self>, code: &str) -> Result<(), String> {
+        let key = SetupKey::parse(code)
+            .map_err(|_| "That is not a setup key from a Tether relay.".to_string())?;
         if self.inner().saved.is_some() {
             return Err("Home Assistant is already set up. Forget it first.".into());
         }
-        let pairing = Pairing::create(&setup)
-            .await
-            .map_err(|error| error.to_string())?;
+        let pairing = Pairing::create(&key).await.map_err(explain)?;
         let saved = Saved::new(pairing.clone(), now());
         self.store.save(&saved).map_err(|error| error.to_string())?;
-        if let Err(error) = label_channel(&setup, pairing.channel, SERVICE).await {
-            tracing::warn!(%error, "could not name this pairing on the relay");
-        }
         let mut inner = self.inner();
         inner.saved = Some(saved);
         self.start(&mut inner, pairing);
         Ok(())
-    }
-
-    pub async fn devices(&self) -> Result<Devices, String> {
-        let pairing = self.pairing()?;
-        let setup = pairing.setup();
-        Ok(Devices {
-            this: pairing.channel,
-            channels: list_channels(&setup).await.map_err(explain)?,
-            setup: setup.encode(),
-        })
-    }
-
-    pub async fn rename_device(&self, channel: ChannelId, label: &str) -> Result<(), String> {
-        let setup = self.pairing()?.setup();
-        label_channel(&setup, channel, label).await.map_err(explain)
-    }
-
-    pub async fn remove_device(&self, channel: ChannelId) -> Result<(), String> {
-        let pairing = self.pairing()?;
-        if channel == pairing.channel {
-            return Err("Use Forget this pairing to remove Home Assistant.".into());
-        }
-        revoke_channel(&pairing.setup(), channel)
-            .await
-            .map_err(explain)
-    }
-
-    fn pairing(&self) -> Result<Pairing, String> {
-        self.inner()
-            .saved
-            .as_ref()
-            .map(|saved| saved.pairing.clone())
-            .ok_or_else(|| "Set up Home Assistant first.".into())
     }
 
     pub async fn forget(&self, without_relay: bool) -> Result<(), String> {
@@ -194,7 +149,7 @@ impl Agent {
             return Ok(());
         };
         if !without_relay {
-            pairing.revoke().await.map_err(|error| error.to_string())?;
+            pairing.leave().await.map_err(explain)?;
         }
         let mut inner = self.inner();
         self.store.forget().map_err(|error| error.to_string())?;

@@ -4,16 +4,17 @@ use zeroize::Zeroizing;
 
 use crate::{ChannelId, Error, PublicKey, Secret};
 
-const SETUP_PREFIX: &str = "tether-setup:1:";
+const KEY_PREFIX: &str = "tether-key:1:";
 const PAIR_PREFIX: &str = "tether-pair:1:";
 const MAX_CODE: usize = 4096;
 const MAX_RELAY: usize = 2048;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SetupString {
+pub struct SetupKey {
     pub relay: String,
-    pub relay_key: Secret,
+    pub channel: ChannelId,
+    pub token: Secret,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,13 +55,13 @@ fn decode<T: DeserializeOwned>(prefix: &str, code: &str) -> Result<T, Error> {
     serde_json::from_slice(&json).map_err(|_| Error::InvalidCode)
 }
 
-impl SetupString {
+impl SetupKey {
     pub fn encode(&self) -> String {
-        encode(SETUP_PREFIX, self)
+        encode(KEY_PREFIX, self)
     }
 
     pub fn parse(code: &str) -> Result<Self, Error> {
-        let value: Self = decode(SETUP_PREFIX, code)?;
+        let value: Self = decode(KEY_PREFIX, code)?;
         valid_relay(&value.relay)
             .then_some(value)
             .ok_or(Error::InvalidCode)
@@ -100,16 +101,17 @@ mod tests {
         let code = pairing();
         assert_eq!(PairingCode::parse(&code.encode()).unwrap(), code);
 
-        let setup = SetupString {
+        let key = SetupKey {
             relay: "ws://192.168.1.5:8080".into(),
-            relay_key: Secret::generate().unwrap(),
+            channel: ChannelId::generate().unwrap(),
+            token: Secret::generate().unwrap(),
         };
         assert_eq!(
-            SetupString::parse(&format!(" {}\n", setup.encode())).unwrap(),
-            setup
+            SetupKey::parse(&format!(" {}\n", key.encode())).unwrap(),
+            key
         );
-        assert_eq!(PairingCode::parse(&setup.encode()), Err(Error::InvalidCode));
-        assert_eq!(SetupString::parse(&code.encode()), Err(Error::InvalidCode));
+        assert_eq!(PairingCode::parse(&key.encode()), Err(Error::InvalidCode));
+        assert_eq!(SetupKey::parse(&code.encode()), Err(Error::InvalidCode));
     }
 
     #[test]
@@ -135,7 +137,7 @@ mod tests {
         #[test]
         fn random_strings_never_panic(text in "\\PC{0,200}") {
             let _ = PairingCode::parse(&text);
-            let _ = SetupString::parse(&format!("{SETUP_PREFIX}{text}"));
+            let _ = SetupKey::parse(&format!("{KEY_PREFIX}{text}"));
         }
     }
 }

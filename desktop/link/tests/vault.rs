@@ -11,7 +11,6 @@ fn a_pairing_survives_windows_credential_manager() {
 
     let mut pairing = Pairing {
         relay: format!("wss://{}.example.com/", "a".repeat(200)),
-        relay_key: Secret::generate().unwrap(),
         channel: ChannelId::generate().unwrap(),
         token: Secret::generate().unwrap(),
         private_key: Secret::generate().unwrap(),

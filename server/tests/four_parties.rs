@@ -5,7 +5,7 @@ use tether_core::{
     ChannelId, Error, Initiator, KeyPair, Message, Notification, Refusal, RelayEvent, Responder,
     Role, Secret, Session,
 };
-use tether_relay::Limits;
+use tether_relay::{Limits, Relay};
 
 struct Desktop {
     keys: KeyPair,
@@ -15,8 +15,8 @@ struct Desktop {
 }
 
 impl Desktop {
-    async fn register(url: &str, key: &Secret) -> Self {
-        let (channel, token) = register(url, key).await;
+    async fn register(url: &str, relay: &Relay) -> Self {
+        let (channel, token) = register(url, relay).await;
         Self {
             keys: KeyPair::generate().unwrap(),
             psk: Secret::generate().unwrap(),
@@ -96,12 +96,11 @@ async fn two_pcs_a_phone_and_a_listener_each_see_only_what_they_should() {
     const FOR_A: &str = "test-phrase-for-desktop-a";
     const FOR_B: &str = "test-phrase-for-desktop-b";
     let data = Scratch::new();
-    let key = Secret::generate().unwrap();
-    let relay = start(data.path(), &key, Limits::default()).await;
+    let (relay, hub) = start(data.path(), Limits::default()).await;
     let (wire, recording) = recording_proxy(relay.clone()).await;
 
-    let a = Desktop::register(&wire, &key).await;
-    let b = Desktop::register(&wire, &key).await;
+    let a = Desktop::register(&wire, &hub).await;
+    let b = Desktop::register(&wire, &hub).await;
     let (phone_a, phone_b) = (KeyPair::generate().unwrap(), KeyPair::generate().unwrap());
     let mut link_a = Link::open(&wire, &phone_a, &a).await;
     let mut link_b = Link::open(&wire, &phone_b, &b).await;
@@ -144,9 +143,8 @@ async fn two_pcs_a_phone_and_a_listener_each_see_only_what_they_should() {
 #[tokio::test]
 async fn a_listener_without_the_token_gets_nothing_and_with_it_reads_nothing() {
     let data = Scratch::new();
-    let key = Secret::generate().unwrap();
-    let relay = start(data.path(), &key, Limits::default()).await;
-    let pc = Desktop::register(&relay, &key).await;
+    let (relay, hub) = start(data.path(), Limits::default()).await;
+    let pc = Desktop::register(&relay, &hub).await;
 
     let mut outsider = Client::open(&relay).await;
     outsider

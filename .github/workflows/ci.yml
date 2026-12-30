@@ -253,7 +253,7 @@ jobs:
         run: scripts/update-test.sh ${{ matrix.installer }}
 
   relay-image:
-    name: Relay container starts and prints a setup string
+    name: Relay container starts and issues a setup key
     needs: changes
     if: needs.changes.outputs.relay == 'true'
     runs-on: ubuntu-latest
@@ -274,9 +274,12 @@ jobs:
         env:
           TETHER_PUBLIC_URL: ws://127.0.0.1:8080
         run: |
+          export TETHER_ADMIN_PASSWORD="$(openssl rand -hex 16)"
           docker compose up -d --no-build
           curl --fail --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/health
-          docker compose exec -T relay tether-relay setup | grep -q '^tether-setup:1:'
+          curl --fail -H 'content-type: application/json' \
+            -d "{\"password\":\"$TETHER_ADMIN_PASSWORD\",\"label\":\"ci\"}" \
+            http://127.0.0.1:8080/admin/api/add | grep -q '"code":"tether-key:1:'
       - name: Save the tested image for the later jobs
         run: docker save ghcr.io/aaronburt/tether-relay:latest | gzip > tether-relay.tar.gz
       - uses: actions/upload-artifact@v6

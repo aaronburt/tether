@@ -38,8 +38,8 @@ install still asks you to confirm.
 
 ## First use
 
-Set up your [relay](../server/README.md) first, then paste its setup string into
-the app. Closing the window leaves Tether in the tray.
+Set up your [relay](../server/README.md) first, create a setup key for this PC on
+its `/admin` page, then paste the key into the app. Closing the window leaves Tether in the tray.
 
 Keys are kept in Windows Credential Manager.
 
@@ -56,7 +56,7 @@ Until the Android app exists, `tether-test` can stand in for the phone. Copy the
 pairing code the app would show as a QR code from a test pairing:
 
 ```
-cargo run -p tether-link --bin tether-test -- pair <setup string> pairing.json
+cargo run -p tether-link --bin tether-test -- pair <setup key> pairing.json
 cargo run -p tether-link --bin tether-test -- listen pairing.json
 ```
 

@@ -38,7 +38,8 @@ li form{display:flex;flex:1;gap:12px}
 label{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:13px}
 input,textarea{width:100%;min-width:0;padding:10px;border:0;border-radius:4px;background:var(--field);color:var(--ink);font:inherit}
 textarea{resize:none;font:12px/1.4 ui-monospace,Consolas,monospace;word-break:break-all}
-textarea.hidden-value{-webkit-text-security:disc}
+#add,#made{display:flex;flex-direction:column;gap:10px}
+#add[hidden],#made[hidden]{display:none}
 #problem{max-width:1100px;margin:0 auto;padding:12px 32px 0;color:var(--danger)}
 #problem:empty{display:none}
 dialog{width:420px;max-width:calc(100% - 32px);padding:28px;border:0;border-radius:8px;background:var(--bg);color:var(--ink);box-shadow:0 8px 24px rgb(0 0 0/30%)}
@@ -65,12 +66,20 @@ dialog p{margin:8px 0 16px}
     <p id="none" class="quiet" hidden>No devices yet.</p>
   </section>
   <section class="card side">
-    <h2>Add a device</h2>
-    <p class="quiet">Paste the setup string into a new PC or into Home Assistant. Treat it like a password.</p>
-    <textarea id="setup" class="hidden-value" rows="5" readonly aria-label="Setup string"></textarea>
-    <div class="buttons">
-      <button id="copy" class="primary" type="button">Copy</button>
-      <button id="reveal" class="secondary" type="button">Show</button>
+    <form id="add">
+      <h2>Add a device</h2>
+      <p class="quiet">Name the new PC or Home Assistant, then paste its setup key into it.</p>
+      <label>Name <input id="label" maxlength="40" required placeholder="Kitchen PC"></label>
+      <div class="buttons"><button class="primary">Create setup key</button></div>
+    </form>
+    <div id="made" hidden>
+      <h2 id="for"></h2>
+      <p class="quiet">Shown only now. It works once, for one device.</p>
+      <textarea id="code" rows="7" readonly aria-label="Setup key"></textarea>
+      <div class="buttons">
+        <button id="copy" class="primary" type="button">Copy</button>
+        <button id="done" class="secondary" type="button">Done</button>
+      </div>
     </div>
   </section>
 </main>
@@ -111,6 +120,7 @@ const call = async (path, body) => {
     body: JSON.stringify({ password, ...body }),
   })
   if (response.status === 401) throw new Error('That password is not right.')
+  if (response.status === 409) throw new Error('Set TETHER_PUBLIC_URL to a wss:// or ws:// address first.')
   if (!response.ok) throw new Error('The relay could not do that.')
   return response.status === 204 ? null : response.json()
 }
@@ -125,6 +135,7 @@ const run = async (action) => {
 }
 
 const state = (device) => {
+  if (device.pending) return 'Waiting for its setup key to be used'
   if (device.phone && device.desktop) return 'Connected'
   if (device.desktop) return 'Waiting for the phone'
   if (device.phone) return 'Only the phone is connected'
@@ -209,25 +220,17 @@ const draw = () => {
 const load = async () => {
   const view = await call('list', {})
   devices = view.channels
-  $('setup').value = view.setup || 'Set TETHER_PUBLIC_URL to a wss:// or ws:// address to see it here.'
-  $('setup').classList.toggle('hidden-value', Boolean(view.setup) && $('reveal').textContent === 'Show')
   if (!editing) draw()
   $('form').hidden = true
   $('main').hidden = false
   $('out').hidden = false
 }
 
-const show = (visible) => {
-  $('setup').classList.toggle('hidden-value', !visible)
-  $('reveal').textContent = visible ? 'Hide' : 'Show'
-}
-
 const copy = async () => {
   try {
-    await navigator.clipboard.writeText($('setup').value)
+    await navigator.clipboard.writeText($('code').value)
   } catch {
-    show(true)
-    $('setup').select()
+    $('code').select()
     if (!document.execCommand('copy')) throw new Error('Copy the selected text by hand.')
   }
   $('copy').textContent = 'Copied'
@@ -242,8 +245,25 @@ $('form').addEventListener('submit', (event) => {
     $('password').value = ''
   })
 })
-$('reveal').addEventListener('click', () => show($('reveal').textContent === 'Show'))
+$('add').addEventListener('submit', (event) => {
+  event.preventDefault()
+  run(async () => {
+    const name = $('label').value.trim()
+    const added = await call('add', { label: name })
+    $('for').textContent = 'Setup key for ' + name
+    $('code').value = added.code
+    $('add').hidden = true
+    $('made').hidden = false
+    $('label').value = ''
+    await load()
+  })
+})
 $('copy').addEventListener('click', () => run(copy))
+$('done').addEventListener('click', () => {
+  $('code').value = ''
+  $('made').hidden = true
+  $('add').hidden = false
+})
 $('out').addEventListener('click', () => location.reload())
 setInterval(() => {
   if ($('main').hidden || editing || $('confirm').open || document.hidden) return

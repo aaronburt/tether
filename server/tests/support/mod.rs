@@ -10,15 +10,18 @@ use std::{
 };
 
 use futures_util::{SinkExt, StreamExt};
+use serde_json::Value;
 use tether_core::{ChannelId, ClientRequest, PROTOCOL_VERSION, Refusal, RelayEvent, Role, Secret};
-use tether_relay::{Limits, app};
+use tether_relay::{Limits, Relay};
 use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     time::timeout,
 };
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message};
 
 const WAIT: Duration = Duration::from_secs(10);
+pub const PASSWORD: &str = "correct horse battery staple";
 
 pub struct Scratch(pub PathBuf);
 
@@ -52,12 +55,32 @@ pub fn text(secret: &Secret) -> String {
         .to_owned()
 }
 
-pub async fn start(data: &Path, key: &Secret, limits: Limits) -> String {
+pub async fn start(data: &Path, limits: Limits) -> (String, Relay) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/", listener.local_addr().unwrap());
-    let router = app(data, key, limits).unwrap();
+    let relay = Relay::open(data, limits).unwrap();
+    let router = relay.router(None);
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    url
+    (url, relay)
+}
+
+pub async fn http(address: &str, method: &str, path: &str, body: &Value) -> (u16, String) {
+    let body = body.to_string();
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nhost: {address}\r\ncontent-type: application/json\r\n\
+         content-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).await.unwrap();
+    let status = response.split_whitespace().nth(1).unwrap().parse().unwrap();
+    (status, response)
+}
+
+pub fn json_body(response: &str) -> Value {
+    serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
 }
 
 pub fn free_address() -> SocketAddr {
@@ -77,7 +100,8 @@ impl Binary {
             .env("TETHER_DATA_DIR", data)
             .env("TETHER_LISTEN", address.to_string())
             .env("RUST_LOG", "trace")
-            .env_remove("TETHER_RELAY_KEY")
+            .env("TETHER_ADMIN_PASSWORD", PASSWORD)
+            .env("TETHER_PUBLIC_URL", format!("ws://{address}/"))
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -185,18 +209,38 @@ impl Client {
     }
 }
 
-pub async fn register(url: &str, key: &Secret) -> (ChannelId, Secret) {
-    let mut client = Client::open(url).await;
-    client
-        .request(&ClientRequest::Register {
-            version: PROTOCOL_VERSION,
-            relay_key: key.clone(),
-        })
-        .await;
-    match client.next().await {
-        Received::Event(RelayEvent::Registered { channel, token }) => (channel, token),
-        other => panic!("not registered: {other:?}"),
+pub fn claim_request(channel: ChannelId, token: &Secret) -> ClientRequest {
+    ClientRequest::Claim {
+        version: PROTOCOL_VERSION,
+        channel,
+        token: token.clone(),
     }
+}
+
+pub fn leave_request(channel: ChannelId, token: &Secret) -> ClientRequest {
+    ClientRequest::Leave {
+        version: PROTOCOL_VERSION,
+        channel,
+        token: token.clone(),
+    }
+}
+
+pub async fn answer(url: &str, request: &ClientRequest) -> Received {
+    let mut client = Client::open(url).await;
+    client.request(request).await;
+    client.next().await
+}
+
+pub async fn claim(url: &str, channel: ChannelId, key: &Secret) -> Secret {
+    match answer(url, &claim_request(channel, key)).await {
+        Received::Event(RelayEvent::Claimed { token }) => token,
+        other => panic!("not claimed: {other:?}"),
+    }
+}
+
+pub async fn register(url: &str, relay: &Relay) -> (ChannelId, Secret) {
+    let (channel, key) = relay.add("").unwrap();
+    (channel, claim(url, channel, &key).await)
 }
 
 pub fn join_request(role: Role, channel: ChannelId, token: &Secret) -> ClientRequest {

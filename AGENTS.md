@@ -34,7 +34,7 @@ in the same pull request as the change that made it wrong.
    the cases that must fail as well as the ones that must work, and an update to
    [docs/design.md](docs/design.md). Point it out in the pull request so the
    owner can review it.
-7. This repository is public. Never commit keys, setup strings, pairing codes,
+7. This repository is public. Never commit keys, setup keys, pairing codes,
    keystores, server addresses or personal data.
 8. A merge into `main` can publish a release (see [README](README.md#releases)),
    so treat every merge as something users may install.

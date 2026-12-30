@@ -10,6 +10,7 @@ screens=android/app/build/outputs/screens
 device_screens=/sdcard/Android/media/dev.tether.app/screens
 test_client=target/debug/tether-test
 pids=()
+password=$(openssl rand -hex 16)
 
 finish() {
     status=$?
@@ -28,9 +29,13 @@ finish() {
 trap finish EXIT
 
 docker run -d --name tether-e2e -p 127.0.0.1:8081:8080 \
-    -e TETHER_PUBLIC_URL=ws://127.0.0.1:8080 "$image"
+    -e TETHER_PUBLIC_URL=ws://127.0.0.1:8080 -e TETHER_ADMIN_PASSWORD="$password" "$image"
 curl --fail --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8081/health
-setup=$(docker exec tether-e2e tether-relay setup)
+setup_key() {
+    curl --fail --silent --show-error -H 'content-type: application/json' \
+        -d "{\"password\":\"$password\",\"label\":\"$1\"}" \
+        http://127.0.0.1:8081/admin/api/add | grep -o 'tether-key:1:[A-Za-z0-9_-]*'
+}
 
 "$test_client" record 127.0.0.1:8080 ws://127.0.0.1:8081/ "$work/recording" 40 >"$work/recorder.log" &
 pids+=($!)
@@ -38,7 +43,8 @@ sleep 1
 
 codes=()
 for desktop in a b; do
-    codes+=("$("$test_client" pair "$setup" "$work/$desktop.json")")
+    key=$(setup_key "desktop $desktop")
+    codes+=("$("$test_client" pair "$key" "$work/$desktop.json")")
     "$test_client" listen "$work/$desktop.json" >"$work/desktop-$desktop.log" &
     pids+=($!)
 done

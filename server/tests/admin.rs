@@ -2,70 +2,64 @@ mod support;
 
 use serde_json::{Value, json};
 use support::*;
-use tether_core::{ChannelId, Refusal, RelayEvent, Role, Secret, SetupString};
-use tether_relay::{Admin, Limits, app_with_admin};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
-};
+use tether_core::{ChannelId, Refusal, RelayEvent, Role, SetupKey};
+use tether_relay::{Admin, Limits, Relay};
+use tokio::net::TcpListener;
 
-const PASSWORD: &str = "correct horse battery staple";
-
-async fn relay(data: &Scratch, key: &Secret, admin: Option<Admin>) -> String {
+async fn relay(data: &Scratch, admin: Option<Admin>) -> (String, Relay) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
-    let router = app_with_admin(data.path(), key, Limits::default(), admin).unwrap();
+    let relay = Relay::open(data.path(), Limits::default()).unwrap();
+    let router = relay.router(admin);
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    address
+    (address, relay)
 }
 
-fn admin() -> Option<Admin> {
+fn admin_at(public_url: Option<&str>) -> Option<Admin> {
     Some(Admin {
         password: PASSWORD.into(),
-        public_url: Some("wss://relay.example.com".into()),
+        public_url: public_url.map(str::to_owned),
     })
 }
 
-async fn http(address: &str, method: &str, path: &str, body: &Value) -> (u16, String) {
-    let body = body.to_string();
-    let request = format!(
-        "{method} {path} HTTP/1.1\r\nhost: {address}\r\ncontent-type: application/json\r\n\
-         content-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let mut stream = TcpStream::connect(address).await.unwrap();
-    stream.write_all(request.as_bytes()).await.unwrap();
-    let mut response = String::new();
-    stream.read_to_string(&mut response).await.unwrap();
-    let status = response.split_whitespace().nth(1).unwrap().parse().unwrap();
-    (status, response)
+fn admin() -> Option<Admin> {
+    admin_at(Some("wss://relay.example.com"))
 }
 
-fn json_body(response: &str) -> Value {
-    serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+async fn post(address: &str, path: &str, body: Value) -> (u16, String) {
+    http(address, "POST", path, &body).await
 }
 
 #[tokio::test]
 async fn there_is_no_admin_page_until_a_password_is_set() {
     let data = Scratch::new();
-    let address = relay(&data, &Secret::generate().unwrap(), None).await;
-    for (method, path) in [("GET", "/admin"), ("POST", "/admin/api/list")] {
-        let (status, _) = http(&address, method, path, &json!({ "password": PASSWORD })).await;
+    let (address, hub) = relay(&data, None).await;
+    for (method, path) in [
+        ("GET", "/admin"),
+        ("POST", "/admin/api/list"),
+        ("POST", "/admin/api/add"),
+    ] {
+        let body = json!({ "password": PASSWORD, "label": "x" });
+        let (status, _) = http(&address, method, path, &body).await;
         assert_eq!(status, 404, "{path}");
     }
+    assert!(hub.channels().is_empty());
 }
 
 #[tokio::test]
 async fn a_wrong_password_reveals_and_changes_nothing() {
     let data = Scratch::new();
-    let key = Secret::generate().unwrap();
-    let address = relay(&data, &key, admin()).await;
+    let (address, hub) = relay(&data, admin()).await;
     let url = format!("ws://{address}/");
-    let (channel, token) = register(&url, &key).await;
+    let (channel, token) = register(&url, &hub).await;
 
-    for password in ["", "correct horse battery stapl", &text(&key)] {
+    for password in ["", "correct horse battery stapl", &text(&token)] {
         for (path, body) in [
             ("/admin/api/list", json!({ "password": password })),
+            (
+                "/admin/api/add",
+                json!({ "password": password, "label": "x" }),
+            ),
             (
                 "/admin/api/rename",
                 json!({ "password": password, "channel": channel, "label": "x" }),
@@ -75,26 +69,83 @@ async fn a_wrong_password_reveals_and_changes_nothing() {
                 json!({ "password": password, "channel": channel }),
             ),
         ] {
-            let (status, response) = http(&address, "POST", path, &body).await;
+            let (status, response) = post(&address, path, body).await;
             assert_eq!(status, 401, "{path}");
-            assert!(!response.contains("tether-setup"));
+            assert!(!response.contains("tether-key"));
         }
     }
+    assert_eq!(hub.channels().len(), 1);
+    assert_eq!(hub.channels()[0].label, "");
     join(&url, Role::Desktop, channel, &token).await;
 }
 
 #[tokio::test]
-async fn the_admin_can_see_the_setup_string_name_and_remove_devices() {
+async fn the_admin_adds_a_device_whose_setup_key_works_once() {
     let data = Scratch::new();
-    let key = Secret::generate().unwrap();
-    let address = relay(&data, &key, admin()).await;
+    let (address, hub) = relay(&data, admin_at(Some("ws://relay.local:8080"))).await;
     let url = format!("ws://{address}/");
-    let (channel, token) = register(&url, &key).await;
+
+    let added = json!({ "password": PASSWORD, "label": " Kitchen PC " });
+    let (status, response) = post(&address, "/admin/api/add", added).await;
+    assert_eq!(status, 200);
+    assert!(response.contains("no-store"));
+    let key = SetupKey::parse(json_body(&response)["code"].as_str().unwrap()).unwrap();
+    assert_eq!(key.relay, "ws://relay.local:8080");
+
+    let listed = hub.channels();
+    assert_eq!(
+        (listed[0].label.as_str(), listed[0].pending),
+        ("Kitchen PC", true)
+    );
+    let mut early = Client::open(&url).await;
+    early
+        .request(&join_request(Role::Desktop, key.channel, &key.token))
+        .await;
+    early.refused(Refusal::Refused).await;
+
+    let token = claim(&url, key.channel, &key.token).await;
+    assert_ne!(token, key.token);
+    assert!(!hub.channels()[0].pending);
+    assert_eq!(
+        answer(&url, &claim_request(key.channel, &key.token)).await,
+        Received::Event(RelayEvent::Error {
+            reason: Refusal::Refused
+        })
+    );
+    join(&url, Role::Desktop, key.channel, &token).await;
+}
+
+#[tokio::test]
+async fn no_device_is_added_without_a_usable_address_or_with_a_bad_name() {
+    for public_url in [None, Some("https://relay.example.com")] {
+        let data = Scratch::new();
+        let (address, hub) = relay(&data, admin_at(public_url)).await;
+        let body = json!({ "password": PASSWORD, "label": "x" });
+        let (status, _) = post(&address, "/admin/api/add", body).await;
+        assert_eq!(status, 409);
+        assert!(hub.channels().is_empty());
+    }
+    let data = Scratch::new();
+    let (address, hub) = relay(&data, admin()).await;
+    for label in ["x".repeat(41), "a\nb".to_owned()] {
+        let body = json!({ "password": PASSWORD, "label": label });
+        let (status, _) = post(&address, "/admin/api/add", body).await;
+        assert_eq!(status, 400);
+    }
+    assert!(hub.channels().is_empty());
+}
+
+#[tokio::test]
+async fn the_admin_can_name_and_remove_devices() {
+    let data = Scratch::new();
+    let (address, hub) = relay(&data, admin()).await;
+    let url = format!("ws://{address}/");
+    let (channel, token) = register(&url, &hub).await;
     let (mut desktop, _) = join(&url, Role::Desktop, channel, &token).await;
 
     let (status, page) = http(&address, "GET", "/admin", &json!({})).await;
     assert_eq!(status, 200);
-    assert!(page.contains("content-security-policy") && !page.contains("tether-setup:1:"));
+    assert!(page.contains("content-security-policy") && !page.contains("tether-key:1:"));
 
     let body = json!({ "password": PASSWORD, "channel": channel, "label": "Study PC" });
     let (status, _) = http(&address, "POST", "/admin/api/rename", &body).await;
@@ -113,8 +164,6 @@ async fn the_admin_can_see_the_setup_string_name_and_remove_devices() {
     assert_eq!(status, 200);
     assert!(response.contains("no-store"));
     let view = json_body(&response);
-    let setup = SetupString::parse(view["setup"].as_str().unwrap()).unwrap();
-    assert_eq!(setup.relay_key, key);
     assert_eq!(view["channels"][0]["label"], "Study PC");
     assert_eq!(view["channels"][0]["desktop"], true);
     assert!(!response.contains(&text(&token)));

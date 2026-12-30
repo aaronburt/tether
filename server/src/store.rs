@@ -32,25 +32,12 @@ fn invalid(error: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, error.to_string())
 }
 
-pub fn load_or_create_relay_key(data_dir: &Path) -> io::Result<Secret> {
-    fs::create_dir_all(data_dir)?;
-    let path = data_dir.join("relay-key.json");
-    match fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(invalid),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let key = Secret::generate().map_err(invalid)?;
-            write_private(&path, &serde_json::to_vec(&key).map_err(invalid)?)?;
-            Ok(key)
-        }
-        Err(error) => Err(error),
-    }
-}
-
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Details {
     pub label: String,
     pub added: u64,
+    pub pending: bool,
 }
 
 pub struct Channels {
@@ -97,7 +84,7 @@ impl Channels {
     }
 
     pub fn label(&mut self, channel: &ChannelId, label: &str) -> io::Result<bool> {
-        if !self.token_hashes.iter().any(|(id, _)| id == channel) {
+        if !self.contains(channel) {
             return Ok(false);
         }
         let mut next = self.details.clone();
@@ -106,34 +93,62 @@ impl Channels {
         Ok(true)
     }
 
-    pub fn allows(&self, channel: &ChannelId, token: &Secret) -> bool {
+    pub fn holds(&self, channel: &ChannelId, token: &Secret) -> bool {
         let offered = hash(token);
         self.token_hashes
             .iter()
             .any(|(id, stored)| id == channel && *stored == offered)
     }
 
-    pub fn register(&mut self) -> io::Result<Option<(ChannelId, Secret)>> {
+    pub fn contains(&self, channel: &ChannelId) -> bool {
+        self.token_hashes.iter().any(|(id, _)| id == channel)
+    }
+
+    pub fn allows(&self, channel: &ChannelId, token: &Secret) -> bool {
+        self.holds(channel, token) && !self.pending(channel)
+    }
+
+    pub fn pending(&self, channel: &ChannelId) -> bool {
+        self.details
+            .get(channel)
+            .is_some_and(|details| details.pending)
+    }
+
+    pub fn add(&mut self, label: &str) -> io::Result<Option<(ChannelId, Secret)>> {
         if self.token_hashes.len() >= MAX_CHANNELS {
             return Ok(None);
         }
         let channel = ChannelId::generate().map_err(invalid)?;
         let token = Secret::generate().map_err(invalid)?;
-        let mut next = self.token_hashes.clone();
-        next.push((channel, hash(&token)));
-        self.save(next)?;
         let mut details = self.details.clone();
         details.insert(
             channel,
             Details {
-                label: String::new(),
+                label: label.to_owned(),
                 added: now(),
+                pending: true,
             },
         );
-        if let Err(error) = self.save_details(details) {
-            tracing::warn!(%error, "could not save when the channel was added");
-        }
+        self.save_details(details)?;
+        let mut next = self.token_hashes.clone();
+        next.push((channel, hash(&token)));
+        self.save(next)?;
         Ok(Some((channel, token)))
+    }
+
+    pub fn claim(&mut self, channel: &ChannelId) -> io::Result<Secret> {
+        let token = Secret::generate().map_err(invalid)?;
+        let mut next = self.token_hashes.clone();
+        for (id, stored) in &mut next {
+            if id == channel {
+                *stored = hash(&token);
+            }
+        }
+        self.save(next)?;
+        let mut details = self.details.clone();
+        details.entry(*channel).or_default().pending = false;
+        self.save_details(details)?;
+        Ok(token)
     }
 
     pub fn revoke(&mut self, channel: &ChannelId) -> io::Result<()> {

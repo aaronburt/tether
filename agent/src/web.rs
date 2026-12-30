@@ -13,7 +13,6 @@ use axum::{
 };
 use qrcode::{QrCode, render::svg};
 use serde::{Deserialize, Serialize};
-use tether_core::ChannelId;
 
 use crate::agent::{Agent, Shared, Stage};
 
@@ -35,23 +34,12 @@ struct View {
 
 #[derive(Deserialize)]
 struct SetUp {
-    setup: String,
+    code: String,
 }
 
 #[derive(Deserialize)]
 struct Forget {
     without_relay: bool,
-}
-
-#[derive(Deserialize)]
-struct Rename {
-    channel: ChannelId,
-    label: String,
-}
-
-#[derive(Deserialize)]
-struct Remove {
-    channel: ChannelId,
 }
 
 pub fn app(agent: Arc<Agent>, access: Access) -> Router {
@@ -60,9 +48,6 @@ pub fn app(agent: Arc<Agent>, access: Access) -> Router {
         .route("/state", get(state))
         .route("/setup", post(set_up))
         .route("/forget", post(forget))
-        .route("/devices", post(devices))
-        .route("/devices/rename", post(rename))
-        .route("/devices/remove", post(remove))
         .layer(middleware::from_fn_with_state(access, guard))
         .with_state(agent)
 }
@@ -124,7 +109,7 @@ async fn state(State(agent): State<Arc<Agent>>) -> Response {
 }
 
 async fn set_up(State(agent): State<Arc<Agent>>, Json(body): Json<SetUp>) -> Response {
-    match agent.set_up(&body.setup).await {
+    match agent.set_up(&body.code).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(why) => (StatusCode::BAD_REQUEST, why).into_response(),
     }
@@ -132,27 +117,6 @@ async fn set_up(State(agent): State<Arc<Agent>>, Json(body): Json<SetUp>) -> Res
 
 async fn forget(State(agent): State<Arc<Agent>>, Json(body): Json<Forget>) -> Response {
     match agent.forget(body.without_relay).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(why) => (StatusCode::BAD_GATEWAY, why).into_response(),
-    }
-}
-
-async fn devices(State(agent): State<Arc<Agent>>) -> Response {
-    match agent.devices().await {
-        Ok(devices) => Json(devices).into_response(),
-        Err(why) => (StatusCode::BAD_GATEWAY, why).into_response(),
-    }
-}
-
-async fn rename(State(agent): State<Arc<Agent>>, Json(body): Json<Rename>) -> Response {
-    match agent.rename_device(body.channel, &body.label).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(why) => (StatusCode::BAD_GATEWAY, why).into_response(),
-    }
-}
-
-async fn remove(State(agent): State<Arc<Agent>>, Json(body): Json<Remove>) -> Response {
-    match agent.remove_device(body.channel).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(why) => (StatusCode::BAD_GATEWAY, why).into_response(),
     }

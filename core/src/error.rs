@@ -13,7 +13,7 @@ pub enum Error {
     InvalidMessage,
     #[error("the message is too large")]
     TooLarge,
-    #[error("the pairing or setup string is not valid")]
+    #[error("the pairing code or setup key is not valid")]
     InvalidCode,
     #[error("secure random numbers are not available")]
     Random,

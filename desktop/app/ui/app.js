@@ -325,7 +325,7 @@ function render(next) {
   byId("phone-title").textContent = view.paired ? "Your phone is paired" : "No phone paired yet";
   byId("phone-text").textContent = view.paired
     ? "Unpair to stop receiving its notifications."
-    : "Unpair to start again with a new setup string.";
+    : "Unpair to start again with a new setup key.";
   byId("relay-state").textContent = relayState();
   byId("relay").textContent = view.relay ?? "";
   byId("relay-warning").hidden = !(view.relay ?? "").toLowerCase().startsWith("ws://");
@@ -537,7 +537,7 @@ async function busy(button, label, work) {
 async function unpair() {
   const sure = await ask(
     "Unpair this PC?",
-    "Notifications stop arriving. To pair again, your phone has to scan a new code.",
+    "Notifications stop arriving. To pair again, you need a new setup key from your relay.",
     "Unpair",
   );
   if (!sure) return;
@@ -735,8 +735,8 @@ byId("problem-dismiss").addEventListener("click", () => {
 byId("setup-form").addEventListener("submit", (event) => {
   event.preventDefault();
   busy(byId("setup-submit"), "Connecting", async () => {
-    await invoke("set_up", { setup: byId("setup-string").value });
-    byId("setup-string").value = "";
+    await invoke("set_up", { code: byId("setup-key").value });
+    byId("setup-key").value = "";
   });
 });
 

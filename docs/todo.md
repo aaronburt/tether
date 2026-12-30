@@ -28,15 +28,15 @@ several items on an emulator and with test clients, which does not replace one.
 
 | Item | State | Notes |
 | --- | --- | --- |
-| The agent pairs from the setup string and publishes the phone over MQTT | Partly | CI tests it against a relay and the phone's core. Also tried once against Home Assistant 2026.12.4 and Mosquitto with a simulated phone |
+| The agent pairs from a setup key and publishes the phone over MQTT | Partly | CI tests it against a relay and the phone's core. Also tried once against Home Assistant 2026.12.4 and Mosquitto with a simulated phone |
 | On Home Assistant OS with Mosquitto, the app installs, pairs with a real phone and its entities work | Open | Requires a real Home Assistant and phone. The image must be public on GitHub |
 
 ## Managing devices from the web
 
 | Item | State | Notes |
 | --- | --- | --- |
-| Relay `list` and `label` requests, the password-protected `/admin` page and the device list on the Home Assistant page, with tests and [design.md](design.md) update | Partly | Built and tested; the pages still need to match the reviewed mockups |
-| The owner adds and removes devices from both pages without SSH | Open | Requires the owner's relay and Home Assistant |
+| Only the relay's password-protected `/admin` page adds, names and removes devices; desktops and services claim a one-time setup key, with tests and [design.md](design.md) update | Partly | Built and tested |
+| The owner adds a PC and Home Assistant with setup keys and removes them without SSH | Open | Requires the owner's relay, PC and Home Assistant |
 
 ## Milestone 5 checklist
 
@@ -85,7 +85,7 @@ Milestone 1 is complete (signed off by the owner on 2026-12-28).
 | Item | State | Notes |
 | --- | --- | --- |
 | A fresh server can run the relay by following the installation guide | Done | Signed off by owner |
-| The desktop sets itself up from the setup string | Done | Owner's Windows PC |
+| The desktop sets itself up from a setup key | Partly | Replaces the setup string, which was checked on the owner's Windows PC |
 | The phone pairs by scanning the desktop's QR code | Done | Owner's phone |
 | The shared Rust core works from Kotlin on a real phone | Done | Pairing and notifications work on the owner's phone |
 | Every [cryptographic test](design.md#tests) passes | Done | The tests pass in CI and cargo-fuzz targets build on PRs and run nightly |
