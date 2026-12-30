@@ -86,6 +86,7 @@ class EndToEndTest {
             clearNotificationRestoredByPull()
             throughTheListener()
             silentNotificationsArriveOnlyIfTheyLast()
+            theDebugMenuReachesTheDesktops()
             payloads()
             aReconnectMidway()
             aCopiedCodeIsRefused(codes[0]!!)
@@ -145,6 +146,20 @@ class EndToEndTest {
             await("an acknowledgement of tether-e2e-lasting") { app.links.unacknowledged() == 0 }
         } finally {
             app.choices.chosen = emptySet()
+        }
+    }
+
+    private fun theDebugMenuReachesTheDesktops() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            shell("pm grant ${app.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
+        }
+        try {
+            assertEquals(true, sendTestNotification(app, TestNotification.Message))
+            assertEquals(true, sendTestNotification(app, TestNotification.Brief))
+            SystemClock.sleep(SETTLE * 2)
+            await("an acknowledgement of the message") { app.links.unacknowledged() == 0 }
+        } finally {
+            clearTestNotifications(app)
         }
     }
 

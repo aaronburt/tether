@@ -142,6 +142,16 @@ To receive from your PCs, turn on **Receive links and text**. It is off by
 default. What arrives is a notification with **Copy**, and **Open** for a web
 address.
 
+## Test notifications
+
+**Debug**, near the end of the main screen, sends test notifications to your
+connected PCs: a message you can answer, a sign-in code, long text, no title,
+emoji and other scripts, ten at once, changing text, one that is taken back, a
+silent one, and a brief and an unfinished one that should stay on the phone. Each
+is a real Android notification, so it takes the same path as any app's and also
+shows on the phone. They are sent whatever is chosen under **Apps to mirror**. No
+other notification from Tether itself is.
+
 ## Build
 
 Needs the Android SDK (`ANDROID_HOME`) with platform 37.2 and NDK 29.0.14206865,
