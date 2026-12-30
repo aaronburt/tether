@@ -29,7 +29,16 @@ class RemoteKeyboard private constructor(
         return true
     }
 
-    private fun press(key: ScreenKey, count: Int) = repeat(count) {
+    private fun press(key: ScreenKey, count: Int) {
+        repeat(count) { press(key) }
+        waitUntilKeysAreQueuedBeforeLaterText()
+    }
+
+    private fun waitUntilKeysAreQueuedBeforeLaterText() {
+        field.getCursorCapsMode(0)
+    }
+
+    private fun press(key: ScreenKey) {
         when (key) {
             ScreenKey.ENTER -> enter()
             ScreenKey.SELECT_ALL -> field.performContextMenuAction(android.R.id.selectAll)

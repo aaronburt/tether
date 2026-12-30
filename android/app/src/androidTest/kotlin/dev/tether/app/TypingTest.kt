@@ -55,10 +55,10 @@ class TypingTest {
 
         focus("note")
         type("Helo 世界 👋🏽")
-        await("the text to arrive") { read("note") == "Helo 世界 👋🏽" }
+        awaitText("note", "Helo 世界 👋🏽")
         press(ScreenKey.SELECT_ALL)
         type("Helo")
-        await("typing to replace the selection") { read("note") == "Helo" }
+        awaitText("note", "Helo")
         press(ScreenKey.LEFT)
         type("l")
         press(ScreenKey.HOME)
@@ -69,17 +69,17 @@ class TypingTest {
         press(ScreenKey.BACKSPACE, 3)
         press(ScreenKey.ENTER)
         type("two\nthree")
-        await("the edits to be in order") { read("note") == "Jello\ntwo\nthree" }
+        awaitText("note", "Jello\ntwo\nthree")
 
         focus("search")
         type("cats")
         press(ScreenKey.ENTER)
-        await("Enter to search") { read("outcome") == "searched cats" }
+        awaitText("outcome", "searched cats")
 
         focus("password")
         type("hunter2")
         press(ScreenKey.ENTER)
-        await("Enter to finish a password") { read("outcome") == "unlocked hunter2" }
+        awaitText("outcome", "unlocked hunter2")
         assertEquals("Jello\ntwo\nthree", read("note"))
     }
 
@@ -88,7 +88,7 @@ class TypingTest {
         openFields()
         focus("note")
         type("before")
-        await("the text to arrive") { read("note") == "before" }
+        awaitText("note", "before")
 
         app.startActivity(
             Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -122,6 +122,14 @@ class TypingTest {
         device.wait(Until.findObject(By.desc(name)), PATIENCE)
 
     private fun read(name: String): String? = find(name)?.text
+
+    private fun awaitText(name: String, expected: String) {
+        val deadline = SystemClock.elapsedRealtime() + PATIENCE
+        while (read(name) != expected && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(100)
+        }
+        assertEquals(name, expected, read(name))
+    }
 
     private fun type(text: String) = assertTrue(text, perform(ScreenControl.Text(text)))
 

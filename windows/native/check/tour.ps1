@@ -43,7 +43,8 @@ try {
                         Assert-Typed "Hello there`nmore <Tab>"
                         Set-Clipboard "pasted`r`ntext"
                         Click-Part $window 'screen-stage'
-                        Send-Keys '^a^v'
+                        Send-Keys '^a'
+                        Send-Keys '^v'
                         Assert-Typed "pasted`ntext"
                         [void](Find-Part $window '=Typing on')
                     }
