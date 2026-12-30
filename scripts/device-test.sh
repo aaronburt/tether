@@ -71,7 +71,22 @@ pids+=($!)
 
 adb install -r -t "$apk"
 adb install -r -t "$test_apk"
+url=$(curl -fsSL https://api.github.com/repos/RikkaApps/Shizuku/releases/latest | grep -o 'https://[^"]*\.apk' | head -n 1)
+curl -fsSL -o "$work/shizuku.apk" "$url"
+adb install -r "$work/shizuku.apk"
+base=$(adb shell pm path moe.shizuku.privileged.api | head -n 1 | tr -d '\r')
+base=${base#package:}
+adb shell monkey -p moe.shizuku.privileged.api -c android.intent.category.LAUNCHER 1
+sleep 5
+adb shell "${base%/base.apk}/lib/x86_64/libshizuku.so" || adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh
+adb shell input keyevent KEYCODE_HOME
 adb shell am instrument -w -r \
+    -e class dev.tether.app.ShizukuCheckTest \
+    -e additionalTestOutputDir "$device_screens" \
+    dev.tether.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$work/shizuku.log"
+grep -q '^OK (' "$work/shizuku.log"
+adb shell am instrument -w -r \
+    -e notClass dev.tether.app.ShizukuCheckTest \
     -e pairingCodeA "'${codes[0]}'" \
     -e pairingCodeB "'${codes[1]}'" \
     -e additionalTestOutputDir "$device_screens" \
