@@ -36,6 +36,10 @@ try {
                         if ((Get-Clipboard) -ne '482913') { throw 'The code is not on the clipboard.' }
                     }
                     'typing' {
+                        foreach ($round in 1..15) {
+                            Send-Keys '^aHello thx{BACKSPACE}ere{ENTER}'
+                            try { Assert-Typed "Hello there`n" } catch { Write-Host "round ${round}: $_" }
+                        }
                         Send-Keys '^aHello thx{BACKSPACE}ere{ENTER}'
                         Assert-Typed "Hello there`n"
                         Click-Part $window 'screen-home'

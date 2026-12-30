@@ -75,6 +75,14 @@ pub struct Viewer {
     pinned: bool,
 }
 
+fn trace(what: &str) {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    eprintln!(
+        "{} {what}",
+        START.get_or_init(Instant::now).elapsed().as_millis()
+    );
+}
+
 fn typed_key(event: &KeyEventInfo) -> Option<Viewing> {
     let held = |modifier| event.modifiers.contains(modifier);
     if held(InputModifiers::ALT) || held(InputModifiers::WINDOWS) {
@@ -146,7 +154,9 @@ impl Window {
             return;
         }
         if let Some(typed) = self.viewer.typing.take() {
+            trace(&format!("take {typed:?}"));
             let done = engine::screen_control(self.app(), typed);
+            trace(&format!("sent {done:?}"));
             self.run(done);
             self.viewer.typed =
                 Some(context.set_timeout(TYPING_INTERVAL, Message::Screen(Viewing::TypeNext)));
@@ -187,6 +197,12 @@ impl Window {
             self.viewer.pan = false;
         }
         if !self.typing() {
+            trace(&format!(
+                "clear live={} watching={} controlling={}",
+                self.live(),
+                self.watching(),
+                self.controlling()
+            ));
             self.viewer.typing.clear();
         }
         if !self.watching() {
@@ -352,8 +368,22 @@ impl Window {
                     let _ = self.viewer.stage.request_focus();
                 }
             }
-            Viewing::Character(unit) => self.type_with(context, |typing| typing.unit(unit)),
-            Viewing::Key(key) => self.type_with(context, |typing| typing.press(key)),
+            Viewing::Character(unit) => {
+                trace(&format!(
+                    "character {unit} typing={} timer={}",
+                    self.typing(),
+                    self.viewer.typed.is_some()
+                ));
+                self.type_with(context, |typing| typing.unit(unit));
+            }
+            Viewing::Key(key) => {
+                trace(&format!(
+                    "key {key:?} typing={} timer={}",
+                    self.typing(),
+                    self.viewer.typed.is_some()
+                ));
+                self.type_with(context, |typing| typing.press(key));
+            }
             Viewing::Paste => match engine::clipboard::paste() {
                 Ok(text) if text.len() > MAX_SHARED_TEXT => {
                     self.run::<()>(Err(
@@ -366,10 +396,14 @@ impl Window {
                 }
             },
             Viewing::TypeNext => {
+                trace("timer");
                 self.viewer.typed = None;
                 self.type_next(context);
             }
-            Viewing::Focus(focused) => self.viewer.focused = focused,
+            Viewing::Focus(focused) => {
+                trace(&format!("focus {focused}"));
+                self.viewer.focused = focused;
+            }
             Viewing::FullScreen(on) => {
                 if !on {
                     self.viewer.full = None;
@@ -488,6 +522,7 @@ impl Window {
         let forward = ctx.forward();
         let key = RoutedCallback::new(move |event: KeyEventInfo| {
             let act = typed_key(&event);
+            trace(&format!("down {:?} {:?}", event.key, event.modifiers));
             let known = act.is_some();
             if let Some(act) = act {
                 forward.call(Message::Screen(act));
@@ -496,6 +531,7 @@ impl Window {
         });
         let forward = ctx.forward();
         let character = RoutedCallback::new(move |event: CharacterEventInfo| {
+            trace(&format!("arrived {}", event.character));
             forward.call(Message::Screen(Viewing::Character(event.character)));
             true
         });
