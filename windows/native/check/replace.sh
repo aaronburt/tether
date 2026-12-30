@@ -24,7 +24,7 @@ done
   export TETHER_EDITION=replacing TETHER_VERSION=0.2 TETHER_UPDATE_KEY="$public_key" TETHER_UPDATE_FEED="$feed"
   export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
   cargo build --locked --release -p tether-native
-  cargo build --locked -p tether-native-stage
+  [[ -f target/debug/tether-native-stage.exe ]] || cargo build --locked -p tether-native-stage
   installer/build.sh 0.2
   installer/sign.sh 0.2 target/installer/Tether_0.2.0_x64-setup.exe
 )

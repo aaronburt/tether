@@ -15,7 +15,7 @@ $stage = Start-Stage "$target/debug/tether-native-stage.exe" $Out '--replace-ins
 
 $apps = @(
     @{ Name = 'released'; Start = { Start-Process $released.FullName -PassThru } }
-    @{ Name = 'native'; Start = { Start-Native "$target/release/tether-native.exe" $Out 'compare' } }
+    @{ Name = 'native'; Start = { Start-Native "$env:LOCALAPPDATA/Programs/Tether Native/tether-native.exe" $Out 'compare' } }
 )
 $results = @()
 try {
