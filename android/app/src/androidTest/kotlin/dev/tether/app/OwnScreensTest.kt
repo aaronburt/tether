@@ -15,6 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Configurator
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertFalse
@@ -51,8 +52,15 @@ class OwnScreensTest {
             await("screen control to connect") { ScreenControlService.instance != null }
             val service = checkNotNull(ScreenControlService.instance)
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                val found = device.wait(Until.findObject(By.text("Ring this phone")), PATIENCE)
+                val list = device.wait(Until.findObject(By.scrollable(true)), PATIENCE)
+                assertNotNull("the settings list", list)
+                list.setGestureMarginPercentage(0.2f)
+                val found = list.scrollUntil(
+                    Direction.DOWN,
+                    Until.findObject(By.text("Ring this phone")),
+                )
                 assertNotNull("Ring this phone", found)
+                device.waitForIdle()
                 val target = found.visibleCenter
                 val tap = ScreenControl.Tap(
                     target.x.toDouble() / (device.displayWidth - 1),
