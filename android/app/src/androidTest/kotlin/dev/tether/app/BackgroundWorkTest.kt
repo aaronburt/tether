@@ -1,12 +1,10 @@
 package dev.tether.app
 
 import android.app.Notification
-import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -42,10 +40,8 @@ class BackgroundWorkTest {
 
     @Test
     fun aJourneyWithProgressIsNotWork() {
-        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA)
-        val style = Notification.ProgressStyle()
-            .addProgressSegment(Notification.ProgressStyle.Segment(100))
-            .setProgress(40)
-        assertFalse(isBackgroundWork(builder().setStyle(style).build(), silent = false))
+        val journey = builder().setProgress(100, 40, false).build()
+        journey.extras.putString(Notification.EXTRA_TEMPLATE, "android.app.Notification\$ProgressStyle")
+        assertFalse(isBackgroundWork(journey, silent = false))
     }
 }
