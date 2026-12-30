@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
-from=$(<windows/synced-with-commit)
+from=$(<windows/native/synced-with-commit)
 to=$(git rev-parse "${1:-origin/main}")
 version=$(git tag --merged "$to" --list 'desktop-v*' --sort=-v:refname | head -1)
 work=$(mktemp -d)
@@ -16,7 +16,7 @@ fi
 conflicts=0
 while read -r source; do
   name=$(basename "$source")
-  target=windows/engine/src/${name/#main.rs/lib.rs}
+  target=windows/native/engine/src/${name/#main.rs/lib.rs}
   if [[ ! -f $target ]]; then
     echo "by hand  $source has no counterpart in the native app"
     continue
@@ -32,11 +32,11 @@ while read -r source; do
 done < <(git diff --name-only "$from" "$to" -- desktop/app/src)
 
 echo
-echo "Screens changed in the current app, to repeat in windows/app and windows/engine/src/ui:"
+echo "Screens changed in the current app, to repeat in windows/native/app and windows/native/engine/src/ui:"
 git diff --stat "$from" "$to" -- desktop/app/ui
 
-echo "$to" > windows/synced-with-commit
+echo "$to" > windows/native/synced-with-commit
 if [[ -n $version ]]; then
-  printf '%s' "${version#desktop-v}" > windows/synced-with-version
+  printf '%s' "${version#desktop-v}" > windows/native/synced-with-version
 fi
 exit "$conflicts"

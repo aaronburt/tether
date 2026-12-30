@@ -13,7 +13,7 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
 HERE = Path(__file__).resolve().parent
-UI = HERE.parent.parent / "desktop" / "app" / "ui"
+UI = HERE.parents[2] / "desktop" / "app" / "ui"
 OUT = HERE / "fonts"
 EM = 960
 ASCENT = 1.015

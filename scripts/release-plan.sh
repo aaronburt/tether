@@ -23,5 +23,7 @@ plan() {
 shared=(core Cargo.toml Cargo.lock ':(exclude)core/tests')
 
 plan desktop "${shared[@]}" desktop/app desktop/link/Cargo.toml desktop/link/src ':(exclude)desktop/link/src/bin'
+plan native core ':(exclude)core/tests' Cargo.toml desktop/link/Cargo.toml desktop/link/src ':(exclude)desktop/link/src/bin' \
+  windows/native ':(exclude)windows/native/README.md' ':(exclude)windows/native/check' ':(exclude)windows/native/stage' ':(exclude)windows/native/sync-from-main.sh'
 plan android "${shared[@]}" android ':(exclude)android/README.md' ':(exclude)android/app/src/androidTest'
 plan relay "${shared[@]}" ':(exclude)core/src/message.rs' ':(exclude)core/src/phone.rs' server ':(exclude)server/tests' ':(exclude)server/README.md' ':(exclude)server/compose.yaml'

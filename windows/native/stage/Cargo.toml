@@ -9,10 +9,10 @@ axum = "0.8"
 futures-util = { version = "0.3", features = ["sink"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
-tether-core = { path = "../../core" }
-tether-link = { path = "../../desktop/link" }
+tether-core = { path = "../../../core" }
+tether-link = { path = "../../../desktop/link" }
 tether-native-engine = { path = "../engine" }
-tether-relay = { path = "../../server" }
+tether-relay = { path = "../../../server" }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tokio-tungstenite = "0.30"

@@ -168,9 +168,9 @@ function Start-Stage($Program, $Out, $Extra) {
     $stage
 }
 
-function Start-Native($Target, $Out, $Name, $Account = 'stage') {
+function Start-Native($Program, $Out, $Name, $Account = 'stage') {
     $env:RUST_BACKTRACE = '1'
-    Start-Process "$Target/release/tether-native.exe" '--profile', $Account -PassThru -NoNewWindow `
+    Start-Process $Program '--profile', $Account -PassThru -NoNewWindow `
         -RedirectStandardError "$Out/$Name-errors.txt" -RedirectStandardOutput "$Out/$Name-output.txt"
 }
 

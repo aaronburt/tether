@@ -1,8 +1,32 @@
 # Tether for Windows, native
 
-A WinUI 3 version of the [Windows app](../desktop/README.md), kept on its own
-branch. It is a trial: it is not merged into `main`, not released, and does not
-update itself.
+A WinUI 3 version of the [Windows app](../../desktop/README.md) that uses less
+memory. It is new. Both are released, and this one is meant to replace the other
+[later](../../docs/native-windows.md).
+
+## Install
+
+Download `tether-native-…-setup.exe` from the newest
+[Tether Native for Windows](https://github.com/aaronburt/tether/releases?q=native-v&expanded=true)
+release and run it. It needs 64-bit Windows 10 version 1809 or later and no
+administrator rights. It is not code signed, so Windows asks you to confirm.
+
+It installs beside Tether and changes nothing there. Pair it with its own setup
+key, like another PC. If both run, both show each notification.
+
+## Update
+
+It does not update itself yet. Run a newer installer: it closes the app, replaces
+it and keeps your pairing and settings. Its own version is under
+**Settings → About**, with the version of the Windows app that it matches.
+
+## Uninstall
+
+Unpair in **Settings** first if you are not coming back, then remove Tether Native
+under **Settings → Apps** in Windows. Removing it alone keeps the pairing and
+settings, so installing it again carries on where you were.
+
+## How it is made
 
 It is written in Rust with Microsoft's preview
 [windows-reactor](https://github.com/microsoft/windows-rs/tree/master/crates/libs/reactor)
@@ -14,14 +38,15 @@ encryption and messages are the same code as in the current app.
 | `engine/` | Connection, state, notifications, tray and settings logic, with no window. Ported from `desktop/app/src` and `desktop/app/ui` |
 | `app/` | The WinUI 3 window |
 | `stage/` | A local relay and a pretend phone, for trying the app without a real one |
-| `check/` | Scripts that picture every screen and compare memory with the released app |
+| `installer/` | The installer, made with NSIS |
+| `check/` | Scripts that try the installer, picture every screen and compare memory with the released app |
 
 ## Build and run
 
 On Windows with Rust and Git Bash:
 
 ```
-cd windows
+cd windows/native
 ./fetch-reactor.sh
 cargo run --release -p tether-native
 ```
@@ -29,6 +54,10 @@ cargo run --release -p tether-native
 `fetch-reactor.sh` downloads the pinned library source into `.reactor/`. The
 build also downloads the Windows App SDK runtime and puts it next to the program
 in `target/release`, so nothing else needs installing.
+
+`installer/build.sh 0.0` packs that folder into
+`target/installer/tether-native-0.0-setup.exe`. Set `TETHER_VERSION` while
+building to change the version the app shows.
 
 To try it with pretend content, run the stage in one terminal and the app in
 another:
@@ -49,8 +78,8 @@ be type-checked with
 
 ## Separate from the installed app
 
-It is called Tether Native and has its own Credential Manager entry, settings,
-cache, startup entry and pop-up identity. Pair it as another PC. `--profile NAME`
+It is called Tether Native and has its own folder, Credential Manager entry,
+settings, cache, startup entry and pop-up identity. `--profile NAME`
 gives each name its own set, so test pairings never touch a real one. A test in
 `engine/src/host.rs` checks this.
 
@@ -65,7 +94,7 @@ GitHub Windows machine on 2026-12-30:
 | Tether Native | 30 MB in 1 process | 29 MB |
 
 After opening every screen, the map, the photos and the live phone screen, the
-native app holds 47 MB, and 43 MB in the tray. Each workflow run measures this
+native app holds 47 MB, and 43 MB in the tray. The nightly run measures this
 again and attaches `memory.txt`.
 
 ## Keep up with the current app
@@ -74,17 +103,22 @@ again and attaches `memory.txt`.
 
 ```
 git fetch origin main
-git merge origin/main
-./windows/sync-from-main.sh
+./windows/native/sync-from-main.sh
 ```
 
 The script merges changes in `desktop/app/src` into `engine/src` and lists
 changed screen files, which have to be repeated by hand. After a change to the
 fonts or symbols, run `app/build-fonts.py`.
 
-## Checks
+## Checks and releases
 
-The [Native Windows app](../.github/workflows/native.yml) workflow runs only for
-changes in this folder. It checks and tests the code, pictures each screen in
-dark and light, and measures memory beside the released app. The pictures and
-the built program are attached to each run.
+[Its jobs](../../.github/workflows/native.yml) run in CI for changes to this
+folder, `core/` or `desktop/link/`. They check and test the code, build the
+installer, and on Windows install it beside the released app, upgrade it while it
+runs, remove it and install it again, checking that the pairing stays and that the
+released app is untouched. Then they picture each screen of the installed app in
+dark and light. The pictures and the installer are attached to each run.
+
+A merge into `main` that changes the app releases it as `native-v0.N`, with a
+number of its own. It never writes to `desktop-updates`, which installed copies
+of the current app read.

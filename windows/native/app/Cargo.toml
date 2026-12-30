@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-tether-core = { path = "../../core" }
+tether-core = { path = "../../../core" }
 tether-native-engine = { path = "../engine" }
 windows-reactor = { path = "../.reactor/crates/libs/reactor" }
 windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell"] }

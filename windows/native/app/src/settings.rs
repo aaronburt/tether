@@ -500,14 +500,15 @@ impl Window {
             vec![
                 parts::strong(
                     format!(
-                        "{}, matching Tether {}",
+                        "{} {}, matching Tether {}",
                         self.session.app.identity().name,
+                        env!("TETHER_VERSION"),
                         state.version
                     ),
                     p.ink,
                 )
                 .into(),
-                parts::note("Closing the window leaves Tether in the tray. This test version does not update itself.", p.soft).into(),
+                parts::note("Closing the window leaves Tether in the tray. This app does not update itself yet.", p.soft).into(),
             ],
             parts::nothing(),
         );

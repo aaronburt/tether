@@ -1,0 +1,129 @@
+Unicode true
+!include MUI2.nsh
+!include LogicLib.nsh
+!include WinVer.nsh
+!include x64.nsh
+
+!define NAME "Tether Native"
+!define ID "dev.tether.native"
+!define PROGRAM "tether-native.exe"
+!define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
+!define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
+!define MESSAGE_WINDOWS -3
+!define QUIT 0x8003
+!define PROCESS_ACCESS 0x00100001
+
+Name "${NAME}"
+OutFile "${OUT}"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+ManifestDPIAware true
+VIProductVersion "${VERSION}.0.0"
+VIAddVersionKey ProductName "${NAME}"
+VIAddVersionKey ProductVersion "${VERSION}"
+VIAddVersionKey FileVersion "${VERSION}"
+VIAddVersionKey FileDescription "${NAME} installer"
+VIAddVersionKey LegalCopyright ""
+
+!define MUI_ICON "app/icons/icon.ico"
+!define MUI_UNICON "app/icons/icon.ico"
+!define MUI_WELCOMEPAGE_TEXT "This installs ${NAME} ${VERSION} for your Windows account.$\r$\n$\r$\nIt runs beside Tether and does not change it. If ${NAME} is open, it closes first."
+!define MUI_FINISHPAGE_RUN "$INSTDIR\${PROGRAM}"
+!define MUI_FINISHPAGE_RUN_TEXT "Open ${NAME}"
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE English
+
+!macro CLOSE_RUNNING
+  System::Call 'user32::FindWindowExW(p ${MESSAGE_WINDOWS}, p 0, w "TetherNativeEvents", w "${ID}") p .r0'
+  ${If} $0 P<> 0
+    System::Call 'user32::GetWindowThreadProcessId(p r0, *i .r1)'
+    System::Call 'kernel32::OpenProcess(i ${PROCESS_ACCESS}, i 0, i r1) p .r2'
+    System::Call 'user32::PostMessageW(p r0, i ${QUIT}, p 0, p 0)'
+    System::Call 'kernel32::WaitForSingleObject(p r2, i 5000) i .r3'
+    ${If} $3 <> 0
+      System::Call 'kernel32::TerminateProcess(p r2, i 1)'
+      System::Call 'kernel32::WaitForSingleObject(p r2, i 5000)'
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r2)'
+  ${EndIf}
+!macroend
+
+!macro CHOOSE_FOLDER
+  SetRegView 64
+  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${NAME}"
+!macroend
+
+Function .onInit
+  ${IfNot} ${RunningX64}
+  ${OrIfNot} ${AtLeastWin10}
+  ${OrIfNot} ${AtLeastBuild} 17763
+    MessageBox MB_ICONSTOP "${NAME} needs 64-bit Windows 10 version 1809 or later." /SD IDOK
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
+  !insertmacro CHOOSE_FOLDER
+FunctionEnd
+
+Function un.onInit
+  !insertmacro CHOOSE_FOLDER
+FunctionEnd
+
+Section
+  !insertmacro CLOSE_RUNNING
+  RMDir /r "$INSTDIR.old"
+  ${If} ${FileExists} "$INSTDIR\*"
+    ClearErrors
+    Rename "$INSTDIR" "$INSTDIR.old"
+    ${If} ${Errors}
+      MessageBox MB_ICONSTOP "${NAME} is still in use. Quit it from the tray and run this again." /SD IDOK
+      SetErrorLevel 1
+      Quit
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+  SetOutPath "$INSTDIR"
+  SetOverwrite try
+  File /r "${FILES}\*"
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  ${If} ${Errors}
+    SetOutPath "$TEMP"
+    RMDir /r "$INSTDIR"
+    Rename "$INSTDIR.old" "$INSTDIR"
+    MessageBox MB_ICONSTOP "${NAME} could not be copied to $INSTDIR." /SD IDOK
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
+  RMDir /r "$INSTDIR.old"
+  CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${PROGRAM}"
+
+  ReadRegStr $0 HKCU "${RUN}" "${NAME}"
+  ${If} $0 != ""
+    WriteRegStr HKCU "${RUN}" "${NAME}" '"$INSTDIR\${PROGRAM}" --minimized'
+  ${EndIf}
+
+  WriteRegStr HKCU "${UNINSTALL}" DisplayName "${NAME}"
+  WriteRegStr HKCU "${UNINSTALL}" DisplayVersion "${VERSION}"
+  WriteRegStr HKCU "${UNINSTALL}" DisplayIcon "$INSTDIR\${PROGRAM}"
+  WriteRegStr HKCU "${UNINSTALL}" Publisher "Tether"
+  WriteRegStr HKCU "${UNINSTALL}" URLInfoAbout "https://github.com/aaronburt/tether"
+  WriteRegStr HKCU "${UNINSTALL}" InstallLocation "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTALL}" UninstallString '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKCU "${UNINSTALL}" QuietUninstallString '"$INSTDIR\uninstall.exe" /S'
+  WriteRegDWORD HKCU "${UNINSTALL}" NoModify 1
+  WriteRegDWORD HKCU "${UNINSTALL}" NoRepair 1
+  SectionGetSize 0 $0
+  WriteRegDWORD HKCU "${UNINSTALL}" EstimatedSize $0
+SectionEnd
+
+Section Uninstall
+  !insertmacro CLOSE_RUNNING
+  RMDir /r "$INSTDIR"
+  Delete "$SMPROGRAMS\${NAME}.lnk"
+  DeleteRegValue HKCU "${RUN}" "${NAME}"
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\${ID}"
+  DeleteRegKey HKCU "${UNINSTALL}"
+SectionEnd

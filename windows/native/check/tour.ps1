@@ -1,9 +1,10 @@
-param([Parameter(Mandatory)][string]$Out)
+param([Parameter(Mandatory)][string]$Out, [string]$App = "$PSScriptRoot/../target/release/tether-native.exe")
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/tools.ps1"
 New-Item $Out -ItemType Directory -Force | Out-Null
 $Out = (Resolve-Path $Out).Path
 $target = (Resolve-Path "$PSScriptRoot/../target").Path
+$App = (Resolve-Path $App).Path
 $failures = @()
 $results = @()
 
@@ -11,7 +12,7 @@ $stage = Start-Stage "$target/debug/tether-native-stage.exe" $Out
 try {
     foreach ($look in 'dark', 'light') {
         Set-Dark ($look -eq 'dark')
-        $process = Start-Native $target $Out "tour-$look"
+        $process = Start-Native $App $Out "tour-$look"
         try {
             $window = Wait-Window $process
             Start-Sleep -Seconds 5
@@ -77,7 +78,7 @@ try {
             [void][Desktop]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
             Start-Sleep -Seconds 5
             $results += Measure-App 'native' "then in the tray, $look" $process
-            $second = Start-Native $target $Out "again-$look"
+            $second = Start-Native $App $Out "again-$look"
             $window = Wait-Window $process
             if (-not $second.WaitForExit(10000)) { throw 'A second copy kept running.' }
             Start-Sleep -Seconds 2
@@ -96,7 +97,7 @@ try {
 
     Set-DisplayResolution -Width 1920 -Height 1080 -Force
     Start-Sleep -Seconds 3
-    $process = Start-Native $target $Out 'wide'
+    $process = Start-Native $App $Out 'wide'
     try {
         $window = Wait-Window $process
         Start-Sleep -Seconds 5
@@ -137,7 +138,7 @@ try {
         Start-Sleep -Seconds 1
     }
 
-    $process = Start-Native $target $Out 'untrusted' 'fresh'
+    $process = Start-Native $App $Out 'untrusted' 'fresh'
     try {
         $window = Wait-Window $process
         Start-Sleep -Seconds 3
@@ -158,7 +159,7 @@ try {
 
     Send-Cue 'certificate' | Set-Content "$target/stage-certificate.pem"
     $env:SSL_CERT_FILE = "$target/stage-certificate.pem"
-    $process = Start-Native $target $Out 'pairing' 'fresh'
+    $process = Start-Native $App $Out 'pairing' 'fresh'
     try {
         $window = Wait-Window $process
         Start-Sleep -Seconds 3

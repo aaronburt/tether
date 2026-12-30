@@ -5,21 +5,28 @@ use windows::Win32::{
     System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
     UI::Shell::{ITaskbarList2, TaskbarList},
 };
-use windows_sys::Win32::{
-    Foundation::{GlobalFree, HWND, RECT},
-    Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
-    System::{
-        DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
-        Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
-        Ole::CF_UNICODETEXT,
+use windows_sys::{
+    Win32::{
+        Foundation::{GlobalFree, HWND, RECT},
+        Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        },
+        System::{
+            DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
+            Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
+            Ole::CF_UNICODETEXT,
+        },
+        UI::WindowsAndMessaging::{
+            GWL_STYLE, GetWindowLongPtrW, GetWindowPlacement, HWND_NOTOPMOST, HWND_TOPMOST,
+            RemovePropW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+            SWP_NOSIZE, SWP_NOZORDER, SetPropW, SetWindowLongPtrW, SetWindowPlacement,
+            SetWindowPos, WINDOWPLACEMENT, WS_OVERLAPPEDWINDOW,
+        },
     },
-    UI::WindowsAndMessaging::{
-        GWL_STYLE, GetWindowLongPtrW, GetWindowPlacement, HWND_NOTOPMOST, HWND_TOPMOST,
-        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-        SetWindowLongPtrW, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WS_OVERLAPPEDWINDOW,
-    },
+    w,
 };
 
+const KEEP_TASKBAR: *const u16 = w!("NonRudeHWND");
 const COPY_FAILED: &str = "Could not copy that. Try again.";
 
 pub fn copy(text: &str) -> Result<(), String> {
@@ -72,6 +79,7 @@ pub struct FullScreen {
     window: usize,
     style: isize,
     placement: WINDOWPLACEMENT,
+    keeps_taskbar: usize,
 }
 
 impl FullScreen {
@@ -114,6 +122,7 @@ impl FullScreen {
                 window,
                 style,
                 placement,
+                keeps_taskbar: RemovePropW(handle, KEEP_TASKBAR) as usize,
             };
             cover_taskbar(window, true).map_err(|_| FAILED)?;
             Ok(entered)
@@ -130,6 +139,9 @@ impl Drop for FullScreen {
             SetWindowLongPtrW(handle, GWL_STYLE, self.style);
             SetWindowPlacement(handle, &self.placement);
             SetWindowPos(handle, null_mut(), 0, 0, 0, 0, flags);
+            if self.keeps_taskbar != 0 {
+                SetPropW(handle, KEEP_TASKBAR, self.keeps_taskbar as _);
+            }
         }
     }
 }

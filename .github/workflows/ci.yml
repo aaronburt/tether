@@ -29,6 +29,8 @@ jobs:
       android_version: ${{ steps.plan.outputs.android_version }}
       android_code: ${{ steps.plan.outputs.android_code }}
       android_release: ${{ steps.plan.outputs.android_release }}
+      native_version: ${{ steps.plan.outputs.native_version }}
+      native_release: ${{ steps.plan.outputs.native_release }}
       relay_version: ${{ steps.plan.outputs.relay_version }}
       relay_release: ${{ steps.plan.outputs.relay_release }}
       agent_version: ${{ steps.agent.outputs.agent_version }}
@@ -51,6 +53,7 @@ jobs:
     outputs:
       desktop: ${{ steps.filter.outputs.desktop }}
       desktop_update: ${{ steps.filter.outputs.desktop_update }}
+      native: ${{ steps.filter.outputs.native }}
       relay: ${{ steps.filter.outputs.relay }}
       android: ${{ steps.filter.outputs.android }}
       e2e: ${{ steps.filter.outputs.e2e }}
@@ -68,6 +71,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           desktop=false
+          native=false
           relay=false
           android=false
           e2e=false
@@ -102,6 +106,7 @@ jobs:
                   ;;
                 desktop/link/*)
                   desktop=true
+                  native=true
                   relay=true
                   android=true
                   e2e=true
@@ -109,6 +114,9 @@ jobs:
                   ;;
                 desktop/*|scripts/update-test.sh|scripts/release-desktop.sh)
                   desktop=true
+                  ;;
+                windows/native/*|.github/workflows/native.yml)
+                  native=true
                   ;;
                 server/*|android/*|scripts/device-test.sh)
                   relay=true
@@ -121,6 +129,7 @@ jobs:
 
           if [ "$all" = true ]; then
             desktop=true
+            native=true
             relay=true
             android=true
             e2e=true
@@ -151,6 +160,7 @@ jobs:
           {
             echo "desktop=$desktop"
             echo "desktop_update=$desktop_update"
+            echo "native=$native"
             echo "relay=$relay"
             echo "android=$android"
             echo "e2e=$e2e"
@@ -293,6 +303,16 @@ jobs:
       - name: Update an installed app with genuine, altered and replayed releases
         shell: bash
         run: scripts/update-test.sh ${{ matrix.installer }}
+
+  native:
+    name: Native Windows app
+    needs: [plan, changes]
+    if: >-
+      needs.changes.outputs.native == 'true' &&
+      (github.event_name != 'push' || needs.plan.outputs.native_release == 'true')
+    uses: ./.github/workflows/native.yml
+    with:
+      version: ${{ needs.plan.outputs.native_version }}
 
   relay-image:
     name: Relay container starts and issues a setup key
@@ -571,7 +591,7 @@ jobs:
   gate:
     name: All required checks passed
     if: always()
-    needs: [plan, changes, core, fuzz, desktop-tests, desktop-installer, desktop-update, relay-image, agent-image, android-build, android-emulator-build, android-device]
+    needs: [plan, changes, core, fuzz, desktop-tests, desktop-installer, desktop-update, native, relay-image, agent-image, android-build, android-emulator-build, android-device]
     runs-on: ubuntu-latest
     steps:
       - name: Verify required and affected jobs succeeded
@@ -586,6 +606,8 @@ jobs:
           DESKTOP_UPDATE: ${{ needs.desktop-update.result }}
           DESKTOP_WANTED: ${{ needs.changes.outputs.desktop }}
           DESKTOP_UPDATE_WANTED: ${{ needs.changes.outputs.desktop_update }}
+          NATIVE: ${{ needs.native.result }}
+          NATIVE_WANTED: ${{ needs.changes.outputs.native == 'true' && (github.event_name != 'push' || needs.plan.outputs.native_release == 'true') }}
           RELAY_IMAGE: ${{ needs.relay-image.result }}
           RELAY_WANTED: ${{ needs.changes.outputs.relay }}
           AGENT_IMAGE: ${{ needs.agent-image.result }}
@@ -626,6 +648,7 @@ jobs:
           require_if desktop-tests "$DESKTOP_WANTED" "$DESKTOP_TESTS"
           require_if desktop-installer "$DESKTOP_WANTED" "$DESKTOP_INSTALLER"
           require_if desktop-update "$DESKTOP_UPDATE_WANTED" "$DESKTOP_UPDATE"
+          require_if native "$NATIVE_WANTED" "$NATIVE"
           require_if relay-image "$RELAY_WANTED" "$RELAY_IMAGE"
           require_if agent-image "$AGENT_WANTED" "$AGENT_IMAGE"
           require_if android-build "$ANDROID_WANTED" "$ANDROID_BUILD"
@@ -697,6 +720,30 @@ jobs:
           mv android/app-release.apk "android/tether-$VERSION.apk"
           gh release create "android-v$VERSION" "android/tether-$VERSION.apk" \
             --target "$GITHUB_SHA" --title "Tether for Android $VERSION" --generate-notes
+
+  release-native:
+    name: Release the native Windows app
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.plan.outputs.native_release == 'true' &&
+      needs.gate.result == 'success'
+    needs: [plan, gate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.plan.outputs.native_version }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: tether-native-installer
+      - run: |
+          gh release view "native-v$VERSION" > /dev/null 2>&1 && exit 0
+          gh release create "native-v$VERSION" "tether-native-$VERSION-setup.exe" \
+            --target "$GITHUB_SHA" --latest=false --title "Tether Native for Windows $VERSION" \
+            --notes "Runs beside Tether for Windows and does not replace it. It does not update itself: to update, run a newer installer. Guide: https://github.com/$GH_REPO/tree/main/windows/native#install"
 
   publish-relay:
     name: Publish the relay image

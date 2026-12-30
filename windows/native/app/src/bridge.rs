@@ -26,6 +26,7 @@ use windows_sys::{
 
 const WAKE: u32 = WM_APP + 1;
 const SHOW: u32 = WM_APP + 2;
+const QUIT: u32 = WM_APP + 3;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Signal {
@@ -83,6 +84,10 @@ fn tell(signal: Signal) {
 unsafe extern "system" fn receive(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if message == SHOW {
         tell(Signal::Engine(Event::Show));
+        return 0;
+    }
+    if message == QUIT {
+        tell(Signal::Engine(Event::Quit));
         return 0;
     }
     if message != WAKE {
