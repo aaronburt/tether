@@ -56,8 +56,9 @@ A service such as the [Home Assistant agent](../agent/README.md) pairs exactly
 like a desktop: from its own setup key, with its own channel, keys and QR code.
 Its `welcome` also carries `name:<display name>` (at most 27 bytes, no control
 characters), which the phone shows for that pairing until the user renames it.
-It only asks for the features it uses (`calls`, `ring`, `location`, `dnd`). No
-service-specific behaviour is in the phone, the desktop or the relay.
+It only asks for the features it uses (`calls`, `phone-status`, `ring`,
+`location`, `dnd`). No service-specific behaviour is in the phone, the desktop
+or the relay.
 
 ## Managing devices
 
@@ -224,7 +225,8 @@ When both peers negotiate `"phone-status"` in `hello` and `welcome`, the phone
 sends its latest `phone.status` after connecting and whenever a reading changes.
 Each update replaces the previous one. It needs no acknowledgement or retry
 queue. Each PC keeps the readings in memory and clears them on disconnect.
-The Home Assistant agent does not request this feature. Older peers can
+The Home Assistant agent publishes only `battery` and `power`, never the name or
+network, and keeps the last reading while the phone is away. Older peers can
 continue to use version 1 without it.
 
 | Field in `status` | Value |

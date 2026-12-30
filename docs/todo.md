@@ -102,6 +102,7 @@ What it needs before it can replace the current app is in
 | --- | --- | --- |
 | The agent pairs from a setup key and publishes the phone over MQTT | Done | CI tests it against a relay and the phone's core; verified by owner on real hardware, 2026-12-30 |
 | **Auto pull location** keeps the Location tracker current on a schedule | Partly | Built. CI tests it against a relay and the phone's core; not yet tried with a real phone |
+| **Battery** and **Charging** entities | Partly | Built. CI tests them against a relay and the phone's core; not yet tried with a real phone |
 | On Home Assistant OS with Mosquitto, the app installs, pairs with a real phone and its entities work | Done | Verified by owner on real hardware, 2026-12-30 |
 
 ## Managing devices from the web

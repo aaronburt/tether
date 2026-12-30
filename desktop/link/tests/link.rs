@@ -871,11 +871,11 @@ async fn desktop_only_reports_negotiated_phone_status_and_does_not_ack_it() {
 }
 
 #[tokio::test]
-async fn service_does_not_request_phone_status() {
+async fn a_service_gets_the_phone_status_but_not_media() {
     let network = Network::start().await;
     let pairing = Pairing::create(&network.key()).await.unwrap();
     let (sender, updates) = mpsc::channel(16);
-    let _service = Running {
+    let mut service = Running {
         updates,
         task: tokio::spawn(run_service(
             "Agent",
@@ -885,14 +885,25 @@ async fn service_does_not_request_phone_status() {
         )),
     };
     let keys = KeyPair::generate().unwrap();
-    let (_, welcome) = RawPhone::connect(
-        &pairing,
-        &keys,
-        vec![PHONE_STATUS.into(), CALLS.into(), tether_core::MEDIA.into()],
-    )
-    .await;
+    let offered = [CALLS, PHONE_STATUS, tether_core::MEDIA].map(String::from);
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, offered.to_vec()).await;
     assert!(matches!(welcome, Message::Welcome { features, .. }
-        if features.contains(&CALLS.to_string()) && !features.contains(&PHONE_STATUS.to_string()) && !features.contains(&tether_core::MEDIA.to_string())));
+        if features == [CALLS, PHONE_STATUS, "name:Agent"]));
+    let reading = PhoneStatus {
+        name: "Example phone".into(),
+        battery: Some(64),
+        power: PowerState::OnBattery,
+        network: PhoneNetwork::Wifi,
+    };
+    let message = Message::phone_status(reading.clone()).unwrap();
+    let frame = phone.session.send(&message).unwrap();
+    phone.socket.send(Frame::binary(frame)).await.unwrap();
+    loop {
+        if let Update::PhoneStatus(status) = service.next().await {
+            assert_eq!(status, reading);
+            break;
+        }
+    }
 }
 
 #[tokio::test]

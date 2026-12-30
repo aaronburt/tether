@@ -415,7 +415,7 @@ impl Kind {
                 CALL_CONTROL,
                 SCREEN_TYPING,
             ],
-            Self::Service(_) => &[CALLS, RING, LOCATION, DND],
+            Self::Service(_) => &[CALLS, PHONE_STATUS, RING, LOCATION, DND],
         }
     }
 }
