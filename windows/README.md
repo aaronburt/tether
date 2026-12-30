@@ -50,6 +50,18 @@ cache, startup entry and pop-up identity. Pair it as another PC. `--profile NAME
 gives each name its own set, so test pairings never touch a real one. A test in
 `engine/src/host.rs` checks this.
 
+## Memory
+
+Private memory as Task Manager shows it, with the same pretend phone on the same
+GitHub Windows machine on 2026-12-30:
+
+| App | Window open | In the tray |
+| --- | --- | --- |
+| Tether 0.33 | 78 MB in 7 processes | 79 MB |
+| Tether Native | 30 MB in 1 process | 29 MB |
+
+Each workflow run measures this again and attaches `memory.txt`.
+
 ## Keep up with the current app
 
 `synced-with-commit` holds the commit of `main` that this version matches.

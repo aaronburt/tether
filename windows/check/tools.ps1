@@ -65,7 +65,13 @@ function Save-Window($Window, $Path) {
 
 function Find-Part($Window, $Id, $Seconds = 5) {
     $root = [Windows.Automation.AutomationElement]::FromHandle($Window)
-    $wanted = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
+    $by = [Windows.Automation.AutomationElement]::AutomationIdProperty
+    $value = $Id
+    if ($Id.StartsWith('=')) {
+        $by = [Windows.Automation.AutomationElement]::NameProperty
+        $value = $Id.Substring(1)
+    }
+    $wanted = [Windows.Automation.PropertyCondition]::new($by, $value)
     $until = (Get-Date).AddSeconds($Seconds)
     do {
         $part = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $wanted)
@@ -79,6 +85,24 @@ function Press-Part($Window, $Id) {
     $part = Find-Part $Window $Id
     $part.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     Start-Sleep -Milliseconds 600
+}
+
+function Write-Part($Window, $Id, $Text) {
+    $part = Find-Part $Window $Id
+    $part.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Text)
+    Start-Sleep -Milliseconds 400
+}
+
+function Show-Part($Window, $Id) {
+    $part = Find-Part $Window $Id
+    $part.GetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView()
+    Start-Sleep -Milliseconds 400
+}
+
+function Send-Cue($Name) {
+    $answer = Invoke-RestMethod "http://127.0.0.1:47800/stage/$Name" -TimeoutSec 10
+    Start-Sleep -Seconds 1
+    $answer
 }
 
 function Get-Family($Id) {
@@ -133,9 +157,9 @@ function Start-Stage($Program, $Out, $Extra) {
     $stage
 }
 
-function Start-Native($Target, $Out, $Name) {
+function Start-Native($Target, $Out, $Name, $Account = 'stage') {
     $env:RUST_BACKTRACE = '1'
-    Start-Process "$Target/release/tether-native.exe" '--profile', 'stage' -PassThru -NoNewWindow `
+    Start-Process "$Target/release/tether-native.exe" '--profile', $Account -PassThru -NoNewWindow `
         -RedirectStandardError "$Out/$Name-errors.txt" -RedirectStandardOutput "$Out/$Name-output.txt"
 }
 

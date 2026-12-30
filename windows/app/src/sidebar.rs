@@ -63,7 +63,7 @@ impl Window {
                         ScrollViewer::new()
                             .grid_row(1)
                             .content(self.places(ctx, collapsed)),
-                        parts::down(gap.min(12.0))
+                        parts::down(gap - 4.0)
                             .grid_row(2)
                             .children((self.media(ctx, collapsed), self.tools(ctx, collapsed))),
                     )),
@@ -89,7 +89,9 @@ impl Window {
         };
         let current = self.section() == Section::Settings;
         let looks = ["", "PointerOver", "Pressed"].into_iter().fold(
-            ResourceOverrides::new().set("ControlCornerRadius", CornerRadius::uniform(20.0)),
+            ResourceOverrides::new()
+                .set("ControlCornerRadius", CornerRadius::uniform(20.0))
+                .set("ButtonBorderThemeThickness", Thickness::uniform(0.0)),
             |looks, state| {
                 looks
                     .set(format!("ButtonBackground{state}"), back)
@@ -119,9 +121,9 @@ impl Window {
                     .content(parts::icon(glyphs::PHONE, 18.0, ink))
                     .tooltip(summary(state)),
                 Border::new()
-                    .width(14.0)
-                    .height(14.0)
-                    .corner_radius(7.0)
+                    .width(12.0)
+                    .height(12.0)
+                    .corner_radius(6.0)
                     .background(dot)
                     .border_brush(p.bg)
                     .border_thickness(2.0)
@@ -175,7 +177,7 @@ impl Window {
                 "phone",
                 Grid::new()
                     .columns([GridLength::Auto, GridLength::STAR])
-                    .column_spacing(12.0)
+                    .column_spacing(gap.min(12.0))
                     .children((
                         self.avatar(ctx),
                         parts::down(0.0)
@@ -460,6 +462,7 @@ impl Window {
             .resource_overrides(
                 ResourceOverrides::new()
                     .set("ControlCornerRadius", CornerRadius::uniform(size / 2.0))
+                    .set("ButtonBorderThemeThickness", Thickness::uniform(0.0))
                     .set("ButtonBackgroundPointerOver", p.act)
                     .set("ButtonBackgroundPressed", p.act)
                     .set("ButtonBackgroundDisabled", p.act),
@@ -475,7 +478,11 @@ impl Window {
         if collapsed {
             return play;
         }
-        let cover_size = if self.short() { 32.0 } else { 40.0 };
+        let (cover_size, title_line, below_line) = if self.short() {
+            (32.0, 16.0, 16.0)
+        } else {
+            (40.0, 20.0, 18.0)
+        };
         let cover: View = match text::artwork(media.artwork.as_deref()) {
             Some(png) => Image::new()
                 .source_data(EncodedImage::new(Arc::<[u8]>::from(png)))
@@ -502,8 +509,9 @@ impl Window {
                                 .grid_column(1)
                                 .vertical_alignment(VerticalAlignment::Center)
                                 .children((
-                                    parts::strong(title, p.ink),
+                                    parts::strong(title, p.ink).line_height(title_line),
                                     parts::note(&below, p.soft)
+                                        .line_height(below_line)
                                         .text_wrapping(TextWrapping::NoWrap)
                                         .text_trimming(TextTrimming::CharacterEllipsis),
                                 )),
@@ -539,6 +547,13 @@ impl Window {
         let settings = self.section() == Section::Settings;
         let tool = |glyph, on: bool, name: &str, id: &str, message| -> View {
             parts::icon_button(p, glyph, 36.0, name, true)
+                .height(if !self.short() {
+                    36.0
+                } else if collapsed {
+                    30.0
+                } else {
+                    32.0
+                })
                 .background(if on { p.sel } else { CLEAR })
                 .horizontal_alignment(HorizontalAlignment::Center)
                 .automation_id(id)
@@ -596,7 +611,12 @@ impl Window {
         Border::new()
             .border_brush(p.line)
             .border_thickness(Thickness::new(0.0, 1.0, 0.0, 0.0))
-            .padding(Thickness::new(0.0, 8.0, 0.0, 0.0))
+            .padding(Thickness::new(
+                0.0,
+                if self.short() { 4.0 } else { 8.0 },
+                0.0,
+                0.0,
+            ))
             .content(content)
             .into()
     }

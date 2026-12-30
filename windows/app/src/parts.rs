@@ -86,6 +86,10 @@ pub fn when(shown: bool, view: impl FnOnce() -> View) -> View {
     if shown { view() } else { nothing() }
 }
 
+pub fn shown<const N: usize>(views: [Option<View>; N]) -> Vec<View> {
+    views.into_iter().flatten().collect()
+}
+
 pub fn card(p: &Palette) -> Border {
     Border::new()
         .background(p.card)
@@ -141,6 +145,10 @@ pub fn bare_button(p: &Palette, kind: Kind, enabled: bool) -> Button {
     let (back, over, edge, _) = dressed(p, kind);
     let mut looks = ResourceOverrides::new()
         .set("ControlCornerRadius", CornerRadius::uniform(4.0))
+        .set(
+            "ButtonBorderThemeThickness",
+            Thickness::uniform(if kind == Kind::Quiet { 1.0 } else { 0.0 }),
+        )
         .set("ButtonBackgroundPointerOver", over)
         .set("ButtonBackgroundPressed", over)
         .set("ButtonBackgroundDisabled", back);

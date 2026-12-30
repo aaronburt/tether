@@ -10,7 +10,7 @@ pub fn when(milliseconds: i64, now: i64) -> String {
     if today {
         time
     } else {
-        format!("{}, {time}", date(&moment, "d MMM"))
+        format!("{}, {time}", date(&moment, &day_picture()))
     }
 }
 
@@ -24,7 +24,9 @@ pub fn full(milliseconds: i64) -> String {
 #[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::{FILETIME, SYSTEMTIME},
-    Globalization::{GetDateFormatEx, GetTimeFormatEx, TIME_NOSECONDS},
+    Globalization::{
+        GetDateFormatEx, GetLocaleInfoEx, GetTimeFormatEx, LOCALE_SMONTHDAY, LOCALE_SSHORTTIME,
+    },
     System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
 };
 
@@ -48,14 +50,57 @@ fn local(milliseconds: i64) -> Option<SYSTEMTIME> {
 const EPOCH: i64 = 116_444_736_000_000_000;
 
 #[cfg(windows)]
+fn setting(kind: u32) -> String {
+    let mut text = [0u16; 96];
+    let length =
+        unsafe { GetLocaleInfoEx(std::ptr::null(), kind, text.as_mut_ptr(), text.len() as i32) };
+    finish(&text, length)
+}
+
+#[cfg(windows)]
+fn day_picture() -> String {
+    let picture = short_month(&setting(LOCALE_SMONTHDAY));
+    if picture.is_empty() {
+        "d MMM".to_owned()
+    } else {
+        picture
+    }
+}
+
+#[cfg(windows)]
+fn time_picture() -> String {
+    let picture = two_digit_hour(&setting(LOCALE_SSHORTTIME));
+    if picture.is_empty() {
+        "HH:mm".to_owned()
+    } else {
+        picture
+    }
+}
+
+#[cfg(any(windows, test))]
+fn short_month(picture: &str) -> String {
+    picture.replace("MMMM", "MMM").replace("dd", "d")
+}
+
+#[cfg(any(windows, test))]
+fn two_digit_hour(picture: &str) -> String {
+    if picture.contains("hh") || picture.contains("HH") {
+        picture.to_owned()
+    } else {
+        picture.replace('h', "hh").replace('H', "HH")
+    }
+}
+
+#[cfg(windows)]
 fn time(moment: &SYSTEMTIME) -> String {
+    let picture: Vec<u16> = time_picture().encode_utf16().chain([0]).collect();
     let mut text = [0u16; 64];
     let length = unsafe {
         GetTimeFormatEx(
             std::ptr::null(),
-            TIME_NOSECONDS,
+            0,
             moment,
-            std::ptr::null(),
+            picture.as_ptr(),
             text.as_mut_ptr(),
             text.len() as i32,
         )
@@ -103,10 +148,20 @@ pub fn now() -> i64 {
         .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn hours_have_two_digits_and_months_are_short() {
+        assert_eq!(two_digit_hour("h:mm tt"), "hh:mm tt");
+        assert_eq!(two_digit_hour("H:mm"), "HH:mm");
+        assert_eq!(two_digit_hour("HH:mm"), "HH:mm");
+        assert_eq!(short_month("MMMM d"), "MMM d");
+        assert_eq!(short_month("dd MMMM"), "d MMM");
+    }
+
+    #[cfg(windows)]
     #[test]
     fn only_another_day_shows_its_date() {
         let moment = 1_767_096_000_000;

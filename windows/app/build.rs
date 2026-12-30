@@ -25,6 +25,7 @@ fn windows() {
         (Path::new("fonts"), "fonts", "ttf"),
         (licences, "fonts", "txt"),
         (Path::new("icons"), "icons", "ico"),
+        (Path::new("icons"), "icons", "png"),
     ] {
         println!("cargo::rerun-if-changed={}", from.display());
         let folder = program.join(to);

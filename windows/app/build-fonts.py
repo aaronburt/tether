@@ -16,6 +16,8 @@ HERE = Path(__file__).resolve().parent
 UI = HERE.parent.parent / "desktop" / "app" / "ui"
 OUT = HERE / "fonts"
 EM = 960
+ASCENT = 1.05
+DESCENT = 0.28
 FIRST = 0xE000
 
 
@@ -29,6 +31,15 @@ def rename(font, family):
     font["head"].macStyle = 0
     if "STAT" in font:
         del font["STAT"]
+
+
+def settle(font):
+    em = font["head"].unitsPerEm
+    ascent, descent = round(em * ASCENT), round(em * DESCENT)
+    lines, windows = font["hhea"], font["OS/2"]
+    lines.ascent, lines.descent, lines.lineGap = ascent, -descent, 0
+    windows.sTypoAscender, windows.sTypoDescender, windows.sTypoLineGap = ascent, -descent, 0
+    windows.usWinAscent, windows.usWinDescent = ascent, descent
 
 
 def text_font(prefix, subsets, weight, family, work):
@@ -45,6 +56,7 @@ def text_font(prefix, subsets, weight, family, work):
         parts.append(str(path))
     merged = Merger().merge(parts)
     rename(merged, family)
+    settle(merged)
     merged.save(OUT / f"{family.replace(' ', '')}.ttf")
 
 

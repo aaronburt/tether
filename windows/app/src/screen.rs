@@ -497,7 +497,7 @@ impl Window {
         let waiting = self.secured() && screen.status == ScreenStatus::WaitingApproval;
         let running = self.live() || waiting;
         let tell = |act| ctx.message(Message::Screen(act));
-        let mode = parts::when(ready, || {
+        let mode = ready.then(|| {
             let (glyph, name) = if self.controlling() {
                 (glyphs::POINTER, "Control on")
             } else if viewer.pan {
@@ -543,7 +543,7 @@ impl Window {
         };
         let full = viewer.full.is_some();
         self.header_with(
-            parts::nothing(),
+            None,
             glyphs::SCREEN,
             "Screen",
             mode,

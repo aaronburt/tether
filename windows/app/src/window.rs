@@ -472,23 +472,21 @@ impl Window {
                     p.blue,
                     parts::across(12.0)
                         .horizontal_alignment(HorizontalAlignment::Center)
-                        .children((
-                            parts::middle(parts::strong(heading, p.on_blue)),
-                            parts::middle(parts::text(
+                        .children(parts::shown([
+                            Some(parts::middle(parts::strong(heading, p.on_blue))),
+                            Some(parts::middle(parts::text(
                                 if caller.is_empty() {
                                     "Unknown caller"
                                 } else {
                                     &caller
                                 },
                                 p.on_blue,
-                            )),
-                            parts::when(call.can_silence && !call.silenced, || {
-                                action(Kind::Primary, "Silence", CallAction::Silence)
-                            }),
-                            parts::when(call.can_decline, || {
-                                action(Kind::Danger, "Decline", CallAction::Decline)
-                            }),
-                        ))
+                            ))),
+                            (call.can_silence && !call.silenced)
+                                .then(|| action(Kind::Primary, "Silence", CallAction::Silence)),
+                            call.can_decline
+                                .then(|| action(Kind::Danger, "Decline", CallAction::Decline)),
+                        ]))
                         .into(),
                 ),
             ));
@@ -525,19 +523,25 @@ impl Window {
     }
 
     pub fn header(&self, glyph: &str, name: &str, more: Vec<View>) -> View {
-        self.header_after(parts::nothing(), glyph, name, more)
+        self.header_after(None, glyph, name, more)
     }
 
-    pub fn header_after(&self, before: View, glyph: &str, name: &str, more: Vec<View>) -> View {
-        self.header_with(before, glyph, name, parts::nothing(), more)
+    pub fn header_after(
+        &self,
+        before: Option<View>,
+        glyph: &str,
+        name: &str,
+        more: Vec<View>,
+    ) -> View {
+        self.header_with(before, glyph, name, None, more)
     }
 
     pub fn header_with(
         &self,
-        before: View,
+        before: Option<View>,
         glyph: &str,
         name: &str,
-        after: View,
+        after: Option<View>,
         more: Vec<View>,
     ) -> View {
         let p = &self.p;
@@ -553,14 +557,17 @@ impl Window {
                     .children((
                         parts::across(12.0)
                             .vertical_alignment(VerticalAlignment::Center)
-                            .children((
+                            .children(parts::shown([
                                 before,
-                                parts::icon(glyph, 22.0, p.soft),
-                                parts::title(name, p.ink)
-                                    .vertical_alignment(VerticalAlignment::Center)
-                                    .automation_heading_level(AutomationHeadingLevel::Level1),
+                                Some(parts::icon(glyph, 22.0, p.soft).into()),
+                                Some(
+                                    parts::title(name, p.ink)
+                                        .vertical_alignment(VerticalAlignment::Center)
+                                        .automation_heading_level(AutomationHeadingLevel::Level1)
+                                        .into(),
+                                ),
                                 after,
-                            )),
+                            ])),
                         parts::across(12.0)
                             .grid_column(1)
                             .horizontal_alignment(HorizontalAlignment::Right)
@@ -929,6 +936,13 @@ impl Component for Window {
         }
         ctx.window_visuals(visuals);
         ctx.window_title(name.as_str());
+        let bar = || -> View {
+            let bar = TitleBar::new().title(name.as_str());
+            match Icon::image_uri("ms-appx:///icons/icon.png") {
+                Ok(icon) => bar.icon(icon).into(),
+                Err(_) => bar.into(),
+            }
+        };
 
         let full = self.viewer.full.is_some();
         let content = Grid::new()
@@ -942,7 +956,7 @@ impl Component for Window {
             .background(self.p.bg)
             .rows([GridLength::Auto, GridLength::Auto, GridLength::STAR])
             .children((
-                parts::when(!full, || TitleBar::new().title(name.as_str()).into()),
+                parts::when(!full, bar),
                 Border::new().grid_row(1).content(self.banner(ctx)),
                 content,
             ));

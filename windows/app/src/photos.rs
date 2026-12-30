@@ -221,7 +221,7 @@ impl Window {
                 page,
             )
         };
-        let back = parts::when(self.opened().is_some(), || {
+        let back = self.opened().is_some().then(|| {
             parts::button(p, Kind::Quiet, "Back", true)
                 .automation_id("photo-back")
                 .on_click(tell(Browsing::Close))

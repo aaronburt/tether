@@ -116,44 +116,36 @@ impl Row {
         let p = &input.look.p;
         let entry = &input.entry.item.notification;
         let titled = !entry.title.is_empty() && !input.look.private;
-        let app: View = match (input.grouped, titled) {
-            (true, _) => parts::nothing(),
-            (false, true) => parts::pill(&entry.app, p.sel, p.soft)
-                .grid_column(1)
-                .vertical_alignment(VerticalAlignment::Center)
-                .into(),
-            (false, false) => parts::strong(&entry.app, p.ink).into(),
-        };
         let time = parts::mono(&input.entry.when, p.soft)
             .vertical_alignment(VerticalAlignment::Center)
             .automation_help_text(clock::full(entry.time));
-        let title = parts::when(titled, || {
-            parts::strong(&entry.title, p.ink)
+        let name = |name: &str, width: f64| -> View {
+            parts::strong(name, p.ink)
                 .is_text_selection_enabled(true)
+                .max_width(width)
                 .into()
-        });
+        };
         if input.grouped {
-            Grid::new()
-                .columns([GridLength::Auto, GridLength::STAR])
-                .column_spacing(8.0)
-                .children((
-                    Border::new().max_width(420.0).content(title),
-                    time.grid_column(1),
-                ))
+            parts::across(8.0)
+                .children(parts::shown([
+                    titled.then(|| name(&entry.title, 420.0)),
+                    Some(time.into()),
+                ]))
                 .into()
         } else {
             Grid::new()
-                .columns([
-                    GridLength::Auto,
-                    GridLength::Auto,
-                    GridLength::STAR,
-                    GridLength::Auto,
-                ])
+                .columns([GridLength::STAR, GridLength::Auto])
                 .column_spacing(8.0)
                 .children((
-                    Border::new().max_width(360.0).content(title),
-                    app,
-                    time.grid_column(3),
+                    parts::across(8.0).children(parts::shown([
+                        Some(name(if titled { &entry.title } else { &entry.app }, 360.0)),
+                        titled.then(|| {
+                            parts::pill(&entry.app, p.sel, p.soft)
+                                .vertical_alignment(VerticalAlignment::Center)
+                                .into()
+                        }),
+                    ])),
+                    time.grid_column(1),
                 ))
                 .into()
         }
@@ -190,51 +182,56 @@ impl Row {
         };
         parts::down(8.0)
             .margin(Thickness::new(0.0, 8.0, 0.0, 0.0))
-            .children((
-                Border::new()
-                    .on_preview_key_down(RoutedCallback::new(move |event: KeyEventInfo| {
-                        match event.key {
-                            VirtualKey::ENTER => keys.call(Message::SendReply(target.clone())),
-                            VirtualKey::ESCAPE => keys.call(Message::CloseReply(target.clone())),
-                            _ => return false,
-                        }
-                        true
-                    }))
-                    .content(
-                        Grid::new()
-                            .columns([GridLength::STAR, GridLength::Auto])
-                            .column_spacing(8.0)
-                            .children((
-                                TextBox::new()
-                                    .element_ref(&self.field)
-                                    .text(&draft.text)
-                                    .placeholder_text("Reply")
-                                    .automation_name(format!("Reply to {to}"))
-                                    .is_enabled(!sending)
-                                    .height(36.0)
-                                    .on_text_changed(move |text: Rc<str>| {
-                                        on.call(Message::EditReply(
-                                            typed.clone(),
-                                            text.to_string(),
-                                        ));
-                                    }),
-                                parts::button(
-                                    p,
-                                    Kind::Quiet,
-                                    if sending { "Sending" } else { "Send" },
-                                    ready,
-                                )
-                                .grid_column(1)
-                                .on_click(look.tell(Message::SendReply(key.clone()))),
-                            )),
-                    ),
-                parts::when(!problem.is_empty(), || {
+            .children(parts::shown([
+                Some(
+                    Border::new()
+                        .on_preview_key_down(RoutedCallback::new(move |event: KeyEventInfo| {
+                            match event.key {
+                                VirtualKey::ENTER => keys.call(Message::SendReply(target.clone())),
+                                VirtualKey::ESCAPE => {
+                                    keys.call(Message::CloseReply(target.clone()))
+                                }
+                                _ => return false,
+                            }
+                            true
+                        }))
+                        .content(
+                            Grid::new()
+                                .columns([GridLength::STAR, GridLength::Auto])
+                                .column_spacing(8.0)
+                                .children((
+                                    TextBox::new()
+                                        .element_ref(&self.field)
+                                        .text(&draft.text)
+                                        .placeholder_text("Reply")
+                                        .automation_name(format!("Reply to {to}"))
+                                        .is_enabled(!sending)
+                                        .height(36.0)
+                                        .on_text_changed(move |text: Rc<str>| {
+                                            on.call(Message::EditReply(
+                                                typed.clone(),
+                                                text.to_string(),
+                                            ));
+                                        }),
+                                    parts::button(
+                                        p,
+                                        Kind::Quiet,
+                                        if sending { "Sending" } else { "Send" },
+                                        ready,
+                                    )
+                                    .grid_column(1)
+                                    .on_click(look.tell(Message::SendReply(key.clone()))),
+                                )),
+                        )
+                        .into(),
+                ),
+                (!problem.is_empty()).then(|| {
                     parts::small(problem, p.warning)
                         .text_wrapping(TextWrapping::Wrap)
                         .automation_live_setting(AutomationLiveSetting::Polite)
                         .into()
                 }),
-            ))
+            ]))
             .into()
     }
 
@@ -243,7 +240,7 @@ impl Row {
         let p = &look.p;
         let entry = &input.entry.item.notification;
         let size = if look.compact { 24.0 } else { 32.0 };
-        let reply = parts::when(input.entry.item.can_reply, || {
+        let reply = input.entry.item.can_reply.then(|| {
             parts::icon_button(p, glyphs::REPLY, size, "Reply", true)
                 .on_click(look.tell(Message::OpenReply(entry.key.clone())))
                 .tooltip("Reply")
@@ -258,15 +255,17 @@ impl Row {
             .margin(if look.compact { -6.0 } else { -8.0 })
             .opacity(if self.over || self.focused { 1.0 } else { 0.0 })
             .content(
-                parts::across(2.0).children((
+                parts::across(2.0).children(parts::shown([
                     reply,
-                    look.more(&entry.app, input.muted, size),
-                    parts::icon_button(p, glyphs::CLOSE, size, name, look.can_clear)
-                        .on_click(
-                            look.tell(Message::Dismiss(vec![(entry.key.clone(), entry.time)])),
-                        )
-                        .tooltip(name),
-                )),
+                    Some(look.more(&entry.app, input.muted, size)),
+                    Some(
+                        parts::icon_button(p, glyphs::CLOSE, size, name, look.can_clear)
+                            .on_click(
+                                look.tell(Message::Dismiss(vec![(entry.key.clone(), entry.time)])),
+                            )
+                            .tooltip(name),
+                    ),
+                ])),
             )
             .into()
     }
@@ -303,17 +302,20 @@ impl Component for Row {
             }
             None
         });
-        let words = parts::down(if look.compact { 0.0 } else { 4.0 }).children((
-            self.meta(input),
-            parts::text(&entry.text, p.soft)
-                .is_text_selection_enabled(!look.private)
-                .automation_name(&entry.text),
+        let words = parts::down(if look.compact { 0.0 } else { 4.0 }).children(parts::shown([
+            Some(self.meta(input)),
+            Some(
+                parts::text(&entry.text, p.soft)
+                    .is_text_selection_enabled(!look.private)
+                    .automation_name(&entry.text)
+                    .into(),
+            ),
             input
                 .entry
                 .draft
                 .as_ref()
-                .map_or_else(parts::nothing, |draft| self.reply(input, draft)),
-        ));
+                .map(|draft| self.reply(input, draft)),
+        ]));
         let content: View = if input.grouped {
             words.into()
         } else {
@@ -399,6 +401,7 @@ fn group_card(group: &Group, look: &Look) -> View {
     let chevron = Border::new()
         .width(18.0)
         .height(18.0)
+        .margin(Thickness::new(-4.0, 0.0, 0.0, 0.0))
         .content(parts::icon(glyphs::CHEVRON, 18.0, p.soft))
         .opacity(if group.collapsed { 0.6 } else { 1.0 });
     let heading = Grid::new()
@@ -430,6 +433,7 @@ fn group_card(group: &Group, look: &Look) -> View {
                             .background(p.sel)
                             .corner_radius(10.0)
                             .min_width(20.0)
+                            .margin(Thickness::new(-4.0, 0.0, 0.0, 0.0))
                             .padding(Thickness::xy(6.0, 2.0))
                             .vertical_alignment(VerticalAlignment::Center)
                             .content(

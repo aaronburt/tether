@@ -105,31 +105,40 @@ impl Window {
             .horizontal_alignment(HorizontalAlignment::Center)
             .vertical_alignment(VerticalAlignment::Center)
             .content(
-                parts::down(8.0).children((
-                    Border::new()
-                        .background(WHITE)
-                        .corner_radius(8.0)
-                        .padding(12.0)
-                        .margin(Thickness::new(0.0, 0.0, 0.0, 8.0))
-                        .horizontal_alignment(HorizontalAlignment::Center)
-                        .content(
-                            Image::new()
-                                .source_svg(self.drawn(qr))
-                                .stretch(Stretch::Uniform)
-                                .width(side)
-                                .height(side)
-                                .automation_id("qr")
-                                .automation_name("Pairing code"),
-                        ),
-                    parts::heading("Scan this with Tether on your phone", p.ink)
-                        .horizontal_alignment(HorizontalAlignment::Center)
-                        .automation_heading_level(AutomationHeadingLevel::Level2),
-                    parts::text(
-                        "It links this one phone to this PC. Don't share a picture of it.",
-                        p.soft,
-                    )
-                    .text_alignment(TextAlignment::Center),
-                    parts::when(waits, || {
+                parts::down(8.0).children(parts::shown([
+                    Some(
+                        Border::new()
+                            .background(WHITE)
+                            .corner_radius(8.0)
+                            .padding(12.0)
+                            .margin(Thickness::new(0.0, 0.0, 0.0, 8.0))
+                            .horizontal_alignment(HorizontalAlignment::Center)
+                            .content(
+                                Image::new()
+                                    .source_svg(self.drawn(qr))
+                                    .stretch(Stretch::Uniform)
+                                    .width(side)
+                                    .height(side)
+                                    .automation_id("qr")
+                                    .automation_name("Pairing code"),
+                            )
+                            .into(),
+                    ),
+                    Some(
+                        parts::heading("Scan this with Tether on your phone", p.ink)
+                            .horizontal_alignment(HorizontalAlignment::Center)
+                            .automation_heading_level(AutomationHeadingLevel::Level2)
+                            .into(),
+                    ),
+                    Some(
+                        parts::text(
+                            "It links this one phone to this PC. Don't share a picture of it.",
+                            p.soft,
+                        )
+                        .text_alignment(TextAlignment::Center)
+                        .into(),
+                    ),
+                    waits.then(|| {
                         parts::text(
                             "The code starts working once this PC reaches your relay.",
                             if p.dark { p.warning } else { hex(0x8a5a00) },
@@ -137,7 +146,7 @@ impl Window {
                         .text_alignment(TextAlignment::Center)
                         .into()
                     }),
-                )),
+                ])),
             );
         Grid::new()
             .rows([GridLength::Auto, GridLength::STAR])

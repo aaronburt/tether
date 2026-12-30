@@ -86,14 +86,13 @@ impl Window {
                         parts::across(4.0)
                             .grid_column(1)
                             .vertical_alignment(VerticalAlignment::Center)
-                            .children((
-                                parts::when(item.link && !private, || {
+                            .children(parts::shown([
+                                (item.link && !private).then(|| {
                                     action(glyphs::OPEN, "Open in browser", Sharing::Open(item.id))
                                 }),
-                                parts::when(!private, || {
-                                    action(glyphs::COPY, "Copy", Sharing::Copy(item.id))
-                                }),
-                            )),
+                                (!private)
+                                    .then(|| action(glyphs::COPY, "Copy", Sharing::Copy(item.id))),
+                            ])),
                     )),
             )
             .into()

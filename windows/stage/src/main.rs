@@ -33,8 +33,24 @@ fn vaults() -> Result<Vec<String>, Problem> {
     Ok(vaults)
 }
 
-fn controls(cues: broadcast::Sender<Cue>) -> Router {
-    Router::new().route(
+fn setup_key(relay: &Relay, name: &str) -> Result<SetupKey, Problem> {
+    let (channel, token) = relay
+        .add(name)
+        .map_err(|problem| format!("the relay gave no setup key: {problem:?}"))?;
+    Ok(SetupKey {
+        relay: format!("ws://{ADDRESS}/"),
+        channel,
+        token,
+    })
+}
+
+fn controls(cues: broadcast::Sender<Cue>, relay: Relay) -> Router {
+    let key = move || async move {
+        setup_key(&relay, "A second PC")
+            .map(|key| key.encode())
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    };
+    Router::new().route("/stage/setup-key", get(key)).route(
         "/stage/{cue}",
         get(move |Path(name): Path<String>| async move {
             let cue = match name.as_str() {
@@ -58,19 +74,13 @@ async fn main() -> Result<(), Problem> {
     let relay = Relay::open(&data, Limits::default())?;
     let (cues, _) = broadcast::channel(16);
     let listener = TcpListener::bind(ADDRESS).await?;
-    let router = relay.router(None).merge(controls(cues.clone()));
+    let router = relay
+        .router(None)
+        .merge(controls(cues.clone(), relay.clone()));
     let serving = tokio::spawn(async move { axum::serve(listener, router).await });
 
     for vault in vaults {
-        let (channel, token) = relay
-            .add(&vault)
-            .map_err(|problem| format!("the relay gave no setup key: {problem:?}"))?;
-        let pairing = Pairing::create(&SetupKey {
-            relay: format!("ws://{ADDRESS}/"),
-            channel,
-            token,
-        })
-        .await?;
+        let pairing = Pairing::create(&setup_key(&relay, &vault)?).await?;
         save(&vault, &pairing)?;
         tokio::spawn(Phone::new(&pairing).run(cues.clone()));
         println!("paired {vault}");

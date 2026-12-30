@@ -54,12 +54,12 @@ impl Window {
                 .into()
         };
         let length = text::duration(call.duration);
-        let meta = parts::across(8.0).children((
-            parts::strong(name, p.ink).max_width(320.0),
-            parts::middle(parts::pill(text::call(call.kind), back, ink)),
-            quiet(clock::when(call.time, now)),
-            parts::when(!length.is_empty(), || quiet(length.clone())),
-        ));
+        let meta = parts::across(8.0).children(parts::shown([
+            Some(parts::strong(name, p.ink).max_width(320.0).into()),
+            Some(parts::middle(parts::pill(text::call(call.kind), back, ink))),
+            Some(quiet(clock::when(call.time, now))),
+            (!length.is_empty()).then(|| quiet(length.clone())),
+        ]));
         let number = !private && !call.name.is_empty() && !call.number.is_empty();
         parts::card(p)
             .padding(Thickness::xy(16.0, 12.0))
@@ -72,14 +72,14 @@ impl Window {
                         parts::down(4.0)
                             .grid_column(1)
                             .vertical_alignment(VerticalAlignment::Center)
-                            .children((
-                                meta,
-                                parts::when(number, || {
+                            .children(parts::shown([
+                                Some(meta.into()),
+                                number.then(|| {
                                     parts::mono(&call.number, p.soft)
                                         .is_text_selection_enabled(true)
                                         .into()
                                 }),
-                            )),
+                            ])),
                     )),
             )
             .into()

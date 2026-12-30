@@ -5,6 +5,7 @@ New-Item $Out -ItemType Directory -Force | Out-Null
 $Out = (Resolve-Path $Out).Path
 $target = (Resolve-Path "$PSScriptRoot/../target").Path
 $failures = @()
+$results = @()
 
 $stage = Start-Stage "$target/debug/tether-native-stage.exe" $Out
 try {
@@ -14,29 +15,64 @@ try {
         try {
             $window = Wait-Window $process
             Start-Sleep -Seconds 5
+            $act = {
+                param($name)
+                switch ($name) {
+                    'call' { Send-Cue 'call' }
+                    'reply' {
+                        Send-Cue 'call-ends'
+                        Send-Cue 'notify'
+                        Press-Part $window '=Reply'
+                        Write-Part $window '=Reply to Priya' 'On my way'
+                    }
+                    'reply-sent' { Press-Part $window '=Send' }
+                    'startup' { Show-Part $window 'autostart' }
+                }
+            }
             $steps = [ordered]@{
                 'notifications' = @()
                 'collapsed' = @('collapse')
-                'calls' = @('collapse', 'nav-calls')
+                'call' = @('collapse')
+                'reply' = @()
+                'reply-sent' = @()
+                'privacy' = @('privacy')
+                'calls' = @('privacy', 'nav-calls')
                 'links-and-text' = @('nav-shared')
                 'photos' = @('nav-photos')
                 'find-phone' = @('nav-find')
                 'screen-idle' = @('nav-screen')
                 'screen' = @('screen-toggle')
-                'settings' = @('nav-settings')
+                'full-screen' = @('=Full screen')
+                'settings' = @('=Exit full screen', 'nav-settings')
+                'startup' = @()
                 'unpair' = @('unpair')
             }
             foreach ($name in $steps.Keys) {
                 try {
                     foreach ($part in $steps[$name]) { Press-Part $window $part }
+                    & $act $name | Out-Null
                     if ($name -in 'photos', 'find-phone', 'screen') { Start-Sleep -Seconds 4 }
-                    Save-Window $window "$Out/$name-$look.png"
+                    if ($name -eq 'full-screen') {
+                        Start-Sleep -Seconds 2
+                        Save-Screen "$Out/$name-$look.png"
+                    }
+                    else { Save-Window $window "$Out/$name-$look.png" }
                 }
                 catch {
                     $failures += "$name-${look}: $_"
                     Save-Screen "$Out/$name-$look-failed.png"
                 }
             }
+            Press-Part $window 'CloseButton'
+            $results += Measure-App 'native' "every screen seen, $look" $process
+            [void][Desktop]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+            Start-Sleep -Seconds 5
+            $results += Measure-App 'native' "then in the tray, $look" $process
+            $second = Start-Native $target $Out "again-$look"
+            $window = Wait-Window $process
+            if (-not $second.WaitForExit(10000)) { throw 'A second copy kept running.' }
+            Start-Sleep -Seconds 2
+            Save-Window $window "$Out/opened-again-$look.png"
         }
         catch {
             $failures += "${look}: $_"
@@ -48,8 +84,34 @@ try {
             Start-Sleep -Seconds 1
         }
     }
+
+    $process = Start-Native $target $Out 'pairing' 'fresh'
+    try {
+        $window = Wait-Window $process
+        Start-Sleep -Seconds 3
+        Save-Window $window "$Out/setup.png"
+        Write-Part $window 'setup-key' (Send-Cue 'setup-key')
+        Press-Part $window 'setup-submit'
+        [void](Find-Part $window 'qr' 15)
+        Start-Sleep -Seconds 2
+        Save-Window $window "$Out/pairing.png"
+        Press-Part $window 'nav-settings'
+        Press-Part $window 'unpair'
+        Press-Part $window 'PrimaryButton'
+        [void](Find-Part $window 'setup-key' 15)
+        Save-Window $window "$Out/setup-after-unpairing.png"
+    }
+    catch {
+        $failures += "pairing: $_"
+        Save-Screen "$Out/pairing-failed.png"
+        Save-Crashes "$Out/pairing-crashes.txt"
+    }
+    finally {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    }
 }
 finally {
     Stop-Process -Id $stage.Id -Force -ErrorAction SilentlyContinue
+    $results | Format-Table | Out-String | Tee-Object "$Out/memory.txt"
 }
 if ($failures) { throw ($failures -join "`n") }

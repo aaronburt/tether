@@ -213,13 +213,16 @@ impl Window {
             .horizontal_alignment(HorizontalAlignment::Left)
             .vertical_alignment(VerticalAlignment::Top)
             .content(
-                parts::down(8.0).children((
-                    parts::strong(title, p.ink),
-                    parts::note(body, p.soft)
-                        .margin(Thickness::new(0.0, 0.0, 0.0, 4.0))
-                        .automation_id("find-text")
-                        .automation_live_setting(AutomationLiveSetting::Polite),
-                    action(
+                parts::down(8.0).children(parts::shown([
+                    Some(parts::strong(title, p.ink).into()),
+                    Some(
+                        parts::note(body, p.soft)
+                            .margin(Thickness::new(0.0, 0.0, 0.0, 4.0))
+                            .automation_id("find-text")
+                            .automation_live_setting(AutomationLiveSetting::Polite)
+                            .into(),
+                    ),
+                    Some(action(
                         Kind::Primary,
                         if find.ringing {
                             "Stop ringing"
@@ -229,8 +232,8 @@ impl Window {
                         "ring",
                         linked && (find.can_ring || find.ringing),
                         Finding::Ring,
-                    ),
-                    action(
+                    )),
+                    Some(action(
                         Kind::Quiet,
                         if find.locating {
                             "Locating"
@@ -240,16 +243,16 @@ impl Window {
                         "locate",
                         linked && find.can_locate && !find.locating,
                         Finding::Locate,
-                    ),
-                    action(
+                    )),
+                    Some(action(
                         Kind::Quiet,
                         "Centre to device",
                         "center",
                         find.fix.is_some(),
                         Finding::Center,
-                    ),
-                    parts::when(!note.is_empty(), || parts::note(note, p.soft).into()),
-                )),
+                    )),
+                    (!note.is_empty()).then(|| parts::note(note, p.soft).into()),
+                ])),
             )
             .into()
     }
