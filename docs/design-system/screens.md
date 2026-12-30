@@ -33,7 +33,7 @@ data, so the pairing code and photos are placeholders.
 | Setup | Paste a setup key from the relay's page, once |
 | Pair your phone | Show the code for the phone to scan |
 | Notifications | Search, filter, group and clear alerts, manage individual apps and refresh from the phone |
-| Links and text | Send a link or text to the phone, and read what it sent |
+| Links and text | Send a link or text to the phone, and read what it sent. In the native app it is **Links, text and files**, which also sends files and shows the progress of each one |
 | Calls | Recent calls from the phone, newest first, searchable by name or number and filterable by type |
 | Photos | A grid of previews of the phone's latest pictures. One opens in the same view with Back and Save |
 | Find phone | Ring the phone, and ask for its position on an OpenStreetMap map |
