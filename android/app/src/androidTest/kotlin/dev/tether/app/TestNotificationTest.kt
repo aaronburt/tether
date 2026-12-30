@@ -91,6 +91,7 @@ class TestNotificationTest {
     fun unfinishedAndBriefTestNotificationsStayOnThePhone() {
         send(TestNotification.Download)
         send(TestNotification.Brief)
+        SystemClock.sleep(LISTENER_DELAY)
         val seen = mutableSetOf<String>()
         await("the finished download") {
             seen += mirrored().map { it.title }
@@ -166,5 +167,6 @@ class TestNotificationTest {
 
     private companion object {
         const val PATIENCE = 15_000L
+        const val LISTENER_DELAY = 1_000L
     }
 }

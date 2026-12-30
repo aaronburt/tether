@@ -100,9 +100,9 @@ Pictures from the device tests on a small emulator screen.
 | Dangerous | Settings that use Shizuku, each with a warning before it turns on. Shown on Android 15 and later |
 | Unpair sheet | Confirm removing a PC |
 
-| Allow access | Home | Home, dark | Apps to mirror |
-| --- | --- | --- | --- |
-| ![Allow access](screens/android/access.png) | ![Home](screens/android/home.png) | ![Home in dark mode](screens/android/home-dark.png) | ![Apps to mirror](screens/android/apps.png) |
+| Allow access | Home | Home, dark | Apps to mirror | Debug |
+| --- | --- | --- | --- | --- |
+| ![Allow access](screens/android/access.png) | ![Home](screens/android/home.png) | ![Home in dark mode](screens/android/home-dark.png) | ![Apps to mirror](screens/android/apps.png) | ![Debug](screens/android/debug.png) |
 
 There are no pictures yet of the scan screen, the unpair sheet or "All apps"
 switched on.
