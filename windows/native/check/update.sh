@@ -6,7 +6,7 @@ served=target/check/served
 keys="$(mktemp -d)"
 mkdir -p "$served"
 
-export COMPRESSOR=zlib TAURI_SIGNING_PRIVATE_KEY_PASSWORD=throwaway
+export PACKING=quick TAURI_SIGNING_PRIVATE_KEY_PASSWORD=throwaway
 npx --yes @tauri-apps/cli@2.13.1 signer generate --ci -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" -w "$keys/key" > /dev/null
 TAURI_SIGNING_PRIVATE_KEY="$(cat "$keys/key")"
 TETHER_UPDATE_KEY="$(cat "$keys/key.pub")"

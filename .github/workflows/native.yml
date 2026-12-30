@@ -100,7 +100,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --locked --release -p tether-native
       - run: cargo build --locked -p tether-native-stage
-      - run: COMPRESSOR=zlib installer/build.sh 0.0
+      - run: PACKING=quick installer/build.sh 0.0
       - run: installer/build.sh "$TETHER_VERSION"
       - uses: actions/setup-node@v6
         with:

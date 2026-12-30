@@ -9,7 +9,7 @@ base=http://127.0.0.1:8765
 feed="$base/latest.json"
 mkdir -p "$served"
 
-export COMPRESSOR=zlib TAURI_SIGNING_PRIVATE_KEY_PASSWORD=throwaway
+export PACKING=quick TAURI_SIGNING_PRIVATE_KEY_PASSWORD=throwaway
 npx --yes @tauri-apps/cli@2.13.1 signer generate --ci -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" -w "$work/key" > /dev/null
 TAURI_SIGNING_PRIVATE_KEY="$(cat "$work/key")"
 export TAURI_SIGNING_PRIVATE_KEY
