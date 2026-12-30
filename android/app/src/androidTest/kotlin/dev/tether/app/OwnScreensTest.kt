@@ -3,6 +3,7 @@ package dev.tether.app
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.app.UiAutomation
+import android.graphics.Color
 import android.graphics.Path
 import android.graphics.Point
 import android.os.Build
@@ -88,6 +89,41 @@ class OwnScreensTest {
             shell("settings put secure accessibility_enabled 0")
             app.choices.ringPhone = ringBefore
         }
+    }
+
+    @Test
+    fun tetherIsBlankInCapturesWhileHidden() {
+        shell("cmd notification allow_listener ${app.packageName}/${NotificationForwarder::class.java.name}")
+        val device = UiDevice.getInstance(instrumentation)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                assertNotNull(device.wait(Until.findObject(By.text("Tether")), PATIENCE))
+                await("Tether to be capturable") { !captureIsBlank() }
+                instrumentation.runOnMainSync { OwnScreens.hideFromCapture(true) }
+                await("Tether to be blank in a capture") { captureIsBlank() }
+                instrumentation.runOnMainSync { OwnScreens.hideFromCapture(false) }
+                await("Tether to be capturable again") { !captureIsBlank() }
+            }
+            instrumentation.runOnMainSync { OwnScreens.hideFromCapture(true) }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                assertNotNull(device.wait(Until.findObject(By.text("Tether")), PATIENCE))
+                await("a newly opened screen to be blank") { captureIsBlank() }
+            }
+        } finally {
+            instrumentation.runOnMainSync { OwnScreens.hideFromCapture(false) }
+        }
+    }
+
+    private fun captureIsBlank(): Boolean {
+        instrumentation.waitForIdleSync()
+        val picture = instrumentation
+            .getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+            .takeScreenshot() ?: return false
+        val colors = (1..9).flatMap { column ->
+            (2..8).map { row -> picture.getPixel(picture.width * column / 10, picture.height * row / 10) }
+        }.toSet()
+        picture.recycle()
+        return colors == setOf(Color.BLACK)
     }
 
     private fun perform(service: ScreenControlService, control: ScreenControl): Boolean {

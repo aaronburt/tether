@@ -309,6 +309,9 @@ connection as `"screen"` and `"screen-control"`. Details and relay math are in
   `recents` still work, so the PC can leave. On Android 14 and later Tether's
   windows also reject touches from accessibility services that are not
   accessibility tools. Android's own settings pages are not covered.
+- From the moment the user approves sharing until it stops, Tether's own
+  windows are marked secure, so the PC sees them as blank. This hides them from
+  view; the touch rules above are what stop control.
 - A phone that receives `screen.start` or `screen.stop` without `"screen"`
   negotiated, or `screen.control` without `"screen"` and `"screen-control"`
   negotiated, ends the session. A command arriving while `!can_control` or

@@ -84,6 +84,7 @@ class ScreenShareService : Service() {
         cancelRequestNotification(this)
         if (!choices.allowScreen) {
             links.screenStopped(intent?.getStringExtra(EXTRA_PC_ID), ScreenStatus.IDLE)
+            OwnScreens.hideFromCapture(false)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -97,6 +98,7 @@ class ScreenShareService : Service() {
         val pcId = intent?.getStringExtra(EXTRA_PC_ID)
         if (data == null || resultCode == 0) {
             links.screenStopped(pcId, ScreenStatus.DENIED)
+            OwnScreens.hideFromCapture(false)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -298,6 +300,7 @@ class ScreenShareService : Service() {
                 projection?.stop()
             }
             projection = null
+            OwnScreens.hideFromCapture(false)
             captureHandler?.post {
                 scratchBitmap?.recycle()
                 scratchBitmap = null
@@ -422,6 +425,7 @@ class ScreenShareService : Service() {
                 .putExtra(EXTRA_RESULT_CODE, resultCode)
                 .putExtra(EXTRA_DATA, data)
             if (pcId != null) intent.putExtra(EXTRA_PC_ID, pcId)
+            OwnScreens.hideFromCapture(true)
             context.startForegroundService(intent)
         }
 
