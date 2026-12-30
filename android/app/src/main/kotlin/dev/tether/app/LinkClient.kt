@@ -51,6 +51,8 @@ class LinkClient(
     private val screenStart: () -> Unit = {},
     private val screenStop: () -> Unit = {},
     private val screenControl: (ScreenControl) -> Unit = {},
+    private val screenSeen: (UInt) -> Unit = {},
+    private val screenRefresh: () -> Unit = {},
     private val named: (String) -> Unit = {},
     private val showText: (String, (Boolean) -> Unit) -> Unit = { _, reply -> reply(false) },
     private val recentPhotos: ((List<Photo>?) -> Unit) -> Unit = { reply -> reply(null) },
@@ -140,6 +142,24 @@ class LinkClient(
             val currentSocket = socket ?: return@run
             if (currentSocket.queueSize() > ScreenStream.MAX_WS_QUEUE_BYTES) return@run
             perform(channel.sendScreenFrame(frameId, width, height, jpeg))
+        }
+        return true
+    }
+
+    fun playsVideo(): Boolean = channel.desktopPlaysVideo()
+
+    fun sendScreenVideo(picture: VideoPicture): Boolean {
+        if (socket == null) return false
+        run {
+            perform(
+                channel.sendScreenVideo(
+                    picture.frame,
+                    picture.width.toUShort(),
+                    picture.height.toUShort(),
+                    picture.key,
+                    picture.data,
+                ),
+            )
         }
         return true
     }
@@ -286,6 +306,10 @@ class LinkClient(
                 Step.StartScreen -> screenStart()
 
                 Step.StopScreen -> screenStop()
+
+                is Step.ScreenSeen -> screenSeen(step.frameId)
+
+                Step.RefreshScreen -> screenRefresh()
 
                 is Step.ScreenControl -> screenControl(step.control)
 

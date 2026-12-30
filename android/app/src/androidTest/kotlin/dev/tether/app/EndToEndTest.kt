@@ -3,6 +3,7 @@ package dev.tether.app
 import android.Manifest
 import android.app.NotificationManager
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadata
@@ -13,20 +14,22 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.service.notification.NotificationListenerService
 import android.provider.CallLog
 import android.provider.MediaStore
+import android.service.notification.NotificationListenerService
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeNotNull
 import org.junit.Test
@@ -97,6 +100,7 @@ class EndToEndTest {
             theDesktopsSeeOptedInMedia()
             textTravelsBothWays()
             theDesktopsFetchTheNewestPhoto()
+            eachDesktopWatchesTheScreenThroughARotation()
         }
     }
 
@@ -343,6 +347,41 @@ class EndToEndTest {
             app.choices.allowScreen = false
             app.choices.allowScreenControl = false
             LinkService.refresh(app)
+        }
+    }
+
+    private fun eachDesktopWatchesTheScreenThroughARotation() {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        shell("appops set ${app.packageName} PROJECT_MEDIA allow")
+        app.choices.allowScreen = true
+        try {
+            LinkService.refresh(app)
+            SystemClock.sleep(SETTLE)
+            for (desktop in app.links.store.load().getOrThrow()) {
+                app.startActivity(
+                    Intent(app, MainActivity::class.java)
+                        .setAction(ScreenShareService.ACTION_REQUEST_SCREEN)
+                        .putExtra(ScreenShareService.EXTRA_PC_ID, desktop.id)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                await("the screen to be shared") { ScreenShareService.active }
+                device.pressHome()
+                SystemClock.sleep(SETTLE)
+                device.setOrientationLeft()
+                SystemClock.sleep(SETTLE)
+                device.setOrientationNatural()
+                SystemClock.sleep(SETTLE)
+                assertTrue("sharing survives a rotation", ScreenShareService.active)
+                ScreenShareService.stop(app)
+                await("sharing to stop") { !ScreenShareService.active }
+                SystemClock.sleep(SETTLE)
+            }
+        } finally {
+            ScreenShareService.stop(app)
+            device.unfreezeRotation()
+            app.choices.allowScreen = false
+            LinkService.refresh(app)
+            shell("appops set ${app.packageName} PROJECT_MEDIA default")
         }
     }
 

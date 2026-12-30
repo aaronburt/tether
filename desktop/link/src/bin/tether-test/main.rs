@@ -8,13 +8,13 @@ use tether_core::{
     Secret, SetupKey,
 };
 use tether_link::{
-    FindCommand, Pairing, PhotoCommand, PhotoUpdate, TestPhone, Timing, Update, run,
+    FindCommand, Pairing, PhotoCommand, PhotoUpdate, TestPhone, Timing, Update, run, run_with_video,
 };
 use tokio::sync::mpsc;
 
 const USAGE: &str = "usage:
   tether-test pair <setup key> <pairing file>
-  tether-test listen <pairing file>
+  tether-test listen <pairing file> [video]
   tether-test phone <pairing code> <phone key file> <text>
   tether-test unpair <pairing file>
   tether-test record <listen address> <relay url> <recording> <frame to alter>";
@@ -81,9 +81,15 @@ async fn command(arguments: &[String]) -> Outcome {
             save(file, &pairing)?;
             println!("{}", pairing.code().encode());
         }
-        ["listen", file] => {
+        ["listen", file, options @ ..] if matches!(options, [] | ["video"]) => {
             let (updates, mut received) = mpsc::channel(64);
-            tokio::spawn(run(load(file)?, updates, Timing::default()));
+            let pairing = load(file)?;
+            if options.is_empty() {
+                tokio::spawn(run(pairing, updates, Timing::default()));
+            } else {
+                let (_, refresh) = mpsc::channel(1);
+                tokio::spawn(run_with_video(pairing, updates, Timing::default(), refresh));
+            }
             let mut finder: Option<mpsc::Sender<FindCommand>> = None;
             let (mut located, mut rung, mut stopped) = (false, false, false);
             let mut dnd_control: Option<mpsc::Sender<bool>> = None;

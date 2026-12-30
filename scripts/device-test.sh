@@ -47,7 +47,9 @@ codes=()
 for desktop in a b; do
     key=$(setup_key "desktop $desktop")
     codes+=("$("$test_client" pair "$key" "$work/$desktop.json")")
-    "$test_client" listen "$work/$desktop.json" >"$work/desktop-$desktop.log" &
+    options=()
+    if [ "$desktop" = a ]; then options=(video); fi
+    "$test_client" listen "$work/$desktop.json" "${options[@]}" >"$work/desktop-$desktop.log" &
     pids+=($!)
 done
 
@@ -83,6 +85,9 @@ for name in rustCoreEncryptsAndDecryptsOnDevice \
     twoDesktopsReceiveWhatThePhoneSendsAndNobodyElseDoes \
     appsScreenIsClearOfTheSystemBarsAndOpens \
     remoteControlCannotTouchTether \
+    theVideoStartsWithAKeyPictureAndShowsWhatWasDrawn \
+    nothingPilesUpWhenTheDesktopFallsBehind \
+    videoUsesLessDataThanPictures \
     tetherIsBlankInCapturesWhileHidden; do
     grep -q "test=$name" "$work/instrumentation.log"
 done
@@ -136,12 +141,23 @@ for desktop in a b; do
     echo "desktop $desktop received all $(wc -l <"$work/sent") payloads and $(wc -l <"$work/calls-sent") call entry, each once"
 done
 
+adb logcat -d -v raw -s TetherScreenData:I | grep '^video '
+turned_twice() {
+    grep "^$1 " "$2" | awk '{ split($3, size, "x"); print (size[1] + 0 < size[2] + 0) ? "tall" : "wide" }' |
+        uniq | tr '\n' ' ' | grep -q 'tall wide tall'
+}
+turned_twice screen_video "$work/desktop-a.log"
+turned_twice screen_frame "$work/desktop-b.log"
+if grep -q '^screen_frame ' "$work/desktop-a.log"; then exit 1; fi
+if grep -q '^screen_video ' "$work/desktop-b.log"; then exit 1; fi
+echo "desktop a saw $(grep -c '^screen_video ' "$work/desktop-a.log") video frames, desktop b $(grep -c '^screen_frame ' "$work/desktop-b.log") pictures"
+
 grep -q 'altered one frame' "$work/recorder.log"
 cat "$work"/desktop-*.log | grep -q 'could not be decrypted'
 
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 grep -q "$(hex '"type":"join"')" "$work/recording"
-for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors media.state media.control tether-e2e-track phone.status phone-status phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.control can_control call.state call.control can_silence 5550101 5550102 photos.state photos.pull photos.item photos.complete photos.get photos.chunk tether-e2e-photo text.send text.shared text.received text.state share-text 555-0199; do
+for phrase in tether-secret-phrase tether-e2e 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors media.state media.control tether-e2e-track phone.status phone-status phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.video screen.seen screen.refresh screen-video screen.control can_control call.state call.control can_silence 5550101 5550102 photos.state photos.pull photos.item photos.complete photos.get photos.chunk tether-e2e-photo text.send text.shared text.received text.state share-text 555-0199; do
     if grep -q "$(hex "$phrase")" "$work/recording"; then
         echo "found '$phrase' in the clear"
         exit 1
