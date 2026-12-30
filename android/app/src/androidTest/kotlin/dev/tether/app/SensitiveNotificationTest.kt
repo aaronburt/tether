@@ -10,8 +10,6 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
-import androidx.test.uiautomator.UiScrollable
-import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -49,13 +47,11 @@ class SensitiveNotificationTest {
     fun switchStaysOffAndSaysWhyWithoutShizuku() {
         shell("cmd notification allow_listener $LISTENER")
         ActivityScenario.launch(MainActivity::class.java).use {
-            UiScrollable(UiSelector().scrollable(true))
-                .scrollTextIntoView("Show sensitive notifications")
-            find(By.text("Show sensitive notifications")).click()
+            scrollTo(By.text("Show sensitive notifications")).click()
             find(By.text("Show sensitive notifications?"))
             picture("sensitive-warning")
             find(By.text("Show them")).click()
-            find(By.textStartsWith("Shizuku is not running"))
+            scrollTo(By.textStartsWith("Shizuku is not running"))
             picture("sensitive-without-shizuku")
             assertFalse(SensitiveAccess.allowed(app))
         }
@@ -102,6 +98,19 @@ class SensitiveNotificationTest {
         }
     }
 
+    private fun scrollTo(selector: BySelector): UiObject2 {
+        val middle = device.displayWidth / 2
+        val low = device.displayHeight * 7 / 10
+        val high = device.displayHeight * 4 / 10
+        repeat(SWIPES) {
+            val found = device.wait(Until.findObject(selector), SETTLE)
+            if (found != null && found.visibleBounds.bottom <= low) return found
+            device.swipe(middle, low, middle, high, SWIPE_STEPS)
+            device.waitForIdle()
+        }
+        return find(selector)
+    }
+
     private fun find(selector: BySelector): UiObject2 {
         val found = device.wait(Until.findObject(selector), PATIENCE)
         if (found == null) picture("sensitive-failure")
@@ -120,5 +129,8 @@ class SensitiveNotificationTest {
     private companion object {
         const val LISTENER = "dev.tether.app/dev.tether.app.NotificationForwarder"
         const val PATIENCE = 15_000L
+        const val SETTLE = 500L
+        const val SWIPES = 8
+        const val SWIPE_STEPS = 40
     }
 }
