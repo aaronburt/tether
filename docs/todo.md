@@ -17,6 +17,13 @@ Last updated 2026-12-30.
 Only a check on real hardware makes a hardware item Done. CI covers parts of
 several items on an emulator and with test clients, which does not replace one.
 
+## Links and text
+
+| Item | State | Notes |
+| --- | --- | --- |
+| Send a link or text from the phone's Share menu to a PC, and from the PC to a notification on the phone | Partly | Core, link and app tests cover refusals; the emulator test covers both directions |
+| Try it with a real phone and Windows PC: Share from a browser, Open and Copy on the phone, Open in browser and Copy on the PC | Open | Requires real hardware |
+
 ## Desktop sidebar
 
 | Item | State | Notes |

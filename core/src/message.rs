@@ -20,6 +20,8 @@ const MAX_RGB: u32 = 0x00ff_ffff;
 pub const ICONS: &str = "icons";
 pub const DISMISS: &str = "dismiss";
 pub const MAX_DISMISS: usize = 16;
+pub const SHARE_TEXT: &str = "share-text";
+pub const MAX_SHARED_TEXT: usize = 8192;
 pub const CALLS: &str = "calls";
 pub const COLORS: &str = "colors";
 pub const PHONE_STATUS: &str = "phone-status";
@@ -495,6 +497,18 @@ pub enum Message {
         on: bool,
         can_turn_off: bool,
     },
+    #[serde(rename = "text.send")]
+    TextSend { id: MessageId, text: String },
+    #[serde(rename = "text.shared")]
+    TextShared { id: MessageId, text: String },
+    #[serde(rename = "text.received")]
+    TextReceived {
+        id: MessageId,
+        of: MessageId,
+        accepted: bool,
+    },
+    #[serde(rename = "text.state")]
+    TextState { id: MessageId, receive: bool },
     #[serde(rename = "screen.start")]
     ScreenStart { id: MessageId },
     #[serde(rename = "screen.stop")]
@@ -548,6 +562,10 @@ fn notification_fits(key: &str, app: &str, title: &str, text: &str) -> bool {
         && app.len() <= MAX_APP
         && title.len() <= MAX_TITLE
         && text.len() <= MAX_TEXT
+}
+
+pub fn shareable(text: &str) -> bool {
+    text.len() <= MAX_SHARED_TEXT && !text.trim().is_empty()
 }
 
 impl Message {
@@ -729,6 +747,39 @@ impl Message {
         })
     }
 
+    pub fn text_send(text: String) -> Result<Self, Error> {
+        let message = Self::TextSend {
+            id: MessageId::generate()?,
+            text,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn text_shared(text: String) -> Result<Self, Error> {
+        let message = Self::TextShared {
+            id: MessageId::generate()?,
+            text,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn text_received(of: MessageId, accepted: bool) -> Result<Self, Error> {
+        Ok(Self::TextReceived {
+            id: MessageId::generate()?,
+            of,
+            accepted,
+        })
+    }
+
+    pub fn text_state(receive: bool) -> Result<Self, Error> {
+        Ok(Self::TextState {
+            id: MessageId::generate()?,
+            receive,
+        })
+    }
+
     pub fn screen_start() -> Result<Self, Error> {
         Ok(Self::ScreenStart {
             id: MessageId::generate()?,
@@ -812,6 +863,10 @@ impl Message {
             | Self::MediaState { id, .. }
             | Self::DndSet { id, .. }
             | Self::DndState { id, .. }
+            | Self::TextSend { id, .. }
+            | Self::TextShared { id, .. }
+            | Self::TextReceived { id, .. }
+            | Self::TextState { id, .. }
             | Self::ScreenStart { id }
             | Self::ScreenStop { id }
             | Self::ScreenState { id, .. }
@@ -830,6 +885,7 @@ impl Message {
             | Self::PhoneLocate { .. }
             | Self::MediaControl { .. }
             | Self::DndSet { .. }
+            | Self::TextSend { .. }
             | Self::ScreenStart { .. }
             | Self::ScreenStop { .. }
             | Self::ScreenControl { .. } => Role::Desktop,
@@ -886,8 +942,11 @@ impl Message {
             | Self::PhoneFind { .. }
             | Self::DndSet { .. }
             | Self::DndState { .. }
+            | Self::TextState { .. }
             | Self::ScreenStart { .. }
             | Self::ScreenStop { .. } => true,
+            Self::TextSend { text, .. } | Self::TextShared { text, .. } => shareable(text),
+            Self::TextReceived { of, .. } => of.is_valid(),
             Self::PhoneLocation { of, fix, .. } => {
                 of.is_valid() && fix.is_none_or(|fix| fix.is_valid())
             }
@@ -1001,6 +1060,35 @@ mod tests {
         .unwrap();
         let bytes = message.encode().unwrap();
         assert_eq!(Message::decode(&bytes).unwrap(), message);
+    }
+
+    #[test]
+    fn shared_text_is_bounded_and_fits_even_with_worst_case_escaping() {
+        for blank in ["", " \n\t"] {
+            assert!(Message::text_send(blank.into()).is_err());
+            assert!(Message::text_shared(blank.into()).is_err());
+        }
+        let long = "x".repeat(MAX_SHARED_TEXT + 1);
+        assert!(Message::text_send(long.clone()).is_err());
+        assert!(Message::text_shared(long).is_err());
+        let worst = "\u{1}".repeat(MAX_SHARED_TEXT);
+        for message in [
+            Message::text_send(worst.clone()).unwrap(),
+            Message::text_shared(worst).unwrap(),
+        ] {
+            assert_eq!(
+                Message::decode(&message.encode().unwrap()).unwrap(),
+                message
+            );
+        }
+        let id = "0".repeat(32);
+        for bad in [
+            format!(r#"{{"type":"text.send","id":"{id}","text":" "}}"#),
+            format!(r#"{{"type":"text.send","id":"{id}","text":"x","open":true}}"#),
+            format!(r#"{{"type":"text.received","id":"{id}","of":"short","accepted":true}}"#),
+        ] {
+            assert_eq!(Message::decode(bad.as_bytes()), Err(Error::InvalidMessage));
+        }
     }
 
     #[test]

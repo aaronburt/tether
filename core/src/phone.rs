@@ -9,12 +9,13 @@ use crate::{
     MAX_NOTIFICATIONS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION,
     MAX_SCREEN_FRAME_BYTES, MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX,
     NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PROTOCOL_VERSION, PairingCode,
-    PhoneStatus, PublicKey, RING, Refusal, RelayEvent, Role, SCREEN, SCREEN_CONTROL, ScreenControl,
-    ScreenFrameChunk, ScreenState, ScreenStatus, Secret, Session,
+    PhoneStatus, PublicKey, RING, Refusal, RelayEvent, Role, SCREEN, SCREEN_CONTROL, SHARE_TEXT,
+    ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, Secret, Session,
     message::{JPEG_SOI, MAX_KEY},
 };
 
 const UNACKNOWLEDGED: usize = 100;
+const PENDING_TEXTS: usize = 16;
 
 #[derive(Debug, uniffi::Record)]
 pub struct PhoneKeys {
@@ -48,6 +49,8 @@ pub enum Step {
     StartScreen,
     StopScreen,
     ScreenControl { control: ScreenControl },
+    ShowText { request: String, text: String },
+    TextDelivered { token: u64 },
     Named { name: String },
     Reconnect,
 }
@@ -111,6 +114,10 @@ struct State {
     screen: ScreenState,
     desktop_shows_screen: bool,
     desktop_controls_screen: bool,
+    receives_text: bool,
+    desktop_shares_text: bool,
+    texts_to_show: VecDeque<MessageId>,
+    texts_sent: VecDeque<(MessageId, u64)>,
 }
 
 fn icon_frame(
@@ -179,6 +186,18 @@ fn media_frame(session: &mut Session, state: Option<MediaState>) -> Option<Step>
     Some(Step::Send { frame })
 }
 
+fn text_state_frame(session: &mut Session, receive: bool) -> Option<Step> {
+    let message = Message::text_state(receive).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
+fn text_received_frame(session: &mut Session, of: MessageId, accepted: bool) -> Option<Step> {
+    let message = Message::text_received(of, accepted).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
 fn screen_state_frame(session: &mut Session, state: ScreenState) -> Option<Step> {
     let message = Message::screen_state(state).ok()?;
     let frame = session.send(&message).ok()?;
@@ -202,7 +221,6 @@ fn secure(
 ) -> Result<(Session, Vec<Step>), Error> {
     let mut session = initiator.finish(reply)?;
     let hello = Message::hello(vec![
-        "notifications".into(),
         ICONS.into(),
         CALLS.into(),
         COLORS.into(),
@@ -215,6 +233,7 @@ fn secure(
         DND.into(),
         SCREEN.into(),
         SCREEN_CONTROL.into(),
+        SHARE_TEXT.into(),
     ])?;
     let mut steps = vec![Step::Send {
         frame: session.send(&hello)?,
@@ -288,6 +307,10 @@ impl PhoneChannel {
                 screen: ScreenState::default(),
                 desktop_shows_screen: false,
                 desktop_controls_screen: false,
+                receives_text: false,
+                desktop_shares_text: false,
+                texts_to_show: VecDeque::new(),
+                texts_sent: VecDeque::new(),
             }),
         }))
     }
@@ -352,6 +375,9 @@ impl PhoneChannel {
                     state.desktop_can_dnd = false;
                     state.desktop_shows_screen = false;
                     state.desktop_controls_screen = false;
+                    state.desktop_shares_text = false;
+                    state.texts_to_show.clear();
+                    state.texts_sent.clear();
                     state.link = Link::Secured(Box::new(session));
                     steps
                 }
@@ -361,7 +387,27 @@ impl PhoneChannel {
                 Ok(Message::Ack { of, .. }) => {
                     state.unacknowledged.retain(|message| *message.id() != of);
                     state.link = Link::Secured(session);
-                    Vec::new()
+                    let sent = state.texts_sent.iter().position(|(id, _)| *id == of);
+                    sent.and_then(|at| state.texts_sent.remove(at))
+                        .map(|(_, token)| Step::TextDelivered { token })
+                        .into_iter()
+                        .collect()
+                }
+                Ok(Message::TextSend { id, text }) if state.desktop_shares_text => {
+                    let steps = if state.receives_text {
+                        let request = id.as_str().to_owned();
+                        state.texts_to_show.push_back(id);
+                        if state.texts_to_show.len() > PENDING_TEXTS {
+                            state.texts_to_show.pop_front();
+                        }
+                        vec![Step::ShowText { request, text }]
+                    } else {
+                        text_received_frame(&mut session, id, false)
+                            .into_iter()
+                            .collect()
+                    };
+                    state.link = Link::Secured(session);
+                    steps
                 }
                 Ok(Message::NotificationDismiss { items, .. }) if state.can_dismiss => {
                     state.link = Link::Secured(session);
@@ -469,8 +515,11 @@ impl PhoneChannel {
                         screen,
                         desktop_shows_screen,
                         desktop_controls_screen,
+                        receives_text,
+                        desktop_shares_text,
                         ..
                     } = &mut *state;
+                    *desktop_shares_text = features.iter().any(|feature| feature == SHARE_TEXT);
                     *desktop_can_ring = features.iter().any(|feature| feature == RING);
                     *desktop_can_locate = features.iter().any(|feature| feature == LOCATION);
                     *desktop_can_control_media = features.iter().any(|feature| feature == MEDIA);
@@ -515,6 +564,9 @@ impl PhoneChannel {
                     }
                     if *desktop_shows_screen {
                         steps.extend(screen_state_frame(&mut session, *screen));
+                    }
+                    if *desktop_shares_text {
+                        steps.extend(text_state_frame(&mut session, *receives_text));
                     }
                     state.link = Link::Secured(session);
                     steps
@@ -630,6 +682,70 @@ impl PhoneChannel {
             Link::Secured(session) if wanted => dnd_frame(session, dnd).into_iter().collect(),
             _ => Vec::new(),
         }
+    }
+
+    pub fn set_text_receive(&self, receive: bool) -> Vec<Step> {
+        let mut state = self.state();
+        if state.receives_text == receive {
+            return Vec::new();
+        }
+        state.receives_text = receive;
+        if !receive {
+            state.texts_to_show.clear();
+        }
+        let wanted = state.desktop_shares_text;
+        match &mut state.link {
+            Link::Secured(session) if wanted => {
+                text_state_frame(session, receive).into_iter().collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn text_shown(&self, request: String, shown: bool) -> Vec<Step> {
+        let mut state = self.state();
+        let State {
+            link,
+            texts_to_show,
+            ..
+        } = &mut *state;
+        let Link::Secured(session) = link else {
+            return Vec::new();
+        };
+        let at = texts_to_show.iter().position(|id| id.as_str() == request);
+        let Some(id) = at.and_then(|at| texts_to_show.remove(at)) else {
+            return Vec::new();
+        };
+        text_received_frame(session, id, shown)
+            .into_iter()
+            .collect()
+    }
+
+    pub fn share_text(&self, token: u64, text: String) -> Vec<Step> {
+        let mut state = self.state();
+        let State {
+            link,
+            desktop_shares_text,
+            texts_sent,
+            ..
+        } = &mut *state;
+        let Link::Secured(session) = link else {
+            return Vec::new();
+        };
+        if !*desktop_shares_text {
+            return Vec::new();
+        }
+        let Ok(message) = Message::text_shared(text) else {
+            return Vec::new();
+        };
+        let Ok(frame) = session.send(&message) else {
+            return Vec::new();
+        };
+        texts_sent.push_back((message.id().clone(), token));
+        if texts_sent.len() > PENDING_TEXTS {
+            texts_sent.pop_front();
+        }
+        vec![Step::Send { frame }]
     }
 
     pub fn set_screen(&self, screen: ScreenState) -> Vec<Step> {

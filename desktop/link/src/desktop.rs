@@ -9,7 +9,7 @@ use tether_core::{
     LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, MEDIA, MediaAction, MediaState, Message,
     MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS,
     PROTOCOL_VERSION, PendingPeer, PhoneStatus, RING, Refusal, RelayEvent, Responder, Role, SCREEN,
-    SCREEN_CONTROL, ScreenState, ScreenStatus, Session,
+    SCREEN_CONTROL, SHARE_TEXT, ScreenState, ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
@@ -22,6 +22,7 @@ use crate::{
 const REMEMBERED: usize = 1000;
 const PULL_TIMEOUT: Duration = Duration::from_secs(15);
 const LOCATE_TIMEOUT: Duration = Duration::from_secs(45);
+const AWAITED_TEXTS: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
@@ -59,6 +60,10 @@ pub enum Update {
     ScreenCommands(mpsc::Sender<ScreenCommand>),
     ScreenState(ScreenState),
     ScreenFrame(ScreenFrame),
+    TextSender(mpsc::Sender<(u64, String)>),
+    TextReceive(bool),
+    TextShared(String),
+    TextResult { token: u64, accepted: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,6 +145,10 @@ struct SecuredPhone {
     can_control_screen: bool,
     screen: ScreenState,
     reassembler: Reassembler,
+    text_commands: mpsc::Receiver<(u64, String)>,
+    can_share_text: bool,
+    receives_text: bool,
+    texts_sent: VecDeque<(MessageId, u64)>,
 }
 
 impl SecuredPhone {
@@ -186,6 +195,26 @@ impl SecuredPhone {
         }
         let message = Message::dnd_set(on)?;
         socket.send(self.session.send(&message)?).await
+    }
+
+    async fn send_text(
+        &mut self,
+        socket: &mut Socket,
+        token: u64,
+        text: String,
+    ) -> Result<bool, LinkError> {
+        if !self.can_share_text || !self.receives_text {
+            return Ok(false);
+        }
+        let Ok(message) = Message::text_send(text) else {
+            return Ok(false);
+        };
+        socket.send(self.session.send(&message)?).await?;
+        self.texts_sent.push_back((message.id().clone(), token));
+        if self.texts_sent.len() > AWAITED_TEXTS {
+            self.texts_sent.pop_front();
+        }
+        Ok(true)
     }
 
     async fn screen_command(
@@ -241,6 +270,7 @@ impl Kind {
                 DND,
                 SCREEN,
                 SCREEN_CONTROL,
+                SHARE_TEXT,
             ],
             Self::Service(_) => &[CALLS, RING, LOCATION, DND],
         }
@@ -430,6 +460,12 @@ impl Desktop {
                         phone.screen_command(&mut socket, command).await?;
                         continue;
                     }
+                    Some((token, text)) = phone.text_commands.recv() => {
+                        if !phone.send_text(&mut socket, token, text).await? {
+                            self.tell(Update::TextResult { token, accepted: false }).await;
+                        }
+                        continue;
+                    }
                     () = expiry(phone.pull.as_ref().map(|pull| pull.deadline)) => {
                         phone.pull = None;
                         self.tell(Update::SyncTimedOut).await;
@@ -498,6 +534,8 @@ impl Desktop {
                 let mut can_media = false;
                 let (dnd_sender, dnd_commands) = mpsc::channel(8);
                 let (screen_sender, screen_commands) = mpsc::channel(16);
+                let (text_sender, text_commands) = mpsc::channel(8);
+                let mut can_share_text = false;
                 let mut supports_pull = false;
                 let mut supports_status = false;
                 let mut can_ring = false;
@@ -526,6 +564,7 @@ impl Desktop {
                     can_screen = supported.iter().any(|feature| feature == SCREEN);
                     can_control_screen =
                         can_screen && supported.iter().any(|feature| feature == SCREEN_CONTROL);
+                    can_share_text = supported.iter().any(|feature| feature == SHARE_TEXT);
                     if !supported.is_empty() {
                         let can_dismiss = supported.iter().any(|feature| feature == DISMISS);
                         let welcome = Message::welcome(supported)?;
@@ -544,6 +583,9 @@ impl Desktop {
                         }
                         if can_screen {
                             self.tell(Update::ScreenCommands(screen_sender)).await;
+                        }
+                        if can_share_text {
+                            self.tell(Update::TextSender(text_sender)).await;
                         }
                     }
                 }
@@ -574,6 +616,10 @@ impl Desktop {
                     can_control_screen,
                     screen: ScreenState::default(),
                     reassembler: Reassembler::default(),
+                    text_commands,
+                    can_share_text,
+                    receives_text: false,
+                    texts_sent: VecDeque::new(),
                 });
                 if phone.pull_notifications(socket).await? {
                     self.tell(Update::SyncStarted).await;
@@ -723,6 +769,20 @@ impl Desktop {
                         }
                         return Ok(Phone::Secured(phone));
                     }
+                    Message::TextState { receive, .. } => {
+                        if phone.can_share_text && phone.receives_text != receive {
+                            phone.receives_text = receive;
+                            self.tell(Update::TextReceive(receive)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::TextReceived { of, accepted, .. } => {
+                        let sent = phone.texts_sent.iter().position(|(id, _)| *id == of);
+                        if let Some((_, token)) = sent.and_then(|at| phone.texts_sent.remove(at)) {
+                            self.tell(Update::TextResult { token, accepted }).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
                     other => other,
                 };
                 let id = message.id().clone();
@@ -771,6 +831,9 @@ impl Desktop {
                             duration,
                         }))
                         .await;
+                    }
+                    Message::TextShared { text, .. } if fresh && phone.can_share_text => {
+                        self.tell(Update::TextShared(text)).await;
                     }
                     Message::PhoneColors { colors, .. } if fresh => {
                         self.tell(Update::Colors(colors)).await;

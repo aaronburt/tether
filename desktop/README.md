@@ -124,6 +124,9 @@ the page is open.
 
 ## Screen sharing
 
+**Links and text** lists what you share from the phone and sends to it once
+**Receive links and text** is on there. The list is kept in memory only.
+
 Enable **Allow screen sharing** on the phone. Choose **Screen → Start** on the
 PC and approve the request on the phone each time. **Stop** ends the session.
 

@@ -85,6 +85,8 @@ async fn command(arguments: &[String]) -> Outcome {
             let (mut located, mut rung, mut stopped) = (false, false, false);
             let mut dnd_control: Option<mpsc::Sender<bool>> = None;
             let (mut dnd_on_sent, mut dnd_off_sent) = (false, false);
+            let mut texts: Option<mpsc::Sender<(u64, String)>> = None;
+            let mut text_sent = false;
             while let Some(update) = received.recv().await {
                 match update {
                     Update::Paired(pairing) => {
@@ -183,6 +185,21 @@ async fn command(arguments: &[String]) -> Outcome {
                         println!("call_hash {}", call_hash(&call));
                     }
                     Update::ScreenCommands(_) => {}
+                    Update::TextSender(sender) => texts = Some(sender),
+                    Update::TextReceive(receive) => {
+                        println!("text receive={receive}");
+                        let Some(texts) = &texts else {
+                            continue;
+                        };
+                        if receive && !text_sent {
+                            text_sent = true;
+                            texts
+                                .send((1, "https://tether-secret-phrase.example/".into()))
+                                .await?;
+                        }
+                    }
+                    Update::TextShared(text) => println!("text shared {text}"),
+                    Update::TextResult { accepted, .. } => println!("text result {accepted}"),
                     Update::ScreenState(state) => println!(
                         "screen allowed={} status={:?} can_control={} size={}x{}",
                         state.allowed, state.status, state.can_control, state.width, state.height

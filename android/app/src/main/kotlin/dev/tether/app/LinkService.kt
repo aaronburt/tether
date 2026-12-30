@@ -54,6 +54,7 @@ class LinkService : Service() {
         syncCalls()
         links.allowFinding(choices.ringPhone, choices.shareLocation && hasLocationAccess(this))
         links.allowDnd(choices.allowDnd)
+        links.allowText(choices.receiveText)
         links.refreshMedia()
         links.allowScreen(choices.allowScreen, choices.allowScreenControl)
         watchDnd()

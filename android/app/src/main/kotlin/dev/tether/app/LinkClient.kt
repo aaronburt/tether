@@ -45,6 +45,7 @@ class LinkClient(
     private val screenStop: () -> Unit = {},
     private val screenControl: (ScreenControl) -> Unit = {},
     private val named: (String) -> Unit = {},
+    private val showText: (String, (Boolean) -> Unit) -> Unit = { _, reply -> reply(false) },
     private val changed: (Status) -> Unit,
 ) {
     @Volatile
@@ -52,6 +53,8 @@ class LinkClient(
     private var retry: ScheduledFuture<*>? = null
     private var wait = FIRST_RETRY
     private var stopped = false
+    private var lastText = 0uL
+    private val awaitedTexts = mutableMapOf<ULong, (Boolean) -> Unit>()
 
     fun start() = run { open() }
 
@@ -60,6 +63,7 @@ class LinkClient(
         retry?.cancel(false)
         socket?.close(1000, null)
         socket = null
+        failTexts()
     }
 
     fun icon(app: String, png: ByteArray) = run { channel.setIcon(app, png) }
@@ -81,6 +85,33 @@ class LinkClient(
     fun setMedia(state: MediaState?) = run { perform(channel.setMedia(state)) }
 
     fun setScreen(state: ScreenState) = run { perform(channel.setScreen(state)) }
+
+    fun setTextReceive(receive: Boolean) = run { perform(channel.setTextReceive(receive)) }
+
+    fun shareText(text: String, delivered: (Boolean) -> Unit) =
+        run { attemptText(text, TEXT_ATTEMPTS, delivered) }
+
+    private fun attemptText(text: String, attempts: Int, delivered: (Boolean) -> Unit) {
+        val token = ++lastText
+        val steps = if (stopped || socket == null) emptyList() else channel.shareText(token, text)
+        if (steps.isNotEmpty()) {
+            awaitedTexts[token] = delivered
+            executor.schedule(
+                { awaitedTexts.remove(token)?.invoke(false) },
+                TEXT_TIMEOUT,
+                TimeUnit.SECONDS,
+            )
+            perform(steps)
+        } else if (attempts > 1 && !stopped) {
+            executor.schedule(
+                { attemptText(text, attempts - 1, delivered) },
+                TEXT_RETRY_MILLIS,
+                TimeUnit.MILLISECONDS,
+            )
+        } else {
+            delivered(false)
+        }
+    }
 
     fun sendScreenFrame(frameId: UInt, width: UShort, height: UShort, jpeg: ByteArray): Boolean {
         val activeSocket = socket ?: return false
@@ -114,9 +145,16 @@ class LinkClient(
         if (stopped) return
         socket?.cancel()
         socket = null
+        failTexts()
         retry?.cancel(false)
         changed(Status.Connecting)
         retry = executor.schedule(::open, delay, TimeUnit.SECONDS)
+    }
+
+    private fun failTexts() {
+        val waiting = awaitedTexts.values.toList()
+        awaitedTexts.clear()
+        waiting.forEach { it(false) }
     }
 
     private fun backOff() {
@@ -178,6 +216,19 @@ class LinkClient(
 
                 is Step.Named -> named(step.name)
 
+                is Step.ShowText -> {
+                    val requestedOn = socket ?: return
+                    showText(step.text) { shown ->
+                        run {
+                            if (socket === requestedOn) {
+                                perform(channel.textShown(step.request, shown))
+                            }
+                        }
+                    }
+                }
+
+                is Step.TextDelivered -> awaitedTexts.remove(step.token)?.invoke(true)
+
                 Step.StartScreen -> screenStart()
 
                 Step.StopScreen -> screenStop()
@@ -216,5 +267,8 @@ class LinkClient(
     private companion object {
         const val FIRST_RETRY = 1L
         const val LONGEST_RETRY = 60L
+        const val TEXT_TIMEOUT = 10L
+        const val TEXT_ATTEMPTS = 10
+        const val TEXT_RETRY_MILLIS = 300L
     }
 }

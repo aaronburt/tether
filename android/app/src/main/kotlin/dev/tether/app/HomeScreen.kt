@@ -113,6 +113,7 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
     val dndEnabled = allowDnd && access.dndAccess
     val dndDenied = askedDndAt >= 0 && resumed > askedDndAt && !access.dndAccess
     var allowMedia by remember { mutableStateOf(app.choices.allowMedia) }
+    var receiveText by remember { mutableStateOf(app.choices.receiveText) }
     var allowScreen by remember { mutableStateOf(app.choices.allowScreen) }
     var sharingLive by remember { mutableStateOf(ScreenShareService.active) }
     LaunchedEffect(resumed) {
@@ -349,6 +350,21 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                 },
             )
             SwitchRow(
+                title = "Receive links and text",
+                summary = if (receiveText) {
+                    "Arrives as a notification. Nothing opens by itself"
+                } else {
+                    "Off. A PC cannot send anything to this phone"
+                },
+                enabled = receiveText,
+                onToggle = { enabled ->
+                    app.choices.receiveText = enabled
+                    receiveText = enabled
+                    if (enabled) access.askNotifications()
+                    LinkService.refresh(context)
+                },
+            )
+            SwitchRow(
                 title = "Allow screen sharing",
                 summary = when {
                     sharingLive -> "Sharing your screen right now"
@@ -462,6 +478,9 @@ private fun defaultName(pairing: Pairing) =
 
 private fun displayName(pairing: Pairing, custom: String?) =
     custom?.trim()?.takeIf { it.isNotEmpty() } ?: defaultName(pairing)
+
+internal fun pcLabel(choices: Choices, pairing: Pairing) =
+    displayName(pairing, choices.pcName(pairing.id) ?: choices.announcedNames[pairing.id])
 
 @Composable
 private fun PcRow(
