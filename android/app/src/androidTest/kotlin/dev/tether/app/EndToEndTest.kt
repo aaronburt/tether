@@ -85,6 +85,7 @@ class EndToEndTest {
             SystemClock.sleep(SETTLE)
             clearNotificationRestoredByPull()
             throughTheListener()
+            silentNotificationsArriveOnlyIfTheyLast()
             payloads()
             aReconnectMidway()
             aCopiedCodeIsRefused(codes[0]!!)
@@ -127,6 +128,24 @@ class EndToEndTest {
         app.choices.allApps = true
         post("tether-e2e-all")
         app.choices.allApps = false
+    }
+
+    private fun silentNotificationsArriveOnlyIfTheyLast() {
+        val notifier = InstrumentationRegistry.getInstrumentation().context.packageName
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            shell("pm grant $notifier ${Manifest.permission.POST_NOTIFICATIONS}")
+        }
+        app.choices.chosen = setOf(notifier)
+        try {
+            shell(
+                "am start-foreground-service -n $notifier/${SilentNotifier::class.java.name} " +
+                    "--es brief tether-e2e-brief --es lasting tether-e2e-lasting",
+            )
+            SystemClock.sleep(SETTLE * 3)
+            await("an acknowledgement of tether-e2e-lasting") { app.links.unacknowledged() == 0 }
+        } finally {
+            app.choices.chosen = emptySet()
+        }
     }
 
     private fun payloads() {
