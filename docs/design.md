@@ -236,6 +236,9 @@ separately as `"ring"` and `"location"`. The switches apply to every paired PC.
   `of`. It answers `fix: null` when the switch is off or Android gives no
   position. The desktop ignores a `phone.location` it did not ask for and gives
   up after 45 seconds.
+- The Home Assistant agent can send `phone.locate` on a schedule, when its
+  **Auto pull location** switch is on in Home Assistant. It adds no message
+  type, and the phone answers each request as above.
 - Latitude and longitude are whole numbers of 1e-7 degrees and are rejected
   outside the globe. `accuracy` is in metres and `time` is Unix milliseconds.
 - Neither command is queued or resent. A phone that receives one from a desktop
@@ -245,6 +248,8 @@ separately as `"ring"` and `"location"`. The switches apply to every paired PC.
 
 Anyone holding a paired, unlocked PC can ring the phone and see where it is
 while the switches are on.
+With **Auto pull location** on, Home Assistant keeps a history of where the
+phone has been.
 
 The relay sees none of this. The map tiles are not end-to-end encrypted: the
 desktop downloads them from `tile.openstreetmap.org` while **Find phone** is

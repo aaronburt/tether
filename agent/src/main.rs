@@ -3,12 +3,15 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     process::ExitCode,
+    time::Duration,
 };
 
 use serde::Deserialize;
 use tether_agent::{Access, Agent, Broker, Store, app, serve};
 use tether_link::Timing;
 use tokio::sync::mpsc;
+
+const MINUTE: Duration = Duration::from_secs(60);
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -63,8 +66,8 @@ async fn run() -> Result<(), String> {
         .map_err(|_| "TETHER_AGENT_LISTEN must look like 127.0.0.1:8099")?;
     let store = Store::new(&data).map_err(|error| error.to_string())?;
     let (publications, queued) = mpsc::channel(512);
-    let agent =
-        Agent::open(store, publications, Timing::default()).map_err(|error| error.to_string())?;
+    let agent = Agent::open(store, publications, Timing::default(), MINUTE)
+        .map_err(|error| error.to_string())?;
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .map_err(|error| error.to_string())?;

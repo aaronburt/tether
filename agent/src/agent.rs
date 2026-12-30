@@ -2,15 +2,16 @@ use std::{
     collections::{BTreeSet, HashSet},
     io,
     sync::{Arc, Mutex, MutexGuard},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde::Serialize;
 use tether_core::{DndState, FindState, Refusal, SetupKey};
 use tether_link::{FindCommand, LinkError, Pairing, Status, Timing, Update, describe, run_service};
 use tokio::{
-    sync::mpsc,
+    sync::{Notify, mpsc},
     task::{AbortHandle, JoinSet},
+    time::{Instant, sleep_until},
 };
 
 use crate::{
@@ -68,6 +69,7 @@ struct Inner {
     calls: HashSet<String>,
     finder: Option<mpsc::Sender<FindCommand>>,
     dnd_control: Option<mpsc::Sender<bool>>,
+    pulled: Option<Instant>,
 }
 
 impl Inner {
@@ -76,12 +78,30 @@ impl Inner {
             .as_ref()
             .map(|saved| Device::new(saved.pairing.channel.as_bytes()))
     }
+
+    fn next_pull(&self, minute: Duration) -> Option<Instant> {
+        let saved = self.saved.as_ref().filter(|saved| saved.auto_location)?;
+        if self.finder.is_none() || !self.find.location {
+            return None;
+        }
+        Some(self.pulled.map_or_else(Instant::now, |pulled| {
+            pulled + minute * saved.location_minutes
+        }))
+    }
+
+    fn locate(&self) {
+        if let Some(finder) = &self.finder {
+            let _ = finder.try_send(FindCommand::Locate);
+        }
+    }
 }
 
 pub struct Agent {
     store: Store,
     publications: mpsc::Sender<Publish>,
     timing: Timing,
+    minute: Duration,
+    rescheduled: Notify,
     inner: Mutex<Inner>,
 }
 
@@ -89,6 +109,13 @@ fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
+async fn at(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
 }
 
 fn words(status: Option<&Status>) -> String {
@@ -107,12 +134,15 @@ impl Agent {
         store: Store,
         publications: mpsc::Sender<Publish>,
         timing: Timing,
+        minute: Duration,
     ) -> io::Result<Arc<Self>> {
         let saved = store.load()?;
         let agent = Arc::new(Self {
             store,
             publications,
             timing,
+            minute,
+            rescheduled: Notify::new(),
             inner: Mutex::default(),
         });
         if let Some(saved) = saved {
@@ -196,7 +226,9 @@ impl Agent {
     }
 
     pub fn announce(&self) {
-        let inner = self.inner();
+        let mut inner = self.inner();
+        inner.pulled = None;
+        self.rescheduled.notify_one();
         let Some(device) = inner.device() else {
             return;
         };
@@ -208,10 +240,11 @@ impl Agent {
         ]);
         self.publish(device.find(inner.find));
         self.publish(device.dnd(inner.dnd));
+        self.publish_auto_location(&inner);
     }
 
     pub fn command(&self, topic: &str, payload: &[u8]) {
-        let inner = self.inner();
+        let mut inner = self.inner();
         let Some(command) = inner
             .device()
             .and_then(|device| device.command(topic, payload))
@@ -224,10 +257,23 @@ impl Agent {
                     let _ = finder.try_send(FindCommand::Ring(ring));
                 }
             }
-            Command::Locate => {
-                if let Some(finder) = &inner.finder {
-                    let _ = finder.try_send(FindCommand::Locate);
+            Command::Locate => inner.locate(),
+            Command::AutoLocate(on) => {
+                if let Some(saved) = &mut inner.saved {
+                    saved.auto_location = on;
+                    self.persist(saved);
                 }
+                inner.pulled = None;
+                self.publish_auto_location(&inner);
+                self.rescheduled.notify_one();
+            }
+            Command::LocationMinutes(minutes) => {
+                if let Some(saved) = &mut inner.saved {
+                    saved.location_minutes = minutes;
+                    self.persist(saved);
+                }
+                self.publish_auto_location(&inner);
+                self.rescheduled.notify_one();
             }
             Command::Dnd(on) => {
                 if let Some(control) = &inner.dnd_control {
@@ -241,6 +287,23 @@ impl Agent {
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn pull_when_due(&self) {
+        let mut inner = self.inner();
+        if inner
+            .next_pull(self.minute)
+            .is_some_and(|due| due <= Instant::now())
+        {
+            inner.pulled = Some(Instant::now());
+            inner.locate();
+        }
+    }
+
+    fn publish_auto_location(&self, inner: &Inner) {
+        if let (Some(device), Some(saved)) = (inner.device(), &inner.saved) {
+            self.publish(device.auto_location(saved.auto_location, saved.location_minutes));
+        }
     }
 
     fn publish(&self, publications: impl IntoIterator<Item = Publish>) {
@@ -259,7 +322,19 @@ impl Agent {
             let (sender, mut updates) = mpsc::channel(256);
             let mut link = JoinSet::new();
             link.spawn(async move { run_service(SERVICE, pairing, sender, timing).await });
-            while let Some(update) = updates.recv().await {
+            loop {
+                let due = agent.inner().next_pull(agent.minute);
+                let update = tokio::select! {
+                    update = updates.recv() => update,
+                    () = agent.rescheduled.notified() => continue,
+                    () = at(due) => {
+                        agent.pull_when_due();
+                        continue;
+                    }
+                };
+                let Some(update) = update else {
+                    break;
+                };
                 let mut inner = agent.inner();
                 if inner
                     .saved
@@ -274,6 +349,7 @@ impl Agent {
         if let Some(device) = inner.device() {
             self.publish([device.discovery(), Device::agent(true), device.phone(false)]);
         }
+        self.publish_auto_location(inner);
     }
 
     fn apply(&self, inner: &mut Inner, update: Update) {

@@ -3,6 +3,7 @@ use tether_core::{CallEntry, DndState, FindState, LocationFix, Notification};
 
 pub const DISCOVERY: &str = "homeassistant";
 const AGENT_TOPIC: &str = "tether/agent";
+pub const LOCATION_MINUTES: std::ops::RangeInclusive<u32> = 1..=1440;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Publish {
@@ -15,6 +16,8 @@ pub struct Publish {
 pub enum Command {
     Ring(bool),
     Locate,
+    AutoLocate(bool),
+    LocationMinutes(u32),
     Dnd(bool),
 }
 
@@ -82,6 +85,13 @@ impl Device {
             ("ring/set", "start") => Some(Command::Ring(true)),
             ("ring/set", "stop") => Some(Command::Ring(false)),
             ("location/set", "locate") => Some(Command::Locate),
+            ("auto_location/set", "ON") => Some(Command::AutoLocate(true)),
+            ("auto_location/set", "OFF") => Some(Command::AutoLocate(false)),
+            ("location_interval/set", minutes) => minutes
+                .parse()
+                .ok()
+                .filter(|minutes| LOCATION_MINUTES.contains(minutes))
+                .map(Command::LocationMinutes),
             ("dnd/set", "ON") => Some(Command::Dnd(true)),
             ("dnd/set", "OFF") => Some(Command::Dnd(false)),
             _ => None,
@@ -150,6 +160,21 @@ impl Device {
                 "json_attributes_topic": self.topic("location"),
                 "source_type": "gps",
             })),
+            "auto_location": self.component("switch", "auto_location", "Auto pull location", &[], json!({
+                "state_topic": self.topic("auto_location/state"),
+                "command_topic": self.topic("auto_location/set"),
+                "icon": "mdi:map-marker-radius",
+            })),
+            "location_interval": self.component("number", "location_interval", "Location interval", &[], json!({
+                "state_topic": self.topic("location_interval/state"),
+                "command_topic": self.topic("location_interval/set"),
+                "min": LOCATION_MINUTES.start(),
+                "max": LOCATION_MINUTES.end(),
+                "step": 1,
+                "mode": "box",
+                "unit_of_measurement": "min",
+                "icon": "mdi:timer-outline",
+            })),
             "dnd": self.component("switch", "dnd", "Do not disturb", &["phone", "dnd/available"], json!({
                 "state_topic": self.topic("dnd/state"),
                 "command_topic": self.topic("dnd/set"),
@@ -191,6 +216,13 @@ impl Device {
         [
             state(self.topic("dnd/available"), online(dnd.available)),
             state(self.topic("dnd/state"), on(dnd.on)),
+        ]
+    }
+
+    pub fn auto_location(&self, pulling: bool, minutes: u32) -> [Publish; 2] {
+        [
+            state(self.topic("auto_location/state"), on(pulling)),
+            state(self.topic("location_interval/state"), minutes.to_string()),
         ]
     }
 

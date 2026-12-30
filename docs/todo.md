@@ -42,6 +42,7 @@ several items on an emulator and with test clients, which does not replace one.
 | Item | State | Notes |
 | --- | --- | --- |
 | The agent pairs from a setup key and publishes the phone over MQTT | Partly | CI tests it against a relay and the phone's core. Also tried once against Home Assistant 2026.12.4 and Mosquitto with a simulated phone |
+| **Auto pull location** keeps the Location tracker current on a schedule | Partly | Built. CI tests it against a relay and the phone's core; not yet tried with a real phone |
 | On Home Assistant OS with Mosquitto, the app installs, pairs with a real phone and its entities work | Open | Requires a real Home Assistant and phone. The image must be public on GitHub |
 
 ## Managing devices from the web
