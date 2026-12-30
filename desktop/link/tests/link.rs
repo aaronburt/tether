@@ -385,12 +385,17 @@ impl Handset {
     }
 
     async fn turn(&mut self) -> Vec<Step> {
-        let steps = match timeout(WAIT, self.socket.next())
-            .await
-            .expect("relay went quiet")
-            .unwrap()
-            .unwrap()
-        {
+        let incoming = loop {
+            let frame = timeout(WAIT, self.socket.next())
+                .await
+                .expect("relay went quiet")
+                .unwrap()
+                .unwrap();
+            if !matches!(frame, Frame::Ping(_) | Frame::Pong(_)) {
+                break frame;
+            }
+        };
+        let steps = match incoming {
             Frame::Text(text) => self.channel.received_text(text.to_string()),
             Frame::Binary(frame) => self.channel.received_frame(frame.to_vec()),
             _ => Vec::new(),
