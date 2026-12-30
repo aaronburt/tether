@@ -10,11 +10,16 @@ Starts by porting `aaronburt/phone-sync`'s ~14 fps JPEG screen share over
 Tether's existing WebSocket relay without changing `PROTOCOL_VERSION` or the
 relay server.
 
+On 2026-12-30 the owner asked for better performance, so the native Windows app
+now gets [H.264 video](design.md#screen-video) through the same relay, consent
+and control rules. Everything below about JPEG pictures still holds for desktops
+that do not play video.
+
 ## Scope
 
 | Area | In | Out |
 | --- | --- | --- |
-| Core and protocol | `"screen"` and `"screen-control"` feature negotiation, `screen.start`, `screen.stop`, `screen.state`, chunked `screen.frame` (JPEG in base64), `screen.control` (tap, swipe, back, home, recents), strict size/chunk/coordinate/duration/sender bounds, tests and fuzz seeds | Binary non-JSON framing, `PROTOCOL_VERSION` bump, H.264/WebRTC, TURN/STUN, text typing, clipboard sync, audio capture |
+| Core and protocol | `"screen"` and `"screen-control"` feature negotiation, `screen.start`, `screen.stop`, `screen.state`, chunked `screen.frame` (JPEG in base64), `screen.control` (tap, swipe, back, home, recents), strict size/chunk/coordinate/duration/sender bounds, tests and fuzz seeds | Binary non-JSON framing, `PROTOCOL_VERSION` bump, WebRTC, TURN/STUN, text typing, clipboard sync, audio capture |
 | Relay | No changes (forwards opaque encrypted frames within existing limits) | Storing frames, raising frame size/rate limits, separate video port |
 | Desktop | **Screen** view in sidebar with Start/Stop, aspect-fit viewer (`<img>` or `<canvas>`), live status and FPS, bounded single-frame reassembly buffer, zero frames saved to disk; when `can_control` is true, throttled click-to-tap, drag-to-swipe, wheel-to-scroll, and compact **Back / Home / Recents** buttons (read-only otherwise) | Recording, screenshots, saving frames to disk, multi-window pop-out, multiple simultaneous viewers, keyboard/text input |
 | Android | Opt-in **Allow screen sharing** switch (off by default), `FOREGROUND_SERVICE_MEDIA_PROJECTION`, dedicated `ScreenShareService`, per-session `MediaProjectionManager.createScreenCaptureIntent()` approval, `VirtualDisplay` + `ImageReader` JPEG encoder ported from PhoneSync with adaptive quality/scale and chunk-budget throttling, ongoing notification with **Stop** action; separate opt-in **Allow screen control** switch (off by default) with minimal `ScreenControlService` (`BIND_ACCESSIBILITY_SERVICE`, `canPerformGestures="true"`, no `canRetrieveWindowContent`) and restricted-settings hint | Reusing a `MediaProjection` token across sessions, unattended capture, blind control while sharing is stopped, reading window contents or node trees, local-LAN direct TCP bypass, WebRTC/MQTT paths, Shizuku, file transfer |
@@ -36,7 +41,7 @@ encrypted frames through one WebSocket relay.
 | Scaling | `fitSize(width, height, maxSide)` preserves aspect ratio, rounds down to even dimensions (`and 1.inv()`), min `2×2`; presets `native`, `1440`, `1080`, `720` | Same `fitSize` logic; default `maxSide = 1080` with automatic step-down to `720` under budget pressure |
 | Frame interval | `FRAME_INTERVAL_MS = 67` (~14.9 fps, ~14 fps effective) | Same `67 ms` floor (~14 fps cap) |
 | Encoding | `Bitmap.CompressFormat.JPEG` quality `82` into a reusable `ByteArrayOutputStream` | Adaptive JPEG quality ladder `78 → 65 → 52 → 40` to stay within chunk and relay-rate budgets |
-| Resize / rotation | `onConfigurationChanged` compares `(width, height, dpi)` and recreates `VirtualDisplay` + `ImageReader` + `scratchBitmap` | Same, plus `MediaProjection.Callback.onCapturedContentResize` for Android 14+ single-app sharing |
+| Resize / rotation | `onConfigurationChanged` compares `(width, height, dpi)` and recreates `VirtualDisplay` + `ImageReader` + `scratchBitmap` | One `VirtualDisplay` per session, resized and given a new surface, because Android 14+ refuses a second `createVirtualDisplay` for the same approval |
 | Transport | Direct local TCP socket with 4-byte length prefix and `Seal` AES-GCM framing (up to 8 MiB per frame) | Chunked `screen.frame` JSON messages inside Tether's Noise `IKpsk2` session over the existing relay |
 | Desktop decoding | Pure-Rust JPEG decoder (`desktop/src/jpeg.rs`) to RGBA for Slint | Native WebView JPEG decode (`Blob` object URL on `<img>` or `createImageBitmap` on `<canvas>`), revoking previous URL immediately |
 | Foreground service | `ScreenService` with `foregroundServiceType="mediaProjection"` and ongoing notification with **Stop** action | Same (`ScreenShareService`), calling `startForeground(...)` before `getMediaProjection(...)` |
@@ -261,9 +266,9 @@ Tether targets `targetSdk = 37` (`compileSdk = 37.2`, `minSdk = 29`).
   3. Register `MediaProjection.Callback` **before** calling
      `createVirtualDisplay(...)`.
   4. Handle resize changes via both `onConfigurationChanged` and
-     `MediaProjection.Callback.onCapturedContentResize` (API 34+), updating
-     `VirtualDisplay` / `ImageReader` / `scratchBitmap` and reporting updated
-     dimensions in `screen.state`.
+     `MediaProjection.Callback.onCapturedContentResize` (API 34+), resizing the
+     one `VirtualDisplay`, giving it a new encoder or `ImageReader` surface and
+     reporting updated dimensions in `screen.state`.
 - **Notifications:**
   - Ongoing low-importance notification while live with a **Stop** action.
   - High-importance request notification when the desktop sends `screen.start`

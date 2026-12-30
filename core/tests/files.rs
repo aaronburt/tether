@@ -37,7 +37,9 @@ fn secure(desktop: &KeyPair, code: &PairingCode, channel: &PhoneChannel) -> Sess
     let mut sent = frames(&steps);
     let (mut session, _, _) = pending.confirm(sent.next().unwrap()).unwrap();
     let later = session.receive(sent.next().unwrap()).unwrap();
-    assert!(matches!(later, Message::Hello { features, .. } if features == [FILES]));
+    assert!(
+        matches!(later, Message::Hello { features, .. } if features.iter().any(|name| name == FILES))
+    );
     session
 }
 

@@ -2226,6 +2226,7 @@ dependencies = [
  "tether-core",
  "tether-native-engine",
  "windows",
+ "windows-canvas",
  "windows-pickers",
  "windows-reactor",
  "windows-reactor-setup",
@@ -2856,7 +2857,19 @@ dependencies = [
  "windows-collections 0.3.2",
  "windows-core 0.62.2",
  "windows-future 0.3.2",
- "windows-numerics",
+ "windows-numerics 0.3.1",
+]
+
+[[package]]
+name = "windows-canvas"
+version = "0.101.0"
+dependencies = [
+ "windows-composition",
+ "windows-core 0.101.0",
+ "windows-numerics 0.101.0",
+ "windows-reactor",
+ "windows-text",
+ "windows-window",
 ]
 
 [[package]]
@@ -2874,6 +2887,17 @@ version = "0.101.0"
 dependencies = [
  "windows-core 0.101.0",
  "windows-strings 0.101.0",
+]
+
+[[package]]
+name = "windows-composition"
+version = "0.101.0"
+dependencies = [
+ "windows-collections 0.101.0",
+ "windows-core 0.101.0",
+ "windows-numerics 0.101.0",
+ "windows-time",
+ "windows-window",
 ]
 
 [[package]]
@@ -3008,6 +3032,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "windows-numerics"
+version = "0.101.0"
+dependencies = [
+ "windows-core 0.101.0",
+]
+
+[[package]]
 name = "windows-pickers"
 version = "0.101.0"
 dependencies = [
@@ -3125,6 +3156,14 @@ dependencies = [
  "windows_x86_64_gnu",
  "windows_x86_64_gnullvm",
  "windows_x86_64_msvc",
+]
+
+[[package]]
+name = "windows-text"
+version = "0.102.0"
+dependencies = [
+ "windows-core 0.101.0",
+ "windows-numerics 0.101.0",
 ]
 
 [[package]]

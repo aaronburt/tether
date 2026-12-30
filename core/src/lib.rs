@@ -25,8 +25,9 @@ pub use message::{
     MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES,
     MAX_SCREEN_SWIPE_MS, MAX_SHARED_TEXT, MEDIA, MediaAction, MediaState, Message, MessageId,
     NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PhoneNetwork,
-    PhoneStatus, PowerState, REPLY, RING, ReplyResult, SCREEN, SCREEN_CONTROL, SHARE_TEXT,
-    ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, shareable,
+    PhoneStatus, PowerState, REPLY, RING, ReplyResult, SCREEN, SCREEN_CONTROL, SCREEN_VIDEO,
+    SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, ScreenVideoChunk,
+    shareable,
 };
 pub use pairing::{PairingCode, SetupKey};
 pub use phone::{

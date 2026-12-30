@@ -4,15 +4,18 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use futures_util::{SinkExt, StreamExt};
 use network::Network;
 use tether_core::{
-    FILE_CHUNK, FileResult, LinkState, PhoneChannel, Secret, Step, generate_phone_keys,
+    FILE_CHUNK, FileResult, LinkState, PhoneChannel, ScreenState, ScreenStatus, Secret, Step,
+    generate_phone_keys,
 };
-use tether_link::{FileAccess, FileCommand, FileUpdate, Pairing, Timing, Update, run_with_files};
+use tether_link::{
+    Extras, FileAccess, FileCommand, FileUpdate, Pairing, Timing, Update, run_with_extras,
+};
 use tokio::{sync::mpsc, task::JoinHandle, time::timeout};
 use tokio_tungstenite::{connect_async, tungstenite::Message as Frame};
 
@@ -189,14 +192,17 @@ impl Pc {
             longest_retry: Duration::from_millis(200),
             silence: WAIT,
         };
-        let task = tokio::spawn(run_with_files(
+        let task = tokio::spawn(run_with_extras(
             pairing,
             sender,
             timing,
             mpsc::channel(1).1,
-            FileAccess {
-                folder: folder.join("downloads"),
-                commands: commanded,
+            Extras {
+                files: Some(FileAccess {
+                    folder: folder.join("downloads"),
+                    commands: commanded,
+                }),
+                video: false,
             },
         ));
         Self {
@@ -350,6 +356,44 @@ async fn a_large_file_to_the_phone_survives_dropped_connections() {
             bytes: source
         }
     );
+}
+
+#[tokio::test]
+async fn files_go_slowly_both_ways_while_the_screen_is_watched() {
+    let source = bytes(FILE_CHUNK * 30);
+    let size = source.len() as u64;
+    let (_network, mut pc, mut phone) = linked(source.clone()).await;
+    let live = ScreenState {
+        allowed: true,
+        status: ScreenStatus::Live,
+        can_control: false,
+        width: 720,
+        height: 1600,
+    };
+    phone.ask(move |channel| channel.set_screen(live)).await;
+
+    let started = Instant::now();
+    phone
+        .ask(move |channel| channel.send_file(1, "film.mkv".into(), size))
+        .await;
+    assert!(matches!(
+        pc.ended().await,
+        FileUpdate::Received { result: Ok(_), .. }
+    ));
+    assert!(started.elapsed() >= Duration::from_millis(1900));
+    assert_eq!(phone.next().await, Told::Sent(1, FileResult::Saved));
+
+    let started = Instant::now();
+    let path = pc.file("notes.zip", &source);
+    pc.send(5, &path).await;
+    assert_eq!(
+        pc.ended().await,
+        FileUpdate::Sent {
+            token: 5,
+            result: FileResult::Saved
+        }
+    );
+    assert!(started.elapsed() >= Duration::from_millis(1900));
 }
 
 #[tokio::test]

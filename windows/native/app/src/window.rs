@@ -740,6 +740,7 @@ impl Component for Window {
             Message::Signal(Signal::Engine(Event::ScreenFrame(frame))) => {
                 self.receive_frame(frame);
             }
+            Message::Signal(Signal::Video(picture)) => self.receive_video(picture),
             Message::Signal(Signal::Engine(Event::RelayLatency(latency))) => {
                 Rc::make_mut(&mut self.state).relay_latency_ms = Some(latency);
             }

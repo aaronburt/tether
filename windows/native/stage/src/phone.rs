@@ -16,9 +16,10 @@ use tokio::{
 };
 use tokio_tungstenite::{connect_async, tungstenite::Message as Frame};
 
-use crate::pictures;
+use crate::{pictures, video};
 
-const FRAME_EVERY: Duration = Duration::from_millis(100);
+const PICTURE_EVERY: Duration = Duration::from_millis(33);
+const PICTURES_PER_JPEG: u32 = 3;
 const MINUTE: i64 = 60_000;
 const SCREEN: (u16, u16) = (720, 1560);
 const FILE_SIZE: u64 = 3_400_000;
@@ -38,6 +39,7 @@ pub struct Phone {
     find: FindState,
     streamed: Option<u32>,
     sent: u64,
+    fresh: bool,
 }
 
 fn now() -> i64 {
@@ -175,6 +177,7 @@ impl Phone {
             },
             streamed: None,
             sent: 0,
+            fresh: false,
         };
         phone.prepare();
         phone
@@ -241,7 +244,7 @@ impl Phone {
         socket
             .send(Frame::text(self.channel.join_request()))
             .await?;
-        let mut beat = interval(FRAME_EVERY);
+        let mut beat = interval(PICTURE_EVERY);
         beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             let mut steps = tokio::select! {
@@ -309,7 +312,19 @@ impl Phone {
         };
         *id += 1;
         let (width, height) = SCREEN;
-        let hue = 60 + (*id % 60) as u8;
+        if self.channel.desktop_plays_video() {
+            if std::mem::take(&mut self.fresh) {
+                *id = id.next_multiple_of(video::LENGTH);
+            }
+            let (key, data) = video::picture(*id);
+            return self
+                .channel
+                .send_screen_video(*id, width, height, key, data.to_vec());
+        }
+        if !id.is_multiple_of(PICTURES_PER_JPEG) {
+            return Vec::new();
+        }
+        let hue = 60 + (*id / PICTURES_PER_JPEG % 60) as u8;
         let picture = pictures::scene(width.into(), height.into(), hue);
         self.channel.send_screen_frame(*id, width, height, picture)
     }
@@ -358,6 +373,7 @@ impl Phone {
             Step::StartScreen => {
                 let (width, height) = SCREEN;
                 self.streamed = Some(0);
+                self.fresh = true;
                 channel.set_screen(ScreenState {
                     allowed: true,
                     status: ScreenStatus::Live,
@@ -365,6 +381,10 @@ impl Phone {
                     width,
                     height,
                 })
+            }
+            Step::RefreshScreen => {
+                self.fresh = true;
+                Vec::new()
             }
             Step::StopScreen => {
                 self.streamed = None;

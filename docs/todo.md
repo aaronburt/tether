@@ -129,6 +129,8 @@ lifecycle and optional dual-gated screen control rules.
 | Android `ScreenShareService` (`FOREGROUND_SERVICE_MEDIA_PROJECTION`), per-session consent, minimal `ScreenControlService` (`canPerformGestures="true"`, no `canRetrieveWindowContent`) and opt-in switches | Done | CI passes; screen sharing verified by owner on 2026-12-30 |
 | Desktop viewer zoom, pan, control mode, full screen and always on top | Partly | Checked with generated frames and mocked window calls. Verify native window behavior and gesture alignment with a paired Windows PC and phone. |
 | On a real phone (Android 15+/16) and Windows PC, screen sharing runs smoothly over the relay and stops cleanly on revocation, Stop or link drop | Done | Verified by owner on real hardware, 2026-12-30 |
+| The phone's screen as H.264 video in the native Windows app, with pictures as the fallback, and [design.md](design.md#screen-video) update | Partly | Built. CI decodes on Windows, and an emulator shares its screen to one PC with video and one without. Real phone encoders, smoothness over a real link and data use not checked |
+| Sharing carries on after the phone is turned on Android 14 and later | Partly | The emulator test turns the screen twice while sharing. Not tried on a real phone |
 | On a real phone and PC, optional **Allow screen control** works only while sharing is live and stops immediately when either switch or Accessibility access is turned off | Open | Requires real hardware |
 
 ## Milestone 4 checklist

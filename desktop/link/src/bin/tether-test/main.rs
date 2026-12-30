@@ -13,14 +13,14 @@ use tether_core::{
     Secret, SetupKey,
 };
 use tether_link::{
-    FileAccess, FileCommand, FileUpdate, FindCommand, Pairing, PhotoCommand, PhotoUpdate,
-    TestPhone, Timing, Update, run_with_files,
+    Extras, FileAccess, FileCommand, FileUpdate, FindCommand, Pairing, PhotoCommand, PhotoUpdate,
+    TestPhone, Timing, Update, run_with_extras,
 };
 use tokio::sync::mpsc;
 
 const USAGE: &str = "usage:
   tether-test pair <setup key> <pairing file>
-  tether-test listen <pairing file> <download folder>
+  tether-test listen <pairing file> <download folder> [video]
   tether-test phone <pairing code> <phone key file> <text>
   tether-test unpair <pairing file>
   tether-test record <listen address> <relay url> <recording> <frame to alter>";
@@ -100,19 +100,22 @@ async fn command(arguments: &[String]) -> Outcome {
             save(file, &pairing)?;
             println!("{}", pairing.code().encode());
         }
-        ["listen", file, folder] => {
+        ["listen", file, folder, options @ ..] if matches!(options, [] | ["video"]) => {
             let (updates, mut received) = mpsc::channel(64);
             let downloads = Path::new(folder).join("downloads");
             fs::create_dir_all(&downloads)?;
             let (files, commands) = mpsc::channel(4);
-            tokio::spawn(run_with_files(
+            tokio::spawn(run_with_extras(
                 load(file)?,
                 updates,
                 Timing::default(),
                 mpsc::channel(1).1,
-                FileAccess {
-                    folder: downloads,
-                    commands,
+                Extras {
+                    files: Some(FileAccess {
+                        folder: downloads,
+                        commands,
+                    }),
+                    video: !options.is_empty(),
                 },
             ));
             let mut file_sent = false;
@@ -306,6 +309,14 @@ async fn command(arguments: &[String]) -> Outcome {
                         FileUpdate::Sending { .. } | FileUpdate::Receiving { .. } => {}
                     },
                     Update::ScreenCommands(_) => {}
+                    Update::ScreenVideo(video) => println!(
+                        "screen_video {} {}x{} key={} {} bytes",
+                        video.frame_id,
+                        video.width,
+                        video.height,
+                        video.key,
+                        video.data.len()
+                    ),
                     Update::TextSender(sender) => texts = Some(sender),
                     Update::TextReceive(receive) => {
                         println!("text receive={receive}");

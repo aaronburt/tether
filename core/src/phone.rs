@@ -11,9 +11,9 @@ use crate::{
     MAX_SCREEN_FRAME_BYTES, MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX,
     NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK, PHOTOS,
     PROTOCOL_VERSION, PairingCode, PhoneStatus, Photo, PublicKey, REPLY, RING, Refusal, RelayEvent,
-    ReplyResult, Role, SCREEN, SCREEN_CONTROL, SHARE_TEXT, ScreenControl, ScreenFrameChunk,
-    ScreenState, ScreenStatus, Secret, Session,
-    message::{JPEG_SOI, MAX_KEY},
+    ReplyResult, Role, SCREEN, SCREEN_CONTROL, SCREEN_VIDEO, SHARE_TEXT, ScreenControl,
+    ScreenFrameChunk, ScreenState, ScreenStatus, ScreenVideoChunk, Secret, Session,
+    message::{JPEG_SOI, MAX_KEY, starts_video},
     phone_files::PhoneFiles,
 };
 
@@ -79,6 +79,10 @@ pub enum Step {
     },
     StartScreen,
     StopScreen,
+    ScreenSeen {
+        frame_id: u32,
+    },
+    RefreshScreen,
     ScreenControl {
         control: ScreenControl,
     },
@@ -261,10 +265,17 @@ struct State {
     screen: ScreenState,
     desktop_shows_screen: bool,
     desktop_controls_screen: bool,
+    desktop_plays_video: bool,
     receives_text: bool,
     desktop_shares_text: bool,
     texts_to_show: VecDeque<MessageId>,
     texts_sent: VecDeque<(MessageId, u64)>,
+}
+
+impl State {
+    fn shares_screen(&self) -> bool {
+        self.screen.allowed && self.screen.status == ScreenStatus::Live
+    }
 }
 
 fn icon_frame(
@@ -396,6 +407,7 @@ const FEATURES: &[&str] = &[
     SHARE_TEXT,
     PHOTOS,
     CALL_CONTROL,
+    SCREEN_VIDEO,
     FILES,
 ];
 
@@ -494,6 +506,7 @@ impl PhoneChannel {
                 screen: ScreenState::default(),
                 desktop_shows_screen: false,
                 desktop_controls_screen: false,
+                desktop_plays_video: false,
                 receives_text: false,
                 desktop_shares_text: false,
                 texts_to_show: VecDeque::new(),
@@ -565,6 +578,7 @@ impl PhoneChannel {
                     state.desktop_can_control_calls = false;
                     state.desktop_shows_screen = false;
                     state.desktop_controls_screen = false;
+                    state.desktop_plays_video = false;
                     state.desktop_shares_text = false;
                     state.texts_to_show.clear();
                     state.texts_sent.clear();
@@ -715,6 +729,22 @@ impl PhoneChannel {
                     state.link = Link::Secured(session);
                     vec![Step::StopScreen]
                 }
+                Ok(Message::ScreenSeen { frame_id, .. }) if state.desktop_plays_video => {
+                    state.link = Link::Secured(session);
+                    if state.shares_screen() {
+                        vec![Step::ScreenSeen { frame_id }]
+                    } else {
+                        Vec::new()
+                    }
+                }
+                Ok(Message::ScreenRefresh { .. }) if state.desktop_plays_video => {
+                    state.link = Link::Secured(session);
+                    if state.shares_screen() {
+                        vec![Step::RefreshScreen]
+                    } else {
+                        Vec::new()
+                    }
+                }
                 Ok(Message::ScreenControl { control, .. }) if state.desktop_controls_screen => {
                     state.link = Link::Secured(session);
                     if state.screen.allowed
@@ -812,6 +842,7 @@ impl PhoneChannel {
                         screen,
                         desktop_shows_screen,
                         desktop_controls_screen,
+                        desktop_plays_video,
                         receives_text,
                         desktop_shares_text,
                         photos,
@@ -868,6 +899,7 @@ impl PhoneChannel {
                     let shows_screen = newly(desktop_shows_screen, &features, SCREEN);
                     if *desktop_shows_screen {
                         newly(desktop_controls_screen, &features, SCREEN_CONTROL);
+                        newly(desktop_plays_video, &features, SCREEN_VIDEO);
                     }
                     if shows_screen {
                         steps.extend(screen_state_frame(&mut session, *screen));
@@ -1146,6 +1178,57 @@ impl PhoneChannel {
             steps.push(Step::Send { frame });
         }
         steps
+    }
+
+    pub fn desktop_plays_video(&self) -> bool {
+        self.state().desktop_plays_video
+    }
+
+    pub fn send_screen_video(
+        &self,
+        frame_id: u32,
+        width: u16,
+        height: u16,
+        key: bool,
+        data: Vec<u8>,
+    ) -> Vec<Step> {
+        if data.len() > MAX_SCREEN_FRAME_BYTES || !starts_video(&data) {
+            return Vec::new();
+        }
+        let mut state = self.state();
+        if !state.desktop_plays_video || !state.shares_screen() {
+            return Vec::new();
+        }
+        let Link::Secured(session) = &mut state.link else {
+            return Vec::new();
+        };
+        let parts = data.chunks(MAX_SCREEN_CHUNK);
+        let total = parts.len() as u16;
+        let messages = parts
+            .zip(0..total)
+            .map(|(part, chunk)| {
+                Message::screen_video(ScreenVideoChunk {
+                    frame_id,
+                    chunk,
+                    total,
+                    width,
+                    height,
+                    key,
+                    data: part.to_vec(),
+                })
+            })
+            .collect::<Result<Vec<_>, _>>();
+        let frames = messages.and_then(|messages| {
+            messages
+                .iter()
+                .map(|message| session.send(message))
+                .collect::<Result<Vec<_>, _>>()
+        });
+        frames
+            .unwrap_or_default()
+            .into_iter()
+            .map(|frame| Step::Send { frame })
+            .collect()
     }
 
     pub fn set_photos(&self, available: bool) -> Vec<Step> {

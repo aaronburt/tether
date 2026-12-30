@@ -469,7 +469,7 @@ impl Files {
             } => self.offered(&mut turn, file, name, size, now).await?,
             Message::FileGet {
                 file, from, count, ..
-            } => self.asked(&mut turn, file, from, count, now).await?,
+            } => self.asked(&mut turn, file, from, count, pace, now).await?,
             Message::FileChunk {
                 file, chunk, data, ..
             } => {
@@ -568,6 +568,7 @@ impl Files {
         file: MessageId,
         from: u32,
         count: u16,
+        pace: Duration,
         now: Instant,
     ) -> Result<(), LinkError> {
         let Some(sending) = self
@@ -585,7 +586,7 @@ impl Files {
         };
         let due = sending.next_window.max(now);
         sending.due = Some((span, due));
-        sending.next_window = due + FILE_PACE * u32::from(count) / u32::from(FILE_WINDOW);
+        sending.next_window = due + pace * u32::from(count) / u32::from(FILE_WINDOW);
         turn.updates.push(FileUpdate::Sending {
             token: sending.token,
             done: span.offset,

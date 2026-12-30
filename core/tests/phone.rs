@@ -3,8 +3,8 @@ use tether_core::{
     DndState, FindState, IncomingCall, KeyPair, LOCATION, LinkState, LocationFix, MAX_CALLS,
     MAX_PHOTO_BYTES, MAX_SCREEN_CHUNK, MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_STATUS,
     PHOTO_CHUNK, PHOTOS, PairingCode, PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY,
-    RING, ReplyResult, Responder, SCREEN, SCREEN_CONTROL, SHARE_TEXT, ScreenControl, ScreenState,
-    ScreenStatus, Secret, Step, generate_phone_keys,
+    RING, ReplyResult, Responder, SCREEN, SCREEN_CONTROL, SCREEN_VIDEO, SHARE_TEXT, ScreenControl,
+    ScreenState, ScreenStatus, Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -1677,4 +1677,145 @@ fn an_unreadable_or_oversized_photo_is_reported_as_failed() {
             [Message::PhotosFailed { .. }]
         ));
     }
+}
+
+const LIVE: ScreenState = ScreenState {
+    allowed: true,
+    status: ScreenStatus::Live,
+    can_control: false,
+    width: 720,
+    height: 1600,
+};
+
+fn video(size: usize) -> Vec<u8> {
+    let mut data = vec![0x41u8; size];
+    data[..5].copy_from_slice(&[0, 0, 0, 1, 0x65]);
+    data
+}
+
+fn plays_video(session: &mut tether_core::Session, channel: &PhoneChannel) {
+    let welcome = Message::welcome(vec![SCREEN.into(), SCREEN_VIDEO.into()]).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    received(session, &steps);
+}
+
+#[test]
+fn screen_video_needs_a_desktop_that_shows_the_screen_and_plays_video() {
+    let (desktop, code, channel) = setup();
+    channel.set_screen(LIVE);
+    let send = || channel.send_screen_video(1, 720, 1600, true, video(64));
+
+    let mut session = secured(&desktop, &code, &channel);
+    assert!(!channel.desktop_plays_video());
+    assert!(send().is_empty());
+
+    welcome_screen(&mut session, &channel, true);
+    assert!(!channel.desktop_plays_video());
+    assert!(send().is_empty());
+
+    let mut session = secured(&desktop, &code, &channel);
+    let only_video = Message::welcome(vec![SCREEN_VIDEO.into()]).unwrap();
+    channel.received_frame(session.send(&only_video).unwrap());
+    assert!(!channel.desktop_plays_video());
+    assert!(send().is_empty());
+
+    let mut session = secured(&desktop, &code, &channel);
+    plays_video(&mut session, &channel);
+    assert!(channel.desktop_plays_video());
+    assert_eq!(send().len(), 1);
+
+    let mut next = secured(&desktop, &code, &channel);
+    assert!(!channel.desktop_plays_video());
+    welcome_screen(&mut next, &channel, false);
+    assert!(send().is_empty());
+}
+
+#[test]
+fn screen_video_is_split_in_order_and_never_waits_for_an_ack() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    plays_video(&mut session, &channel);
+    let picture = video(MAX_SCREEN_CHUNK * 2 + 5);
+
+    assert!(
+        channel
+            .send_screen_video(1, 720, 1600, true, picture.clone())
+            .is_empty()
+    );
+    received(&mut session, &channel.set_screen(LIVE));
+
+    let steps = channel.send_screen_video(1, 720, 1600, true, picture.clone());
+    let mut joined = Vec::new();
+    for (index, message) in received(&mut session, &steps).into_iter().enumerate() {
+        let Message::ScreenVideo {
+            frame_id: 1,
+            chunk,
+            total: 3,
+            width: 720,
+            height: 1600,
+            key: true,
+            data,
+            ..
+        } = message
+        else {
+            panic!("unexpected message {message:?}");
+        };
+        assert_eq!(chunk as usize, index);
+        joined.extend(Message::video_chunk_bytes(&data, chunk).unwrap());
+    }
+    assert_eq!(joined, picture);
+    assert_eq!(channel.unacknowledged(), 0);
+
+    for (width, height, data) in [
+        (720, 1600, Vec::new()),
+        (720, 1600, b"\xff\xd8\xff\xe0".to_vec()),
+        (720, 1600, video(MAX_SCREEN_FRAME_BYTES + 1)),
+        (1, 1600, video(64)),
+        (720, 4097, video(64)),
+    ] {
+        assert!(
+            channel
+                .send_screen_video(2, width, height, false, data)
+                .is_empty()
+        );
+    }
+    let last = channel.send_screen_video(3, 720, 1600, false, video(MAX_SCREEN_FRAME_BYTES));
+    assert_eq!(received(&mut session, &last).len(), 8);
+}
+
+#[test]
+fn screen_feedback_needs_negotiated_video_and_a_live_screen() {
+    let (desktop, code, channel) = setup();
+    for feedback in [
+        Message::screen_seen(4).unwrap(),
+        Message::screen_refresh().unwrap(),
+    ] {
+        let mut session = secured(&desktop, &code, &channel);
+        welcome_screen(&mut session, &channel, true);
+        assert_eq!(
+            channel.received_frame(session.send(&feedback).unwrap()),
+            vec![Step::Reconnect]
+        );
+    }
+
+    let mut session = secured(&desktop, &code, &channel);
+    plays_video(&mut session, &channel);
+    let seen = Message::screen_seen(4).unwrap();
+    let refresh = Message::screen_refresh().unwrap();
+    for early in [&seen, &refresh] {
+        assert!(
+            channel
+                .received_frame(session.send(early).unwrap())
+                .is_empty()
+        );
+    }
+    received(&mut session, &channel.set_screen(LIVE));
+    assert_eq!(
+        channel.received_frame(session.send(&seen).unwrap()),
+        vec![Step::ScreenSeen { frame_id: 4 }]
+    );
+    assert_eq!(
+        channel.received_frame(session.send(&refresh).unwrap()),
+        vec![Step::RefreshScreen]
+    );
 }

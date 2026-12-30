@@ -5,6 +5,7 @@ pub mod files;
 mod host;
 mod icons;
 pub mod photos;
+mod player;
 pub mod preferences;
 pub mod sharing;
 mod store;
@@ -27,6 +28,7 @@ use host::JoinHandle;
 pub use host::{
     AppHandle, Edition, Event, Folders, Identity, encryption_library, runtime, settled, spawn,
 };
+pub use player::{Player, VideoPacket};
 use preferences::{AppRule, Preferences};
 use qrcode::{QrCode, types::Color};
 use sharing::{Sharing, SharingView};
@@ -36,8 +38,8 @@ use tether_core::{
     PhoneStatus, ReplyResult, ScreenControl, ScreenState, ScreenStatus, SetupKey,
 };
 use tether_link::{
-    FileAccess, FindCommand, Pairing, ReplyCommand, ScreenCommand, Status, Timing, Update,
-    describe, run_with_files, run_with_notification_refresh,
+    Extras, FileAccess, FindCommand, Pairing, ReplyCommand, ScreenCommand, Status, Timing, Update,
+    describe, run_with_extras,
 };
 use tokio::sync::mpsc;
 pub use updates::{Release, check_for_updates, install_update};
@@ -291,6 +293,7 @@ pub struct ScreenFrameEvent {
 #[derive(Default)]
 struct ScreenSession {
     commands: Option<mpsc::Sender<ScreenCommand>>,
+    playing: player::Playing,
     state: ScreenState,
     fps: u32,
     window_start: Option<Instant>,
@@ -298,7 +301,8 @@ struct ScreenSession {
 }
 
 impl ScreenSession {
-    fn reset_fps(&mut self) {
+    fn ended(&mut self) {
+        self.playing = player::Playing::default();
         self.fps = 0;
         self.window_start = None;
         self.window_frames = 0;
@@ -307,7 +311,11 @@ impl ScreenSession {
     fn disconnected(&mut self) {
         self.commands = None;
         self.state = ScreenState::default();
-        self.reset_fps();
+        self.ended();
+    }
+
+    fn live(&self) -> bool {
+        self.state.allowed && self.state.status == ScreenStatus::Live
     }
 
     fn record_frame(&mut self) -> u32 {
@@ -393,6 +401,7 @@ struct Inner {
     dnd: DndControl,
     call_controls: CallControls,
     screen: ScreenSession,
+    unplayable: bool,
     photos: photos::Library,
     phone_status: Option<PhoneStatus>,
     sharing: Sharing,
@@ -699,12 +708,12 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             Update::ScreenCommands(sender) => inner.screen.commands = Some(sender),
             Update::ScreenState(state) => {
                 if state.status != ScreenStatus::Live {
-                    inner.screen.reset_fps();
+                    inner.screen.ended();
                 }
                 inner.screen.state = state;
             }
             Update::ScreenFrame(frame) => {
-                if inner.screen.state.allowed && inner.screen.state.status == ScreenStatus::Live {
+                if inner.screen.live() {
                     let fps = inner.screen.record_frame();
                     screen_frame = Some(ScreenFrameEvent {
                         frame_id: frame.frame_id,
@@ -713,6 +722,21 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                         fps,
                         jpeg: frame.jpeg.into(),
                     });
+                }
+                publish_view = false;
+            }
+            Update::ScreenVideo(video) => {
+                if inner.screen.live()
+                    && let Some(player) = app.player()
+                {
+                    let fps = inner.screen.record_frame();
+                    let kept = inner
+                        .screen
+                        .playing
+                        .play(VideoPacket::new(video, fps), || player(app.clone()));
+                    if !kept {
+                        let _ = inner.screen.send(ScreenCommand::Refresh);
+                    }
                 }
                 publish_view = false;
             }
@@ -796,18 +820,19 @@ fn connect(app: &AppHandle, inner: &mut Inner, pairing: Pairing) {
     let (updates, mut received) = mpsc::channel(64);
     let (refresh, requests) = mpsc::channel(1);
     inner.notification_refresh = Some(refresh);
-    let timing = Timing::default();
-    let link = if let Some(folder) = app.identity().folders.downloads.clone() {
+    let files = app.identity().folders.downloads.clone().map(|folder| {
         let (sender, commands) = mpsc::channel(2 * files::MOST_WAITING);
         inner.files.commands = Some(sender);
-        let access = FileAccess { folder, commands };
-        spawn(run_with_files(pairing, updates, timing, requests, access))
-    } else {
-        spawn(run_with_notification_refresh(
-            pairing, updates, timing, requests,
-        ))
-    };
-    let link = StopOnDrop(link);
+        FileAccess { folder, commands }
+    });
+    let video = app.player().is_some() && !inner.unplayable;
+    let link = StopOnDrop(spawn(run_with_extras(
+        pairing,
+        updates,
+        Timing::default(),
+        requests,
+        Extras { files, video },
+    )));
     let app = app.clone();
     inner.link = Some(spawn(async move {
         let _stop = link;
@@ -918,6 +943,33 @@ pub fn screen_stop(app: AppHandle) -> Result<(), String> {
     let shared = app.state();
     let inner = shared.0.lock().expect("state lock");
     inner.screen.send(ScreenCommand::Stop)
+}
+
+pub fn screen_refresh(app: AppHandle) -> Result<(), String> {
+    let shared = app.state();
+    let inner = shared.0.lock().expect("state lock");
+    inner.screen.send(ScreenCommand::Refresh)
+}
+
+pub fn give_up_on_video(app: AppHandle) {
+    {
+        let shared = app.state();
+        let mut inner = shared.0.lock().expect("state lock");
+        let Some(pairing) = inner.pairing.clone().filter(|_| !inner.unplayable) else {
+            return;
+        };
+        inner.unplayable = true;
+        inner.problem = Some(
+            "Windows could not play your phone's screen as video. Start sharing again to see it as pictures."
+                .into(),
+        );
+        if let Some(link) = inner.link.take() {
+            link.abort();
+        }
+        inner.screen.disconnected();
+        connect(&app, &mut inner, pairing);
+    }
+    publish(&app);
 }
 
 pub fn screen_control(app: AppHandle, control: ScreenControl) -> Result<(), String> {
@@ -1197,6 +1249,7 @@ pub async fn unpair(app: AppHandle, without_relay: bool) -> Result<(), String> {
             preferences: std::mem::take(&mut inner.preferences),
             paused_until: inner.paused_until,
             update: inner.update.take(),
+            unplayable: inner.unplayable,
             ..Inner::default()
         };
     }
@@ -1213,9 +1266,10 @@ pub fn start(
     identity: Identity,
     release: Release,
     icon: Option<&std::path::Path>,
+    player: Option<Player>,
     events: impl Fn(Event) + Send + Sync + 'static,
 ) -> AppHandle {
-    let app = AppHandle::new(identity, release, events);
+    let app = AppHandle::new(identity, release, player, events);
     #[cfg(windows)]
     toast::register(app.identity(), icon);
     #[cfg(not(windows))]
