@@ -469,8 +469,9 @@ PC asks for one.
   for one with `screen.refresh`, at most once a second.
 - `screen.seen` names each picture that arrived. The phone measures the delay
   from it: it lowers the bit rate while pictures arrive late and raises it again
-  when they are on time. It sends nothing more while the oldest unseen picture is
-  400 ms old, so a slow link shows fewer pictures instead of falling behind.
+  when they are on time. It stops capturing while pictures arrive more than 400 ms
+  later than the link's usual delay, so a slow link shows fewer pictures instead of
+  falling behind, and then goes on with what the screen shows by then.
 - `screen.video` is only sent to a desktop that accepted `"screen-video"`.
   `screen.seen` or `screen.refresh` from any other desktop ends the session. Both
   are ignored while nothing is shared.

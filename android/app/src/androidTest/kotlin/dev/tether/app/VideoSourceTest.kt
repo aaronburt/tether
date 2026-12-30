@@ -1,7 +1,12 @@
 package dev.tether.app
 
+import android.app.Presentation
+import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Handler
@@ -9,7 +14,9 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
+import android.view.View
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -44,19 +51,48 @@ class VideoSourceTest {
     }
 
     @Test
-    fun nothingPilesUpWhenTheDesktopFallsBehind() {
-        val source = open(answering = false)
+    fun nothingPilesUpWhenTheDesktopFallsBehindAndItThenSeesTheCurrentScreen() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        var display: VirtualDisplay? = null
+        val source = open(answering = false) { changed ->
+            display?.surface = changed.surface.takeUnless { changed.holding }
+        }
+        display = context.getSystemService(DisplayManager::class.java).createVirtualDisplay(
+            "tether-test-screen",
+            source.width,
+            source.height,
+            240,
+            source.surface,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
+        )
+        lateinit var screen: FlashingView
+        lateinit var shown: Presentation
+        instrumentation.runOnMainSync {
+            shown = Presentation(context, display.display)
+            screen = FlashingView(shown.context)
+            shown.setContentView(screen)
+            shown.show()
+        }
         try {
-            paint(source, List(60) { if (it % 2 == 0) Color.RED else Color.BLUE })
+            await("the capture to pause") { source.holding }
+            SystemClock.sleep(500)
             val held = pictures.size
-            assertTrue(held > 0)
-            paint(source, List(30) { if (it % 2 == 0) Color.RED else Color.BLUE })
+            SystemClock.sleep(1_000)
             assertEquals(held, pictures.size)
+            screen.flashing = false
+            SystemClock.sleep(200)
             source.seen(pictures.last().frame)
-            await("the video to go on") { pictures.size > held }
+            await("the video to go on") { pictures.size > held + 1 }
+            assertFalse(source.holding)
         } finally {
+            instrumentation.runOnMainSync { shown.dismiss() }
+            display.release()
             source.close()
         }
+        val last = decode(source).last()
+        assertTrue("blue last, was $last", last.let { (blue, red) -> blue > red + 60 })
     }
 
     @Test
@@ -105,19 +141,24 @@ class VideoSourceTest {
         val pace = ScreenStream.VideoPace()
         val start = pace.bitRate
         pace.sent(1u, 0)
-        assertTrue(pace.hasRoom(399))
-        assertFalse(pace.hasRoom(400))
+        assertFalse(pace.isBehind(399))
+        assertTrue(pace.isBehind(400))
+        assertTrue(pace.hasCaughtUp(199))
+        assertFalse(pace.hasCaughtUp(200))
         assertTrue(pace.seen(1u, 40))
         assertTrue(pace.bitRate > start)
-        assertTrue(pace.hasRoom(10_000))
+        assertFalse(pace.isBehind(10_000))
+        assertTrue(pace.hasCaughtUp(10_000))
         assertFalse(pace.seen(1u, 60))
 
         val raised = pace.bitRate
         pace.sent(2u, 2_000)
         pace.sent(3u, 2_010)
+        assertFalse(pace.isBehind(2_439))
+        assertTrue(pace.isBehind(2_440))
         assertTrue(pace.seen(3u, 2_400))
         assertTrue(pace.bitRate < raised)
-        assertTrue(pace.hasRoom(10_000))
+        assertFalse(pace.isBehind(10_000))
 
         var now = 10_000L
         repeat(40) {
@@ -145,7 +186,19 @@ class VideoSourceTest {
         assertEquals(16 to 16, ScreenStream.alignedSize(1, 1, 1600, 16, 16))
     }
 
-    private fun open(answering: Boolean): VideoSource {
+    private class FlashingView(context: Context) : View(context) {
+        @Volatile
+        var flashing = true
+        private var red = false
+
+        override fun onDraw(canvas: Canvas) {
+            red = flashing && !red
+            canvas.drawColor(if (red) Color.RED else Color.BLUE)
+            postInvalidateOnAnimation()
+        }
+    }
+
+    private fun open(answering: Boolean, holdingChanged: (VideoSource) -> Unit = {}): VideoSource {
         lateinit var source: VideoSource
         val opened = VideoSource.open(
             1080,
@@ -157,6 +210,7 @@ class VideoSourceTest {
                 if (answering) source.seen(picture.frame)
                 true
             },
+            holdingChanged = holdingChanged,
             ended = { _, _ -> },
         )
         assertNotNull(opened)
@@ -185,7 +239,7 @@ class VideoSourceTest {
         }
     }
 
-    private fun draw(surface: Surface, content: (android.graphics.Canvas) -> Unit) {
+    private fun draw(surface: Surface, content: (Canvas) -> Unit) {
         val canvas = surface.lockHardwareCanvas()
         try {
             content(canvas)

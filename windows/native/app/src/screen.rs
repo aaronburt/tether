@@ -25,6 +25,7 @@ use crate::{
     window::{Message, Section, Window},
 };
 
+const FULL_SCREEN: Color = hex(0x101010);
 const BAR: f64 = 57.0;
 const CONTROL_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -74,8 +75,9 @@ impl Painter {
         ctx: &DrawContext,
         picture: &Arc<VideoPicture>,
         zoom: Zoom,
+        around: Color,
     ) -> windows_canvas::Result<()> {
-        ctx.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
+        ctx.clear(ColorF::from_rgba8(around.r, around.g, around.b, around.a));
         let place = zoom.place(
             (ctx.width.into(), ctx.height.into()),
             (picture.width.into(), picture.height.into()),
@@ -398,9 +400,14 @@ impl Window {
         let picture = self.viewer.video.clone()?;
         let painter = self.viewer.painter.clone();
         let zoom = self.viewer.zoom;
+        let around = if self.viewer.full.is_some() {
+            FULL_SCREEN
+        } else {
+            self.p.bg
+        };
         let forward = ctx.forward();
         let canvas = Canvas::invalidated(&self.viewer.painter.invalidator, move |ctx| {
-            painter.paint(ctx, &picture, zoom)
+            painter.paint(ctx, &picture, zoom, around)
         })
         .on_error(move |_| forward.call(Message::Screen(Viewing::Unplayable)));
         Some(keyed(
@@ -477,7 +484,7 @@ impl Window {
             .width(width)
             .height(height)
             .background(if self.viewer.full.is_some() {
-                hex(0x101010)
+                FULL_SCREEN
             } else {
                 CLEAR
             })

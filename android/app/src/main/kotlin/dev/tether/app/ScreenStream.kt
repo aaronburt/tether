@@ -160,9 +160,14 @@ object ScreenStream {
             bitRate = START_BIT_RATE
         }
 
-        fun hasRoom(now: Long): Boolean {
-            val oldest = unseen.firstOrNull() ?: return true
-            return now - oldest.at < LONGEST_UNSEEN_MS
+        fun isBehind(now: Long): Boolean = lag(now) >= LONGEST_UNSEEN_MS
+
+        fun hasCaughtUp(now: Long): Boolean = lag(now) < LONGEST_UNSEEN_MS / 2
+
+        private fun lag(now: Long): Long {
+            val oldest = unseen.firstOrNull() ?: return 0
+            val usual = quickest.takeIf { it != Long.MAX_VALUE } ?: 0
+            return now - oldest.at - usual
         }
 
         fun sent(frame: UInt, now: Long) {

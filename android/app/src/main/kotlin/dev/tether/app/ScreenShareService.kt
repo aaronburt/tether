@@ -251,11 +251,20 @@ class ScreenShareService : Service() {
         pace,
         ::nextFrame,
         send = { choices.allowScreen && links.sendScreenVideo(targetPcId, it) },
+        holdingChanged = ::followHolding,
         ended = { ended, usable ->
             if (!usable) sendsVideo = false
             showScreenAgain(ended)
         },
     )
+
+    private fun followHolding(changed: VideoSource) {
+        captureHandler?.post {
+            if (source === changed) {
+                virtualDisplay?.surface = changed.surface.takeUnless { changed.holding }
+            }
+        }
+    }
 
     private fun nextFrame(): UInt = frames.getAndIncrement().toUInt()
 

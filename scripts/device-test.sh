@@ -75,7 +75,7 @@ pids+=($!)
 
 adb install -r -t "$apk"
 adb install -r -t "$test_apk"
-adb shell am instrument -w -r \
+timeout 900 adb shell am instrument -w -r \
     -e pairingCodeA "'${codes[0]}'" \
     -e pairingCodeB "'${codes[1]}'" \
     -e additionalTestOutputDir "$device_screens" \
@@ -86,7 +86,7 @@ for name in rustCoreEncryptsAndDecryptsOnDevice \
     appsScreenIsClearOfTheSystemBarsAndOpens \
     remoteControlCannotTouchTether \
     theVideoStartsWithAKeyPictureAndShowsWhatWasDrawn \
-    nothingPilesUpWhenTheDesktopFallsBehind \
+    nothingPilesUpWhenTheDesktopFallsBehindAndItThenSeesTheCurrentScreen \
     videoUsesLessDataThanPictures \
     tetherIsBlankInCapturesWhileHidden; do
     grep -q "test=$name" "$work/instrumentation.log"
