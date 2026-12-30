@@ -39,6 +39,29 @@ in the same pull request as the change that made it wrong.
 8. A merge into `main` can publish a release (see [README](README.md#releases)),
    so treat every merge as something users may install.
 
+## Merging several pull requests
+
+When two or more pull requests are ready, bundle them, so the combined code is
+checked once instead of again after every merge.
+
+1. Take only pull requests whose own checks passed and that the owner wants
+   merged. Each stays open for its own review.
+2. Start a branch from the latest `main` and run `git merge --no-ff` on the head
+   of each pull request. Resolve conflicts there.
+3. Open one pull request for that branch, list the bundled ones in it, and wait
+   for every check.
+4. If a check fails, find the pull request that causes it. Fix it on its own
+   branch and merge the fix into the bundle, or rebuild the bundle without it.
+5. Merge the bundle with a merge commit, never a squash or a rebase. GitHub then
+   marks the bundled pull requests as merged.
+
+If a bundled pull request or `main` changes before then, merge the change into
+the bundle and let the checks run again. The merge gives each changed app one
+release. Pull requests that change the Home Assistant app can share one new
+version in `homeassistant/tether/config.yaml`.
+
+Stack a pull request on another one's branch only when it needs that work.
+
 ## Layout
 
 | Folder | Holds | Tools |
