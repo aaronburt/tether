@@ -49,21 +49,6 @@ To switch, `release-desktop.sh` has to publish the replacing edition as the next
 entry in `latest.json` can stay on the last current app until there is a native
 one.
 
-## After the switch
-
-The owner wants the old app gone from the repository once the native one has
-replaced it. In this order:
-
-1. The native app has run as the replacement on the owner's PC, and the owner no
-   longer wants a way back.
-2. Remove `desktop/app/`, its tests, its CI jobs and `scripts/` files. Keep
-   `desktop/link/`, which the native app and the end-to-end test use, and move the
-   user guide from `desktop/README.md`.
-3. Bring the PCs with the `beside` edition over, or keep releasing it.
-4. Remove the old `desktop-v` releases, after the owner agreed to the list. Keep
-   `desktop-updates` and the release its `latest.json` points to: installed copies
-   that have been off for a while need them to reach the native app.
-
 ## A way back
 
 The updater only moves to a higher version. Going back means releasing the
