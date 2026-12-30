@@ -2,9 +2,7 @@ package dev.tether.app
 
 import android.app.Activity
 import android.app.Application
-import android.os.Build
 import android.os.Bundle
-import android.view.View
 import android.view.WindowManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,11 +39,6 @@ object OwnScreens : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityStarted(activity: Activity) {
         started++
-        if (Build.VERSION.SDK_INT >= 34) {
-            activity.window.decorView.setAccessibilityDataSensitive(
-                View.ACCESSIBILITY_DATA_SENSITIVE_YES,
-            )
-        }
     }
 
     override fun onActivityStopped(activity: Activity) {

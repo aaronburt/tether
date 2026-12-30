@@ -9,7 +9,6 @@ import android.graphics.Point
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.view.View
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -51,7 +50,7 @@ class OwnScreensTest {
         try {
             await("screen control to connect") { ScreenControlService.instance != null }
             val service = checkNotNull(ScreenControlService.instance)
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            ActivityScenario.launch(MainActivity::class.java).use {
                 val list = device.wait(Until.findObject(By.scrollable(true)), PATIENCE)
                 assertNotNull("the settings list", list)
                 list.setGestureMarginPercentage(0.2f)
@@ -72,21 +71,8 @@ class OwnScreensTest {
                 SystemClock.sleep(SETTLE)
                 assertFalse(app.choices.ringPhone)
 
-                if (Build.VERSION.SDK_INT >= 34) {
-                    touch(service, target)
-                    SystemClock.sleep(SETTLE)
-                    assertFalse(app.choices.ringPhone)
-
-                    scenario.onActivity {
-                        it.window.decorView.setAccessibilityDataSensitive(
-                            View.ACCESSIBILITY_DATA_SENSITIVE_NO,
-                        )
-                    }
-                    touch(service, target)
-                    await("the same gesture to land without the window filter") {
-                        app.choices.ringPhone
-                    }
-                }
+                touch(service, target)
+                await("the same tap to land when nothing refuses it") { app.choices.ringPhone }
 
                 assertTrue(perform(service, ScreenControl.Home))
                 await("Tether to leave the screen") { !OwnScreens.visible }

@@ -306,9 +306,8 @@ connection as `"screen"` and `"screen-control"`. Details and relay math are in
 - A PC cannot use control to change what Tether lets it do from inside Tether.
   The phone drops every `tap` and `swipe` while any Tether screen is visible,
   including behind a system dialog or in split screen. `back`, `home` and
-  `recents` still work, so the PC can leave. On Android 14 and later Tether's
-  windows also reject touches from accessibility services that are not
-  accessibility tools. Android's own settings pages are not covered.
+  `recents` still work, so the PC can leave.
+  Android's own settings pages are not covered.
 - From the moment the user approves sharing until it stops, Tether's own
   windows are marked secure, so the PC sees them as blank. This hides them from
   view; the touch rules above are what stop control.
