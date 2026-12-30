@@ -8,7 +8,6 @@ publish = false
 base64 = "0.22"
 dirs = "6"
 image = { version = "0.25", default-features = false, features = ["png"] }
-minisign-verify = "0.2"
 open = "5"
 qrcode = { version = "0.14", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

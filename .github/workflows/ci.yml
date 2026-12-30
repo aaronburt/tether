@@ -112,10 +112,10 @@ jobs:
                   e2e=true
                   agent=true
                   ;;
-                desktop/*|scripts/update-test.sh|scripts/desktop-test-build.sh|scripts/release-desktop.sh)
+                desktop/*|scripts/update-test.sh|scripts/release-desktop.sh)
                   desktop=true
                   ;;
-                windows/native/*|.github/workflows/native.yml|scripts/release-native.sh)
+                windows/native/*|.github/workflows/native.yml)
                   native=true
                   ;;
                 server/*|android/*|scripts/device-test.sh)
@@ -313,9 +313,6 @@ jobs:
     uses: ./.github/workflows/native.yml
     with:
       version: ${{ needs.plan.outputs.native_version }}
-    secrets:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
 
   relay-image:
     name: Relay container starts and issues a setup key
@@ -742,11 +739,11 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           name: tether-native-installer
-          path: native
-      - uses: actions/checkout@v6
-        with:
-          path: source
-      - run: source/scripts/release-native.sh "$VERSION" native
+      - run: |
+          gh release view "native-v$VERSION" > /dev/null 2>&1 && exit 0
+          gh release create "native-v$VERSION" "tether-native-$VERSION-setup.exe" \
+            --target "$GITHUB_SHA" --latest=false --title "Tether Native for Windows $VERSION" \
+            --notes "Runs beside Tether for Windows and does not replace it. It does not update itself: to update, run a newer installer. Guide: https://github.com/$GH_REPO/tree/main/windows/native#install"
 
   publish-relay:
     name: Publish the relay image

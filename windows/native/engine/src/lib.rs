@@ -10,7 +10,6 @@ pub mod tiles;
 mod toast;
 pub mod tray;
 pub mod ui;
-mod updates;
 
 use std::{
     cmp::Reverse,
@@ -20,9 +19,7 @@ use std::{
 };
 
 use host::JoinHandle;
-pub use host::{
-    AppHandle, Edition, Event, Folders, Identity, encryption_library, runtime, settled, spawn,
-};
+pub use host::{AppHandle, Event, Folders, Identity, encryption_library, runtime, settled, spawn};
 use preferences::{AppRule, Preferences};
 use qrcode::{QrCode, types::Color};
 use sharing::{Sharing, SharingView};
@@ -36,7 +33,6 @@ use tether_link::{
     run_with_notification_refresh,
 };
 use tokio::sync::mpsc;
-pub use updates::{Release, check_for_updates, install_update};
 
 const SYNCED_WITH: &str = include_str!("../../synced-with-version");
 const MAX_ICONS: usize = 200;
@@ -399,7 +395,6 @@ struct Inner {
     disconnect_timer: Option<StopOnDrop<()>>,
     sync: SyncStatus,
     last_sync: Option<u64>,
-    update: Option<String>,
 }
 
 #[derive(Default)]
@@ -415,7 +410,6 @@ pub struct View {
     pub uptime_ms: Option<u64>,
     pub relay_latency_ms: Option<u64>,
     pub version: String,
-    pub update: Option<String>,
     pub problem: Option<String>,
     pub qr: Option<Qr>,
     pub can_clear: bool,
@@ -481,7 +475,6 @@ fn compose(inner: &Inner, autostart: bool) -> View {
             .map(|start| start.elapsed().as_millis() as u64),
         relay_latency_ms: inner.relay_latency_ms,
         version: SYNCED_WITH.trim().to_string(),
-        update: inner.update.clone(),
         problem: inner.problem.clone(),
         qr: inner
             .pairing
@@ -1144,7 +1137,6 @@ pub async fn unpair(app: AppHandle, without_relay: bool) -> Result<(), String> {
             generation,
             preferences: std::mem::take(&mut inner.preferences),
             paused_until: inner.paused_until,
-            update: inner.update.take(),
             ..Inner::default()
         };
     }
@@ -1159,11 +1151,10 @@ fn show(app: &AppHandle) {
 
 pub fn start(
     identity: Identity,
-    release: Release,
     icon: Option<&std::path::Path>,
     events: impl Fn(Event) + Send + Sync + 'static,
 ) -> AppHandle {
-    let app = AppHandle::new(identity, release, events);
+    let app = AppHandle::new(identity, events);
     #[cfg(windows)]
     toast::register(app.identity(), icon);
     #[cfg(not(windows))]
@@ -1179,7 +1170,6 @@ pub fn start(
     }
     let shelf = app.clone();
     runtime().spawn_blocking(move || tiles::tidy(&shelf));
-    updates::watch(&app);
     app
 }
 

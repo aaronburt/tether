@@ -20,7 +20,7 @@ mod window;
 
 use std::{path::PathBuf, process::ExitCode};
 
-use tether_native_engine::{Edition, Identity};
+use tether_native_engine::Identity;
 use windows_reactor::App;
 
 pub struct Start {
@@ -36,8 +36,7 @@ fn profile() -> Option<String> {
 }
 
 fn main() -> ExitCode {
-    let edition = Edition::parse(env!("TETHER_EDITION")).expect("an unknown edition was built");
-    let identity = match Identity::new(edition, profile().as_deref()) {
+    let identity = match Identity::new(profile().as_deref()) {
         Ok(identity) => identity,
         Err(problem) => {
             eprintln!("{problem}");

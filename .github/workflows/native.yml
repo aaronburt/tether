@@ -6,11 +6,6 @@ on:
       version:
         required: true
         type: string
-    secrets:
-      TAURI_SIGNING_PRIVATE_KEY:
-        required: false
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
-        required: false
 
 permissions:
   contents: read
@@ -40,56 +35,11 @@ jobs:
       - run: cargo clippy --locked --no-deps -p tether-native -p tether-native-engine -p tether-native-stage --all-targets -- -D warnings
       - run: cargo test --locked -p tether-native -p tether-native-engine -p tether-native-stage
 
-  update:
-    name: Updates install only when signed
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v6
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: ./fetch-reactor.sh
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: windows/native
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - run: check/update.sh
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: tether-native-update-screens
-          path: windows/native/target/check/update
-
-  replace:
-    name: Replaces the current app and gives way to it again
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v6
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: ./fetch-reactor.sh
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            .
-            windows/native
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - run: check/replace.sh
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: tether-native-replacement-screens
-          path: windows/native/target/check/replace
-
   installer:
     name: Installer and every screen
     runs-on: windows-latest
     env:
       TETHER_VERSION: ${{ inputs.version }}
-      TETHER_UPDATE_KEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
     steps:
       - uses: actions/checkout@v6
       - run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -100,26 +50,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --locked --release -p tether-native
       - run: cargo build --locked -p tether-native-stage
-      - run: PACKING=quick installer/build.sh 0.0
+      - run: installer/build.sh 0.0
       - run: installer/build.sh "$TETHER_VERSION"
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - name: Sign the installer for updates
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "::warning::Installed apps will not be offered this version: the TAURI_SIGNING_PRIVATE_KEY secret is not set (see desktop/README.md)"
-            exit 0
-          fi
-          if [ -z "$TETHER_UPDATE_KEY" ]; then
-            echo "::error::TAURI_SIGNING_PRIVATE_KEY is set but the TAURI_UPDATER_PUBKEY variable is not (see desktop/README.md)"
-            exit 1
-          fi
-          installer/sign.sh "$TETHER_VERSION" "target/installer/tether-native-$TETHER_VERSION-setup.exe"
       - name: Download the released app
         env:
           GH_TOKEN: ${{ github.token }}
@@ -142,8 +74,6 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: tether-native-installer
-          path: |
-            windows/native/target/installer/tether-native-${{ inputs.version }}-setup.exe
-            windows/native/target/installer/tether-native-${{ inputs.version }}-setup.exe.sig
+          path: windows/native/target/installer/tether-native-${{ inputs.version }}-setup.exe
           compression-level: 0
           if-no-files-found: error
