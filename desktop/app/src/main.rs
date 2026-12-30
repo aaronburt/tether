@@ -4,25 +4,26 @@ mod icons;
 mod preferences;
 mod store;
 mod toast;
+mod tray;
 mod updates;
 
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet, VecDeque},
     sync::Mutex,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use preferences::{AppRule, Preferences};
 use qrcode::{QrCode, render::svg};
 use serde::Serialize;
 use tauri::{
-    AppHandle, Emitter, Manager, WindowEvent, Wry,
+    AppHandle, Emitter, Manager, WindowEvent,
     async_runtime::{JoinHandle, spawn},
-    menu::{CheckMenuItem, Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_window_state::StateFlags;
 use tether_core::{
     CallKind, DndState, FindState, LocationFix, MAX_CALLS, MAX_NOTIFICATIONS, Notification,
     NotificationRef, ScreenControl, ScreenState, ScreenStatus, SetupKey,
@@ -253,6 +254,17 @@ impl ScreenSession {
     }
 }
 
+#[derive(Default, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum SyncStatus {
+    #[default]
+    Unsupported,
+    Syncing,
+    Synced,
+    Unavailable,
+    TimedOut,
+}
+
 #[derive(Default)]
 struct Inner {
     pairing: Option<Pairing>,
@@ -270,8 +282,10 @@ struct Inner {
     colors: Vec<u32>,
     icons: HashMap<String, icons::Icon>,
     update: Option<String>,
-    muted: bool,
-    mute_item: Option<CheckMenuItem<Wry>>,
+    preferences: Preferences,
+    paused_until: Option<Instant>,
+    sync: SyncStatus,
+    last_sync: Option<u64>,
 }
 
 #[derive(Default)]
@@ -288,7 +302,10 @@ struct View {
     problem: Option<String>,
     qr: Option<String>,
     can_clear: bool,
-    muted: bool,
+    preferences: Preferences,
+    paused: bool,
+    sync: SyncStatus,
+    last_sync: Option<u64>,
     autostart: bool,
     notifications: Vec<Notification>,
     calls: Vec<CallView>,
@@ -325,9 +342,17 @@ fn view_of(app: &AppHandle) -> View {
             .filter(|pairing| pairing.phone.is_none())
             .and_then(qr),
         can_clear: inner.dismissals.is_some() && link == "secured",
-        muted: inner.muted,
+        preferences: inner.preferences.clone(),
+        paused: inner.paused(),
+        sync: inner.sync,
+        last_sync: inner.last_sync,
         autostart,
-        notifications: inner.notifications.iter().cloned().collect(),
+        notifications: inner
+            .notifications
+            .iter()
+            .filter(|entry| inner.preferences.visible(&entry.app))
+            .cloned()
+            .collect(),
         calls: inner.calls.clone(),
         find: inner.finding.view(),
         dnd: inner.dnd.view(),
@@ -369,6 +394,10 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
     let mut toast = None;
     let mut screen_frame = None;
     let mut publish_view = true;
+    let update_tray = matches!(
+        &update,
+        Update::Status(_) | Update::Find(_) | Update::Dnd(_)
+    );
     {
         let mut inner = shared.0.lock().expect("state lock");
         if inner.generation != generation {
@@ -378,6 +407,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             Update::Status(status) => {
                 if status != Status::Secured {
                     inner.dismissals = None;
+                    inner.sync = SyncStatus::Unsupported;
                     inner.finding.disconnected();
                     inner.dnd.disconnected();
                     inner.screen.disconnected();
@@ -396,7 +426,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             }
             Update::Posted(n) => {
                 inner.notifications.retain(|entry| entry.key != n.key);
-                if !inner.muted {
+                if !inner.paused() && inner.preferences.pop_up(&n.app) {
                     let heading = if n.title.is_empty() {
                         n.app.clone()
                     } else {
@@ -408,7 +438,15 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 inner.notifications.push_front(n);
                 inner.notifications.truncate(MAX_NOTIFICATIONS);
             }
+            Update::SyncStarted => inner.sync = SyncStatus::Syncing,
+            Update::SyncUnavailable => inner.sync = SyncStatus::Unavailable,
+            Update::SyncTimedOut => inner.sync = SyncStatus::TimedOut,
             Update::ActiveNotifications(mut notifications) => {
+                inner.sync = SyncStatus::Synced;
+                inner.last_sync = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .ok()
+                    .map(|elapsed| elapsed.as_millis() as u64);
                 notifications.sort_by_key(|notification| Reverse(notification.time));
                 let mut seen = HashSet::new();
                 inner.notifications = notifications
@@ -479,6 +517,9 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
     if let Some((title, body, logo)) = toast {
         toast::show(app, &title, &body, logo.as_deref());
     }
+    if update_tray {
+        tray::refresh(app);
+    }
     if publish_view {
         publish(app);
     }
@@ -515,21 +556,17 @@ impl<T> Drop for StopOnDrop<T> {
 }
 
 #[tauri::command]
-fn clear_notifications(app: AppHandle) -> Result<(), String> {
+fn clear_notifications(app: AppHandle, items: Vec<NotificationRef>) -> Result<(), String> {
     let shared = app.state::<Shared>();
     let inner = shared.0.lock().expect("state lock");
     let sender = inner
         .dismissals
         .as_ref()
         .ok_or("Connect your phone to clear notifications.")?;
-    let items = inner
-        .notifications
-        .iter()
-        .map(|entry| NotificationRef {
-            key: entry.key.clone(),
-            time: entry.time,
-        })
-        .collect();
+    let items = inner.dismissible(&items);
+    if items.is_empty() {
+        return Ok(());
+    }
     sender
         .try_send(items)
         .map_err(|_| "Could not clear notifications. Try again.".to_string())
@@ -588,24 +625,59 @@ fn view(app: AppHandle) -> View {
     view_of(&app)
 }
 
-fn update_muted(app: &AppHandle, muted: bool) -> Result<(), String> {
-    preferences::save(app, preferences::Preferences { muted })?;
-    let item = {
-        let shared = app.state::<Shared>();
-        let mut inner = shared.0.lock().expect("state lock");
-        inner.muted = muted;
-        inner.mute_item.clone()
-    };
-    if let Some(item) = item {
-        let _ = item.set_checked(muted);
+impl Inner {
+    fn paused(&self) -> bool {
+        self.paused_until
+            .is_some_and(|deadline| deadline > Instant::now())
     }
-    publish(app);
+
+    fn dismissible(&self, requested: &[NotificationRef]) -> Vec<NotificationRef> {
+        self.notifications
+            .iter()
+            .filter(|entry| self.preferences.visible(&entry.app))
+            .filter(|entry| requested.iter().any(|item| item.matches(entry)))
+            .map(|entry| NotificationRef {
+                key: entry.key.clone(),
+                time: entry.time,
+            })
+            .collect()
+    }
+}
+
+fn update_preferences(app: &AppHandle, edit: impl FnOnce(&mut Preferences)) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let mut inner = shared.0.lock().expect("state lock");
+    let mut preferences = inner.preferences.clone();
+    edit(&mut preferences);
+    preferences::save(app, &preferences)?;
+    inner.preferences = preferences;
     Ok(())
 }
 
 #[tauri::command]
 fn set_muted(app: AppHandle, muted: bool) -> Result<(), String> {
-    update_muted(&app, muted)
+    update_preferences(&app, |preferences| preferences.muted = muted)?;
+    app.state::<Shared>()
+        .0
+        .lock()
+        .expect("state lock")
+        .paused_until = None;
+    tray::refresh(&app);
+    publish(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_app_rule(app: AppHandle, name: String, rule: Option<AppRule>) -> Result<(), String> {
+    update_preferences(&app, |preferences| {
+        if let Some(rule) = rule {
+            preferences.apps.insert(name, rule);
+        } else {
+            preferences.apps.remove(&name);
+        }
+    })?;
+    publish(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -622,12 +694,20 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn refresh_notifications(app: AppHandle) {
+fn refresh_notifications(app: AppHandle) -> Result<(), String> {
     let shared = app.state::<Shared>();
     let inner = shared.0.lock().expect("state lock");
-    if let Some(refresh) = &inner.notification_refresh {
-        let _ = refresh.try_send(());
+    if inner.status != Some(Status::Secured)
+        || matches!(inner.sync, SyncStatus::Unsupported | SyncStatus::Syncing)
+    {
+        return Ok(());
     }
+    if let Some(refresh) = &inner.notification_refresh {
+        refresh
+            .try_send(())
+            .map_err(|_| "Could not refresh notifications. Try again.")?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -673,11 +753,12 @@ async fn unpair(app: AppHandle, without_relay: bool) -> Result<(), String> {
         *inner = Inner {
             generation,
             update: inner.update.take(),
-            muted: inner.muted,
-            mute_item: inner.mute_item.take(),
+            preferences: std::mem::take(&mut inner.preferences),
+            paused_until: inner.paused_until,
             ..Inner::default()
         };
     }
+    tray::refresh(&app);
     publish(&app);
     Ok(())
 }
@@ -690,52 +771,6 @@ fn show(app: &AppHandle) {
     }
 }
 
-fn tray(app: &AppHandle, muted: bool) -> tauri::Result<CheckMenuItem<Wry>> {
-    let open = MenuItem::with_id(app, "open", "Open Tether", true, None::<&str>)?;
-    let mute = CheckMenuItem::with_id(app, "mute", "Mute pop-ups", true, muted, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &mute, &quit])?;
-    let mut builder = TrayIconBuilder::new()
-        .tooltip("Tether")
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "open" => show(app),
-            "mute" => {
-                let next = !app.state::<Shared>().0.lock().expect("state lock").muted;
-                if let Err(problem) = update_muted(app, next) {
-                    let (current, item) = {
-                        let shared = app.state::<Shared>();
-                        let mut inner = shared.0.lock().expect("state lock");
-                        inner.problem = Some(problem);
-                        (inner.muted, inner.mute_item.clone())
-                    };
-                    if let Some(item) = item {
-                        let _ = item.set_checked(current);
-                    }
-                    publish(app);
-                }
-            }
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                show(tray.app_handle());
-            }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
-    builder.build(app)?;
-    Ok(mute)
-}
-
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
@@ -743,6 +778,11 @@ fn main() {
             MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
         ))
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::POSITION | StateFlags::SIZE | StateFlags::MAXIMIZED)
+                .build(),
+        )
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Shared::default())
@@ -757,6 +797,7 @@ fn main() {
             screen_stop,
             screen_control,
             set_muted,
+            set_app_rule,
             set_autostart,
             set_up,
             unpair,
@@ -764,8 +805,8 @@ fn main() {
             updates::install_update
         ])
         .setup(|app| {
-            let muted = preferences::load(app.handle()).muted;
-            let mute_item = tray(app.handle(), muted)?;
+            let preferences = preferences::load(app.handle());
+            tray::install(app.handle(), preferences.muted)?;
             updates::watch(app.handle());
             if std::env::args().any(|arg| arg == "--minimized")
                 && let Some(window) = app.get_webview_window("main")
@@ -774,8 +815,7 @@ fn main() {
             }
             let shared = app.state::<Shared>();
             let mut inner = shared.0.lock().expect("state lock");
-            inner.muted = muted;
-            inner.mute_item = Some(mute_item);
+            inner.preferences = preferences;
             match store::load() {
                 Ok(Some(pairing)) => connect(app.handle(), &mut inner, pairing),
                 Ok(None) => {}
@@ -791,4 +831,37 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("Tether could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clear_only_matches_requested_visible_postings() {
+        let mut inner = Inner::default();
+        let mut items = vec![];
+        for name in ["Hidden", "Muted", "Updated", "Filtered"] {
+            inner.notifications.push_back(Notification {
+                key: name.into(),
+                app: name.into(),
+                title: String::new(),
+                text: String::new(),
+                time: 10,
+            });
+            if name != "Filtered" {
+                items.push(NotificationRef {
+                    key: name.into(),
+                    time: if name == "Updated" { 9 } else { 10 },
+                });
+            }
+        }
+        inner
+            .preferences
+            .apps
+            .insert("Hidden".into(), AppRule::Hide);
+        inner.preferences.apps.insert("Muted".into(), AppRule::Mute);
+        assert_eq!(inner.dismissible(&items), vec![items[1].clone()]);
+        assert!(inner.dismissible(&[]).is_empty());
+    }
 }

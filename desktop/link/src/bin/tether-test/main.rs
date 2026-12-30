@@ -92,7 +92,11 @@ async fn command(arguments: &[String]) -> Outcome {
                         println!("paired");
                     }
                     Update::Status(status) => println!("status: {status:?}"),
-                    Update::Dismissals(_) | Update::Cleared(_) => {}
+                    Update::Dismissals(_)
+                    | Update::Cleared(_)
+                    | Update::SyncStarted
+                    | Update::SyncUnavailable
+                    | Update::SyncTimedOut => {}
                     Update::Posted(n) => {
                         println!("{}: {} | {}", n.app, n.title, n.text);
                         println!("hash {}", hash(&n));

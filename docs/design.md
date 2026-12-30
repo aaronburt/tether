@@ -139,8 +139,10 @@ desktop remembers recent IDs and shows a resent message once. Icons and calls
 are sent only to a desktop that asks for them (`"icons"`, `"calls"`) through
 `hello` and `welcome`.
 
-When both peers negotiate `"dismiss"`, **Clear all** sends the desktop's current
-list in encrypted batches. Each item contains `key` (1–512 bytes) and `time`
+When both peers negotiate `"dismiss"`, the desktop can dismiss one notification,
+a group, filtered results or all visible apps. It checks the selection against
+its current list, excludes apps hidden on this PC and sends the matching items
+in encrypted batches. Each item contains `key` (1–512 bytes) and `time`
 (Unix milliseconds). Requests expire with the session. The desktop removes
 matching entries after sending. Android only cancels active, clearable
 notifications that it mirrored, still allows and whose key and posting time
@@ -154,7 +156,7 @@ itself is never read or sent. It goes only to a desktop that asks for
 the retry queue. An empty list means the wallpaper reports no colours.
 
 Peers that negotiate `"notification-pull"` can restore the desktop list on
-connect or when the desktop view reloads. Android reads notifications that are
+connect, on reload or with **Refresh notifications**. Android reads notifications that are
 currently active and applies the same app choices and notification filters as
 live mirroring. Both paths exclude Android System UI (`com.android.systemui`).
 Both also exclude media players, meaning notifications that carry a media
@@ -164,7 +166,7 @@ Android sends up to 200, newest first, only to the requesting PC.
 Each item and the completion refer to the request's ID in `of`. The desktop
 replaces its list only on a matching, available completion, with no pop-ups.
 A successful empty response clears the list. A pending response skips entries
-cleared with **Clear all**, matched by key and posting time. If Android cannot
+dismissed on this PC, matched by key and posting time. If Android cannot
 read the notification shade, it reports `available: false` and the desktop
 keeps its list. Responses skip the live retry queue and expire with the
 connection or after 15 seconds.

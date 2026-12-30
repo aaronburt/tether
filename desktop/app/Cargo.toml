@@ -17,6 +17,7 @@ tauri-plugin-autostart = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
+tauri-plugin-window-state = "2"
 tether-core = { path = "../../core" }
 tether-link = { path = "../link" }
 tokio = { version = "1", features = ["sync", "time"] }

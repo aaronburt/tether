@@ -38,6 +38,9 @@ pub enum Update {
     Dismissals(mpsc::Sender<Vec<NotificationRef>>),
     Cleared(Vec<NotificationRef>),
     Posted(Notification),
+    SyncStarted,
+    SyncUnavailable,
+    SyncTimedOut,
     ActiveNotifications(Vec<Notification>),
     Removed { key: String },
     Icon { app: String, png: Vec<u8> },
@@ -131,7 +134,7 @@ struct SecuredPhone {
 }
 
 impl SecuredPhone {
-    async fn pull_notifications(&mut self, socket: &mut Socket) -> Result<(), LinkError> {
+    async fn pull_notifications(&mut self, socket: &mut Socket) -> Result<bool, LinkError> {
         if self.supports_pull
             && !self
                 .pull
@@ -146,8 +149,9 @@ impl SecuredPhone {
                 items: Vec::new(),
                 cleared: Vec::new(),
             });
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 
     async fn command(
@@ -241,9 +245,9 @@ struct Desktop {
     refresh: mpsc::Receiver<()>,
 }
 
-async fn expiry(locating: &Option<(MessageId, Instant)>) {
-    match locating {
-        Some((_, deadline)) => tokio::time::sleep_until(*deadline).await,
+async fn expiry(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
         None => std::future::pending().await,
     }
 }
@@ -355,7 +359,9 @@ impl Desktop {
                         continue;
                     }
                     Some(()) = self.refresh.recv() => {
-                        phone.pull_notifications(&mut socket).await?;
+                        if phone.pull_notifications(&mut socket).await? {
+                            self.tell(Update::SyncStarted).await;
+                        }
                         continue;
                     }
                     Some(command) = phone.commands.recv() => {
@@ -370,7 +376,12 @@ impl Desktop {
                         phone.screen_command(&mut socket, command).await?;
                         continue;
                     }
-                    () = expiry(&phone.locating) => {
+                    () = expiry(phone.pull.as_ref().map(|pull| pull.deadline)) => {
+                        phone.pull = None;
+                        self.tell(Update::SyncTimedOut).await;
+                        continue;
+                    }
+                    () = expiry(phone.locating.as_ref().map(|(_, deadline)| *deadline)) => {
                         phone.locating = None;
                         self.tell(Update::Location(None)).await;
                         continue;
@@ -486,7 +497,9 @@ impl Desktop {
                     screen: ScreenState::default(),
                     reassembler: Reassembler::default(),
                 });
-                phone.pull_notifications(socket).await?;
+                if phone.pull_notifications(socket).await? {
+                    self.tell(Update::SyncStarted).await;
+                }
                 self.tell(Update::Status(Status::Secured)).await;
                 Ok(Phone::Secured(phone))
             }
@@ -509,8 +522,11 @@ impl Desktop {
                     Message::NotificationsComplete { of, available, .. } => {
                         if phone.accepts(&of)
                             && let Some(mut pull) = phone.pull.take()
-                            && available
                         {
+                            if !available {
+                                self.tell(Update::SyncUnavailable).await;
+                                return Ok(Phone::Secured(phone));
+                            }
                             pull.items.retain(|item| {
                                 !pull.cleared.iter().any(|cleared| cleared.matches(item))
                             });

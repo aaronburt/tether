@@ -43,6 +43,36 @@ its `/admin` page, then paste the key into the app. Closing the window leaves Te
 
 Keys are kept in Windows Credential Manager.
 
+## Notifications and calls
+
+- Press **Ctrl+F** to search the current list. Filter by app in Notifications
+  or by call type in Calls. Clear the filters to see everything again.
+- **Group** collects alerts from the same app. Click the app heading to fold
+  or expand its alerts. The three-line button makes the list more compact.
+- Hover over an alert or tab to its **×** to dismiss it on both devices.
+  **Clear group** clears that app's matching alerts. **Clear all** changes
+  to **Clear results** when you search or filter. It includes folded groups.
+  Android can only dismiss clearable alerts that still match the selected ones.
+- Right-click an alert or open **…** to mute its app's Windows pop-ups or
+  hide that app here. Hidden alerts stay on the phone even when you clear
+  the list. **Settings → Apps on this PC** restores a muted or hidden app.
+  These rules use the app name supplied by Android, so apps with identical
+  names share a rule. Only the names and choices are saved for these rules.
+- **Refresh notifications** requests the current alerts from the phone.
+  The time in the header records the last successful refresh in this session.
+  If the phone cannot answer, the PC keeps its current list. Check the
+  connection details under **Settings → Relay**.
+- Sidebar badges count unseen alerts and new missed calls in this session.
+  Tether remembers your sidebar, grouping and compact display choices.
+  On normal exit it saves the window size, position and maximized state.
+
+## Tray shortcuts
+
+Right-click the tray icon to ring or stop the phone and control the phone's
+Do not disturb when Android permits it. **Mute for 1 hour** pauses this PC's
+notification pop-ups until the hour ends, you resume them or you quit Tether.
+**Mute pop-ups** stays on across restarts. Both keep the list up to date.
+
 ## Find phone
 
 **Find phone** in the sidebar rings the phone and shows where it is, once the
@@ -52,7 +82,12 @@ the page is open.
 
 ## Test without a phone
 
-Until the Android app exists, `tether-test` can stand in for the phone. Copy the
+Run `python desktop/tests/inbox.py` from the repository root with Python
+Playwright and Chromium installed for a light and dark UI check with sample
+data. On Windows, `cargo test --locked -p tether-desktop` checks app rules
+and dismissal selection.
+
+`tether-test` can stand in for the phone. Copy the
 pairing code the app would show as a QR code from a test pairing:
 
 ```

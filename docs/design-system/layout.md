@@ -2,8 +2,8 @@
 
 ## Windows window
 
-The window opens at 960 by 540, which is 16:9, and cannot shrink below 760 by 480.
-It can be resized to any shape above that.
+The window first opens at 960 by 540, which is 16:9, and cannot shrink below 760 by 480.
+It remembers its size, position and maximized state on exit.
 
 ```
 +-----------------+------------------------------------------+
@@ -23,10 +23,11 @@ no sidebar: a single card, 460px wide, centred on the chrome colour.
 
 | Thing | Value |
 | --- | --- |
-| Sidebar width | 232px |
+| Sidebar width | 232px expanded, 60px collapsed |
 | Navigation item | 34px high, 10px side padding, 2px apart, in a 12px by 8px box |
 | Top bar | 48px high, 16px side padding, shadow `0 1px 2px` at 15% black |
-| Notification row | 8px by 16px padding, 16px between icon and text |
+| Notification row | 10px by 16px padding, 12px between icon and text. Compact mode uses 4px by 16px and a 10px gap |
+| Search toolbar | 32px controls, 6px corners, 8px gap, 12px by 16px padding |
 | Settings | 20px side padding, 16px inside each row |
 | Card | 32px padding, shadow `0 8px 24px` at 25% black |
 | Dialog | 420px wide, shadow `0 16px 40px` at 40% black, backdrop 70% black |

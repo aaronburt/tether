@@ -194,7 +194,6 @@ input:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: auto;
   padding: 10px 12px;
   background: var(--panel);
 }
@@ -822,4 +821,290 @@ dialog::backdrop {
   min-height: 30px;
   padding: 0 14px;
   background: var(--sel);
+}
+
+.bottom-nav {
+  margin-top: auto;
+}
+
+.nav button {
+  position: relative;
+}
+
+#sidebar {
+  overflow-y: auto;
+}
+
+#sidebar.collapsed {
+  width: 60px;
+}
+
+.collapsed .nav button,
+.collapsed .me {
+  justify-content: center;
+}
+
+.collapsed .nav span:not(.nav-pill),
+.collapsed .me > div {
+  display: none;
+}
+
+.collapsed .nav-pill {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+#sync-status {
+  min-width: 0;
+  margin-left: auto;
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--sel);
+}
+
+.toolbar,
+.icon-button,
+.clear-group,
+.hint {
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.search,
+.toolbar select,
+.toolbar button,
+.icon-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 10px;
+  height: 32px;
+  background: var(--field);
+  border-radius: 6px;
+}
+
+.search {
+  flex: 1;
+  min-width: 0;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  height: 100%;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  border: 0;
+  outline: none;
+  user-select: text;
+}
+
+.search input::placeholder {
+  color: var(--soft);
+}
+
+.toolbar select {
+  max-width: 28%;
+  border: 0;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.toolbar select:focus-visible,
+.search:focus-within {
+  outline: 2px solid var(--cord);
+  outline-offset: 2px;
+}
+
+.toolbar button,
+.icon-button,
+.clear-group {
+  background: transparent;
+  font-weight: 600;
+}
+
+.icon-button,
+#compact {
+  width: 32px;
+  padding: 0;
+  flex: none;
+}
+
+.toolbar button[aria-pressed="true"] {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.toolbar button:hover,
+.icon-button:enabled:hover,
+.clear-group:enabled:hover,
+#app-menu button:hover,
+#app-rules button:hover {
+  background: var(--panel);
+  color: var(--act);
+}
+
+#notifications {
+  --image: 36px;
+  --gap: 12px;
+  --space: 10px;
+}
+
+#notifications.compact {
+  --image: 24px;
+  --gap: 10px;
+  --space: 4px;
+}
+
+.notification,
+.group-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap);
+  padding: var(--space) 16px;
+}
+
+#notifications .logo,
+#notifications .initial {
+  width: var(--image);
+  height: var(--image);
+}
+
+.message {
+  flex: 1;
+  min-width: 0;
+}
+
+#notifications .text {
+  font-size: 13px;
+}
+
+.row-actions {
+  display: flex;
+  opacity: 0;
+  align-self: center;
+}
+
+.notification:hover .row-actions,
+.notification:focus-within .row-actions {
+  opacity: 1;
+}
+
+.compact .row-actions button {
+  height: 24px;
+}
+
+.app-group {
+  display: block;
+  padding: 0;
+}
+
+.app-group:hover {
+  background: transparent;
+}
+
+.group-heading {
+  align-items: center;
+  gap: 4px;
+  padding-block: 6px 2px;
+}
+
+.expand {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  gap: var(--gap);
+  text-align: left;
+}
+
+.expand strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.expand svg {
+  color: var(--soft);
+  flex: none;
+}
+
+.expand[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.clear-group {
+  padding: 6px 8px;
+  border-radius: 4px;
+}
+
+.entries {
+  list-style: none;
+  padding: 0;
+}
+
+.entries .notification {
+  padding-left: calc(16px + var(--image) + var(--gap));
+}
+
+.entries .notification + .notification .message {
+  position: relative;
+}
+
+.entries .notification + .notification .message::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--space)) 0 auto;
+  border-top: 1px solid var(--sel);
+}
+
+#app-menu {
+  inset: auto;
+  margin: 0;
+  width: 208px;
+  padding: 6px;
+  background: var(--bg);
+  border: 1px solid var(--sel);
+  border-radius: 8px;
+  color: var(--ink);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 24%);
+}
+
+#app-menu strong,
+#app-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 4px;
+}
+
+#app-menu strong {
+  font-size: 12px;
+  color: var(--soft);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+#app-rules .row {
+  margin-top: 8px;
+  padding-block: 8px;
 }

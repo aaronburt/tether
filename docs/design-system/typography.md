@@ -21,7 +21,8 @@ The base is 14px with a line height of 1.4. Emphasis is weight 600.
 | Page title in the top bar | 15px | bold |
 | Body, navigation, buttons, notification title | 14px | 400, 600 for navigation, buttons and titles |
 | Settings group heading, field label, connection state | 13px | bold or 600 |
-| Settings detail text | 13px | 400 |
+| Sync status | 12px | 400 |
+| Settings detail text, notification text, search fields | 13px | 400 |
 | App name chip | 11px | 600 |
 | Time, connection detail | 11px | 400 |
 | Initial in its circle | 14px | 700 |
