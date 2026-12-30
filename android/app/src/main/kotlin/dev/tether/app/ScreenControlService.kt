@@ -58,6 +58,7 @@ class ScreenControlService : AccessibilityService() {
         ScreenControl.Home -> performGlobalAction(GLOBAL_ACTION_HOME)
         ScreenControl.Recents -> performGlobalAction(GLOBAL_ACTION_RECENTS)
         is ScreenControl.Tap -> {
+            if (OwnScreens.visible) return false
             if (!control.x.isFinite() || !control.y.isFinite()) return false
             val (width, height) = displayBounds()
             val px = (control.x.coerceIn(0.0, 1.0) * (width - 1)).toFloat()
@@ -68,6 +69,7 @@ class ScreenControlService : AccessibilityService() {
         }
 
         is ScreenControl.Swipe -> {
+            if (OwnScreens.visible) return false
             if (!control.x1.isFinite() || !control.y1.isFinite() ||
                 !control.x2.isFinite() || !control.y2.isFinite()
             ) {
