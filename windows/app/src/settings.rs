@@ -525,9 +525,9 @@ impl Window {
                 self.header(glyphs::GEAR, "Settings", Vec::new()),
                 ScrollViewer::new().grid_row(1).content(
                     Border::new()
-                        .max_width(848.0)
+                        .width(self.sheet_width())
                         .margin(Thickness::xy(self.side(), 24.0))
-                        .horizontal_alignment(HorizontalAlignment::Stretch)
+                        .horizontal_alignment(HorizontalAlignment::Left)
                         .content(page),
                 ),
             ))

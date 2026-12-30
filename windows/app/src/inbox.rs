@@ -590,8 +590,8 @@ impl Window {
                 .content(
                     StackPanel::new()
                         .spacing(gap)
-                        .max_width(896.0)
-                        .horizontal_alignment(HorizontalAlignment::Stretch)
+                        .width(self.sheet_width())
+                        .horizontal_alignment(HorizontalAlignment::Left)
                         .margin(Thickness::new(side, 4.0, side, 24.0))
                         .automation_name("Notifications")
                         .automation_id("notifications")

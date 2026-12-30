@@ -59,6 +59,11 @@ try {
                     if ($name -eq 'full-screen') {
                         Start-Sleep -Seconds 2
                         Save-Screen "$Out/$name-$look.png"
+                        $middle = [int]([Desktop]::GetSystemMetrics(0) / 2)
+                        $last = [Desktop]::GetSystemMetrics(1) - 10
+                        if ([Desktop]::OwnerAt($middle, $last) -ne $process.Id) {
+                            $failures += "full-screen-${look}: something covers the bottom of the screen"
+                        }
                     }
                     else { Save-Window $window "$Out/$name-$look.png" }
                 }
@@ -87,6 +92,49 @@ try {
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 1
         }
+    }
+
+    Set-DisplayResolution -Width 1920 -Height 1080 -Force
+    Start-Sleep -Seconds 3
+    $process = Start-Native $target $Out 'wide'
+    try {
+        $window = Wait-Window $process
+        Start-Sleep -Seconds 5
+        [void][Desktop]::SetForegroundWindow($window)
+        [void][Desktop]::ShowWindow($window, 3)
+        Start-Sleep -Seconds 2
+        Save-Screen "$Out/wide-notifications.png"
+        Press-Part $window 'nav-calls'
+        Save-Screen "$Out/wide-calls.png"
+        Press-Part $window 'nav-shared'
+        Write-Part $window 'share-text' 'A note for the phone'
+        Press-Part $window 'share-send'
+        Start-Sleep -Seconds 1
+        Save-Screen "$Out/wide-links-and-text.png"
+        Press-Part $window 'nav-settings'
+        Save-Screen "$Out/wide-settings.png"
+        $sheet = 256 + 24 + 848
+        $right = (Get-Box $window 'unpair').Right
+        if ($right -gt $sheet -or $right -lt $sheet - 40) { $failures += "wide: settings end at $right, not near $sheet" }
+        Press-Part $window 'nav-screen'
+        Press-Part $window 'screen-toggle'
+        Start-Sleep -Seconds 4
+        Press-Part $window '=Full screen'
+        Start-Sleep -Seconds 2
+        Save-Screen "$Out/wide-full-screen.png"
+        if ([Desktop]::OwnerAt(960, 1070) -ne $process.Id) { $failures += 'wide: something covers the bottom of the full screen' }
+        Press-Part $window '=Exit full screen'
+        Start-Sleep -Seconds 1
+        Save-Screen "$Out/wide-after-full-screen.png"
+        Press-Part $window 'screen-toggle'
+    }
+    catch {
+        $failures += "wide: $_"
+        Save-Screen "$Out/wide-failed.png"
+    }
+    finally {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
     }
 
     $process = Start-Native $target $Out 'untrusted' 'fresh'

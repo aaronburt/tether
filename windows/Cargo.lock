@@ -2218,6 +2218,7 @@ version = "0.1.0"
 dependencies = [
  "tether-core",
  "tether-native-engine",
+ "windows",
  "windows-reactor",
  "windows-reactor-setup",
  "windows-sys 0.61.2",

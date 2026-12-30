@@ -32,6 +32,7 @@ use crate::{
     theme::{DARK, LIGHT, Palette},
 };
 
+const WIDEST_SHEET: f64 = 848.0;
 const TITLE_BAR: f64 = 32.0;
 const BANNER: f64 = 41.0;
 const KEY_0: u32 = 0x30;
@@ -327,13 +328,17 @@ impl Window {
             .into()
     }
 
+    pub fn sheet_width(&self) -> f64 {
+        (self.stage(0.0).0 - 2.0 * self.side()).clamp(0.0, WIDEST_SHEET)
+    }
+
     pub fn scroll(&self, content: View) -> View {
         ScrollViewer::new()
             .content(
                 Border::new()
-                    .max_width(848.0)
+                    .width(self.sheet_width())
                     .margin(Thickness::new(self.side(), 4.0, self.side(), 24.0))
-                    .horizontal_alignment(HorizontalAlignment::Stretch)
+                    .horizontal_alignment(HorizontalAlignment::Left)
                     .content(content),
             )
             .into()

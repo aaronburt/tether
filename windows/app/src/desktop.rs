@@ -1,5 +1,10 @@
 use std::{mem::size_of, ptr::null_mut};
 
+use windows::Win32::{
+    Foundation::HWND as ShellWindow,
+    System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+    UI::Shell::{ITaskbarList2, TaskbarList},
+};
 use windows_sys::Win32::{
     Foundation::{GlobalFree, HWND, RECT},
     Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
@@ -55,6 +60,14 @@ pub fn pin(window: usize, pinned: bool) -> Result<(), String> {
     }
 }
 
+fn cover_taskbar(window: usize, covered: bool) -> windows::core::Result<()> {
+    unsafe {
+        let taskbar: ITaskbarList2 = CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER)?;
+        taskbar.HrInit()?;
+        taskbar.MarkFullscreenWindow(ShellWindow(window as _), covered)
+    }
+}
+
 pub struct FullScreen {
     window: usize,
     style: isize,
@@ -97,11 +110,13 @@ impl FullScreen {
                 bottom - top,
                 SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
             );
-            Ok(Self {
+            let entered = Self {
                 window,
                 style,
                 placement,
-            })
+            };
+            cover_taskbar(window, true).map_err(|_| FAILED)?;
+            Ok(entered)
         }
     }
 }
@@ -110,6 +125,7 @@ impl Drop for FullScreen {
     fn drop(&mut self) {
         let handle = self.window as HWND;
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED;
+        let _ = cover_taskbar(self.window, false);
         unsafe {
             SetWindowLongPtrW(handle, GWL_STYLE, self.style);
             SetWindowPlacement(handle, &self.placement);

@@ -13,6 +13,14 @@ public static class Desktop {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
+    [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
+    public static uint OwnerAt(int x, int y) {
+        uint owner; GetWindowThreadProcessId(WindowFromPoint(new Point { X = x, Y = y }), out owner);
+        return owner;
+    }
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Rect value, int size);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
@@ -43,7 +51,7 @@ function Wait-Window($Process, $Seconds = 40) {
 }
 
 function Save-Screen($Path) {
-    $picture = [Drawing.Bitmap]::new(1024, 768)
+    $picture = [Drawing.Bitmap]::new([Desktop]::GetSystemMetrics(0), [Desktop]::GetSystemMetrics(1))
     $canvas = [Drawing.Graphics]::FromImage($picture)
     $canvas.CopyFromScreen(0, 0, 0, 0, $picture.Size)
     $picture.Save($Path)
@@ -52,6 +60,7 @@ function Save-Screen($Path) {
 
 function Save-Window($Window, $Path) {
     [void][Desktop]::SetWindowPos($Window, [IntPtr]::new(-1), 10, 10, 0, 0, 0x0041)
+    [void][Desktop]::SetWindowPos($Window, [IntPtr]::new(-2), 10, 10, 0, 0, 0x0041)
     [void][Desktop]::SetForegroundWindow($Window)
     Start-Sleep -Milliseconds 700
     $r = [Desktop+Rect]::new()
@@ -92,6 +101,8 @@ function Write-Part($Window, $Id, $Text) {
     $part.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Text)
     Start-Sleep -Milliseconds 400
 }
+
+function Get-Box($Window, $Id) { (Find-Part $Window $Id).Current.BoundingRectangle }
 
 function Show-Part($Window, $Id) {
     $part = Find-Part $Window $Id

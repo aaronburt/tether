@@ -104,8 +104,8 @@ impl Window {
         let send = ctx.forward();
         let form = parts::card(p)
             .padding(16.0)
-            .max_width(848.0)
-            .horizontal_alignment(HorizontalAlignment::Stretch)
+            .width(self.sheet_width())
+            .horizontal_alignment(HorizontalAlignment::Left)
             .margin(Thickness::xy(self.side(), 16.0))
             .on_preview_key_down(RoutedCallback::new(move |event: KeyEventInfo| {
                 let sends = event.key == VirtualKey::ENTER
