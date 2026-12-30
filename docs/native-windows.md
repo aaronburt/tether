@@ -1,9 +1,10 @@
 # Replacing the Windows app with the native one
 
 The owner wants the [native Windows app](../windows/native/README.md) to replace
-the one in `desktop/` once it does everything that one does. Until then both are
-released, side by side. The replacement is built and tested in CI. It has not been
+the one in `desktop/`, and new installs already get the native one. Until then both
+are released, side by side. The replacement is built and tested in CI. It has not been
 released, and that needs the owner's word, because it reaches every installed copy.
+The owner is considering 1.0 as its version.
 
 ## Before the switch
 
@@ -20,7 +21,7 @@ released, and that needs the owner's word, because it reaches every installed co
 
 | | `beside`, released today | `replacing` |
 | --- | --- | --- |
-| Name | Tether Native | Tether |
+| Name people see | Tether | Tether |
 | Program | `%LOCALAPPDATA%\Programs\Tether Native\tether-native.exe` | `%LOCALAPPDATA%\Tether\tether-desktop.exe` |
 | Pairing in Credential Manager | `Tether Native` | `Tether` |
 | Settings | `%APPDATA%\dev.tether.native` | `%APPDATA%\dev.tether.desktop` |
@@ -32,8 +33,9 @@ format. Nothing is copied or converted, so nobody pairs again, and going back
 finds it all there too. Only the window position, the sidebar and the list view
 start from their defaults.
 
-Someone who also has Tether Native keeps it as a second app with its own pairing,
-and can unpair and remove it.
+Someone who also has the `beside` edition keeps it as a second app with its own
+pairing, and can unpair and remove it. Both show the name Tether. The
+[guide](../windows/native/README.md#install) says how to tell them apart.
 
 ## Deliver it
 
@@ -46,6 +48,21 @@ To switch, `release-desktop.sh` has to publish the replacing edition as the next
 `desktop-v` version. PCs that installed the `.msi` need a decision first: that
 entry in `latest.json` can stay on the last current app until there is a native
 one.
+
+## After the switch
+
+The owner wants the old app gone from the repository once the native one has
+replaced it. In this order:
+
+1. The native app has run as the replacement on the owner's PC, and the owner no
+   longer wants a way back.
+2. Remove `desktop/app/`, its tests, its CI jobs and `scripts/` files. Keep
+   `desktop/link/`, which the native app and the end-to-end test use, and move the
+   user guide from `desktop/README.md`.
+3. Bring the PCs with the `beside` edition over, or keep releasing it.
+4. Remove the old `desktop-v` releases, after the owner agreed to the list. Keep
+   `desktop-updates` and the release its `latest.json` points to: installed copies
+   that have been off for a while need them to reach the native app.
 
 ## A way back
 

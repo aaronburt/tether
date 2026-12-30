@@ -5,21 +5,26 @@ Unicode true
 !include WinVer.nsh
 !include x64.nsh
 
+!define NAME "Tether"
 !if "${EDITION}" == "replacing"
   !define REPLACING
-  !define NAME "Tether"
+  !define ENTRY "Tether"
+  !define SHORTCUT "$SMPROGRAMS\Tether.lnk"
   !define ID "dev.tether.desktop"
   !define PROGRAM "tether-desktop.exe"
   !define FOLDER "$LOCALAPPDATA\Tether"
   !define WELCOME "This installs ${NAME} ${VERSION} for your Windows account and keeps your pairing and settings. If ${NAME} is open, it closes first."
 !else
-  !define NAME "Tether Native"
+  !define ENTRY "Tether Native"
+  !define SHORTCUTS "$SMPROGRAMS\Tether"
+  !define SHORTCUT "${SHORTCUTS}\Tether.lnk"
+  !define FORMER_SHORTCUT "$SMPROGRAMS\Tether Native.lnk"
   !define ID "dev.tether.native"
   !define PROGRAM "tether-native.exe"
   !define FOLDER "$LOCALAPPDATA\Programs\Tether Native"
-  !define WELCOME "This installs ${NAME} ${VERSION} for your Windows account.$\r$\n$\r$\nIt runs beside Tether and does not change it. If ${NAME} is open, it closes first."
+  !define WELCOME "This installs ${NAME} ${VERSION} for your Windows account.$\r$\n$\r$\nIt is the native version. It runs beside the Tether you may already have and does not change it."
 !endif
-!define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
+!define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ENTRY}"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 !define MESSAGE_WINDOWS -3
 !define QUIT 0x8003
@@ -179,11 +184,17 @@ Section
   !ifdef REPLACING
     !insertmacro REMOVE_REPLACED
   !endif
-  CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${PROGRAM}"
+  !ifdef REPLACING
+    CreateShortcut "${SHORTCUT}" "$INSTDIR\${PROGRAM}"
+  !else
+    Delete "${FORMER_SHORTCUT}"
+    CreateDirectory "${SHORTCUTS}"
+    CreateShortcut "${SHORTCUT}" "$INSTDIR\${PROGRAM}" "" "" "" "" "" "The native version of Tether"
+  !endif
 
-  ReadRegStr $0 HKCU "${RUN}" "${NAME}"
+  ReadRegStr $0 HKCU "${RUN}" "${ENTRY}"
   ${If} $0 != ""
-    WriteRegStr HKCU "${RUN}" "${NAME}" '"$INSTDIR\${PROGRAM}" --minimized'
+    WriteRegStr HKCU "${RUN}" "${ENTRY}" '"$INSTDIR\${PROGRAM}" --minimized'
   ${EndIf}
 
   WriteRegStr HKCU "${UNINSTALL}" DisplayName "${NAME}"
@@ -203,11 +214,13 @@ SectionEnd
 Section Uninstall
   !insertmacro CLOSE_RUNNING
   RMDir /r "$INSTDIR"
-  Delete "$SMPROGRAMS\${NAME}.lnk"
+  Delete "${SHORTCUT}"
   !ifdef REPLACING
     Delete "$DESKTOP\${NAME}.lnk"
+  !else
+    RMDir "${SHORTCUTS}"
   !endif
-  DeleteRegValue HKCU "${RUN}" "${NAME}"
+  DeleteRegValue HKCU "${RUN}" "${ENTRY}"
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\${ID}"
   DeleteRegKey HKCU "${UNINSTALL}"
 SectionEnd

@@ -4,7 +4,7 @@ use crate::host::Identity;
 
 #[cfg(windows)]
 fn vault(identity: &Identity) -> tether_link::Vault {
-    tether_link::Vault::new(&identity.vault)
+    tether_link::Vault::new(&identity.entry)
 }
 
 #[cfg(windows)]

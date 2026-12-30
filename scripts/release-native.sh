@@ -15,8 +15,8 @@ if ! gh release view "$tag" > /dev/null 2>&1; then
       "https://github.com/$GH_REPO/releases/download/$tag/$installer" "$files/$installer.sig" > latest.json
     assets+=(latest.json)
   fi
-  gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" --latest=false --title "Tether Native for Windows $version" \
-    --notes "Runs beside Tether for Windows and does not replace it. Guide: https://github.com/$GH_REPO/tree/main/windows/native#install"
+  gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" --latest=false --title "Tether for Windows $version (native)" \
+    --notes "The Windows app to install. If you have the previous one, this runs beside it and does not replace it yet. Guide: https://github.com/$GH_REPO/tree/main/windows/native#install"
 fi
 
 if ! gh release download "$tag" --pattern latest.json --output latest.json --clobber; then
@@ -25,5 +25,5 @@ if ! gh release download "$tag" --pattern latest.json --output latest.json --clo
 fi
 gh release view "$feed" > /dev/null 2>&1 ||
   gh release create "$feed" --target "$GITHUB_SHA" --prerelease --latest=false --title "Native Windows update feed" \
-    --notes "Installed copies of Tether Native read latest.json from here. Download the app from the newest Tether Native for Windows release."
+    --notes "Installed copies of the native Windows app read latest.json from here. Download the app from the newest release whose title ends in (native)."
 gh release upload "$feed" latest.json --clobber

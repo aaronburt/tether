@@ -1,8 +1,12 @@
-# Tether for Windows
+# Tether for Windows, the previous app
+
+The [native Windows app](../windows/native/README.md) is the one to install now.
+It has the same screens and uses less memory. This one keeps working and updating
+until the native app [replaces it](../docs/native-windows.md).
 
 ## Install
 
-Download the `.exe` or `.msi` from the newest `Tether for Windows` entry under
+Download the `.exe` or `.msi` from the newest `desktop-v` entry under
 the repository's Releases and run it. Use one of the two, not both. Neither is
 code signed, so Windows asks you to confirm.
 

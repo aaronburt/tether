@@ -100,7 +100,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --locked --release -p tether-native
       - run: cargo build --locked -p tether-native-stage
-      - run: PACKING=quick installer/build.sh 0.0
       - run: installer/build.sh "$TETHER_VERSION"
       - uses: actions/setup-node@v6
         with:
@@ -120,10 +119,12 @@ jobs:
             exit 1
           fi
           installer/sign.sh "$TETHER_VERSION" "target/installer/tether-native-$TETHER_VERSION-setup.exe"
-      - name: Download the released app
+      - name: Download the released apps
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download "desktop-v$(<synced-with-version)" --pattern '*-setup.exe' --output target/released-setup.exe
+        run: |
+          gh release download "desktop-v$(<synced-with-version)" --pattern '*-setup.exe' --output target/released-setup.exe
+          gh release download native-v0.2 --pattern '*-setup.exe' --output target/tether-native-released-setup.exe
       - name: Install, upgrade and remove it beside the released app
         shell: pwsh
         run: ./check/install.ps1 -Out target/check/install -Version $env:TETHER_VERSION

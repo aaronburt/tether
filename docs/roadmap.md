@@ -31,7 +31,7 @@ switch on the phone.
 The owner also requested two-factor codes and other hidden notification text
 through Shizuku, behind its own switch on the phone.
 
-The owner also requested a native Windows app, released beside the current one
+The owner also requested a native Windows app, released beside the previous one
 and meant to replace it once it does everything that one does. What that takes is
 in [native-windows.md](native-windows.md).
 

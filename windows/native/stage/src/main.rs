@@ -29,9 +29,9 @@ fn save(_: &str, _: &Pairing) -> Result<(), Problem> {
 }
 
 fn vaults() -> Result<Vec<String>, Problem> {
-    let mut vaults = vec![Identity::new(Edition::Beside, Some(PROFILE))?.vault];
+    let mut vaults = vec![Identity::new(Edition::Beside, Some(PROFILE))?.entry];
     if std::env::args().any(|word| word == "--replace-installed-pairing") {
-        vaults.push(Identity::new(Edition::Replacing, None)?.vault);
+        vaults.push(Identity::new(Edition::Replacing, None)?.entry);
     }
     Ok(vaults)
 }
