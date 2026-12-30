@@ -37,6 +37,13 @@ several items on an emulator and with test clients, which does not replace one.
 | Windows tray shortcuts and remembered window geometry | Not checked | Verify ring, Do not disturb, pause and resume, window placement and startup in the tray on Windows. |
 | Reloading the desktop restores active mirrored notifications | Done | Verified by owner on a Windows PC and paired phone |
 
+## Replies from the PC
+
+| Item | State | Notes |
+| --- | --- | --- |
+| `notification.replyable`, `.reply` and `.replied` messages, `"reply"` negotiation, **Allow replies from PCs** switch and reply box on Windows | Partly | Core, link, sidebar and Android reply-action tests. No end-to-end run with another app's notification |
+| On a real phone and PC, a reply reaches the other person in a messaging app and by text message, and a dismissed notification shows the failure | Open | Requires real hardware |
+
 ## Home Assistant agent
 
 | Item | State | Notes |

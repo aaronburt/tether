@@ -26,6 +26,7 @@ a small server that you run and that cannot read any of it.
 | Feature | What you can do | Status |
 | --- | --- | --- |
 | **Notifications** | See alerts from the apps you choose. Search, filter, group and mute them, and clear them on both devices | Ready |
+| **Replies** | Answer messages from the PC, when the app's notification has a reply button and you allow it | Preview |
 | **Calls** | See recent and missed calls, with contact names if you allow it | Ready |
 | **Phone status** | See the battery in the tray, set battery and disconnect alerts, and check connection diagnostics | Preview |
 | **Privacy mode** | Hide message previews, caller details and the player on this PC | Preview |
@@ -41,7 +42,7 @@ in the current releases but have not had that check yet. The
 [to do list](docs/todo.md) has the details.
 
 Paired PCs receive basic phone status automatically. Pick which apps can send
-notifications. Media controls have their own switch and are off by default.
+notifications. Replies and media controls have their own switches and are off by default.
 
 ### Find your phone
 
