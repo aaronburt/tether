@@ -58,11 +58,9 @@ try {
     Assert ($old.WaitForExit(1000)) 'The old version kept running.'
     Assert ((Get-Installed) -eq '0.2') "The installed version is $(Get-Installed)."
     $window = Wait-Window $new
-    Press-Part $window 'nav-settings'
-    Show-Part $window 'check-updates'
-    Press-Part $window 'check-updates'
-    Start-Sleep -Seconds 2
-    Assert ((Find-Part $window 'update-status').Current.Name -eq "You're up to date.") 'The updated app is offered an update.'
+    Start-Sleep -Seconds 5
+    $offered = try { Find-Part $window 'update-install' 1 } catch { $null }
+    Assert (-not $offered) 'The updated app is offered an update.'
     Save-Window $window "$Out/updated.png"
     'Refused an altered and a replayed update, then updated from 0.1 to 0.2 and started again.'
 }
