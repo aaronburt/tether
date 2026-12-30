@@ -70,6 +70,29 @@ answer notifications that have their own reply button, such as most messaging
 apps. Tether types the text into that button for you, using notification
 access and no new permission.
 
+## Sensitive notifications
+
+Android 15 and later hide sign-in codes and some other text from apps that read
+notifications, so your PCs see a placeholder. **Show sensitive notifications**
+lets the real text through. It is off by default and warns before it turns on,
+because the text then reaches every paired PC and service. The switch is only
+shown on Android 15 and later.
+
+It needs [Shizuku](https://shizuku.rikka.app/):
+
+1. Install Shizuku and start it, following its setup guide. Without root, this
+   uses wireless debugging.
+2. Turn on **Show sensitive notifications** and allow Tether in Shizuku's
+   prompt.
+
+Shizuku only has to run while you change the switch. The setting stays after
+Shizuku stops and after a restart. With a computer and `adb` you can do the same
+without Shizuku, then turn notification access for Tether off and on again:
+
+```
+adb shell cmd appops set dev.tether.app RECEIVE_SENSITIVE_NOTIFICATIONS allow
+```
+
 ## Media controls
 
 **Allow media controls** is off by default. Turn it on to share playback

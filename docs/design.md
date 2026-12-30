@@ -490,9 +490,16 @@ frames when behind. File transfer (milestone 6) waits until its milestone.
   toggle hints explain it.
 - Only notifications whose app provides a reply action can be answered. Apps
   decide which have one, and Android has no general way to send a message.
-- Android 15 hides sensitive notification content from ordinary listeners.
-  Showing two-factor codes through Shizuku comes later, off by default, with a
-  clear warning.
+- Android 15 hides sensitive notification content, such as two-factor codes,
+  from ordinary listeners. **Show sensitive notifications** is off by default
+  and warns before it turns on. Turning it on or off uses
+  [Shizuku](https://shizuku.rikka.app/) to run one fixed command,
+  `cmd appops set dev.tether.app RECEIVE_SENSITIVE_NOTIFICATIONS allow` (or
+  `default`), then reconnects the notification listener, which is when Android
+  reads the setting. The setting stays after Shizuku stops and after a restart.
+  The switch shows what Android has stored, so it also reflects a change made
+  with `adb`. With it on, the text goes to every paired PC and service like any
+  other notification.
 - The connection runs in a foreground service of type `connectedDevice`. The
   `dataSync` type is limited to 6 hours a day.
 - Background location needs "Allow all the time", so **Share location** stays

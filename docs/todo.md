@@ -44,6 +44,13 @@ several items on an emulator and with test clients, which does not replace one.
 | Windows tray shortcuts and remembered window geometry | Not checked | Verify ring, Do not disturb, pause and resume, window placement and startup in the tray on Windows. |
 | Reloading the desktop restores active mirrored notifications | Done | Verified by owner on a Windows PC and paired phone |
 
+## Sensitive notifications
+
+| Item | State | Notes |
+| --- | --- | --- |
+| **Show sensitive notifications** uses Shizuku so two-factor codes are mirrored, off until confirmed | Partly | Built. CI grants and removes the access with the same command and checks what the listener receives on an emulator; it does not run Shizuku |
+| On a real phone, turn it on and off through Shizuku and receive a real sign-in code on a PC | Open | Requires real hardware |
+
 ## Recent photos
 
 | Item | State | Notes |
