@@ -43,7 +43,8 @@ What it needs before it can replace the current app is in
 | Item | State | Notes |
 | --- | --- | --- |
 | Every screen of the Windows app 0.33, in WinUI 3 | Partly | CI pictures each screen in dark and light. Tried on the owner's PC with a real phone on 2026-12-30: search, refresh, menus, calls, ring, locate, live screen, control, zoom, photos, text, privacy and the tray. The owner runs the released 0.1 and says it works as expected, 2026-12-30 |
-| Pop-ups, incoming calls, replies, saving a photo, unpairing, **Clear all** and **Start with Windows** on a real phone and PC | Not checked | The owner's general word on 0.1 did not name these |
+| Incoming calls and replies in the native app on a real phone and PC | Done | Verified by owner on real hardware with 0.1, 2026-12-30 |
+| Pop-ups, saving a photo, unpairing, **Clear all** and **Start with Windows** in the native app on a real phone and PC | Not checked | The owner's general word on 0.1 did not name these |
 | Installs, upgrades with its pairing kept and uninstalls without touching the current app | Partly | CI does this on Windows beside the released app. The owner installed 0.1 beside the current app. Upgrading and uninstalling not tried on a real PC |
 | Updates itself, only when signed | Partly | Built. CI refuses an altered and a replayed update and installs a genuine one. Not tried with a published release |
 
@@ -74,14 +75,14 @@ What it needs before it can replace the current app is in
 | Item | State | Notes |
 | --- | --- | --- |
 | Decline or silence a ringing call from the PC, off until **Allow call control** is on | Partly | Built. CI rings the emulator and two test desktops silence one call and decline another |
-| On a real phone and Windows PC, the banner and pop-up name the caller, **Silence** stops the sound and vibration and **Decline** ends the call | Open | Requires real hardware |
+| On a real phone and Windows PC, the banner and pop-up name the caller, **Silence** stops the sound and vibration and **Decline** ends the call | Partly | The owner took a real call with the native app 0.1, 2026-12-30. **Silence** and **Decline** were not named one by one |
 
 ## Replies from the PC
 
 | Item | State | Notes |
 | --- | --- | --- |
 | `notification.replyable`, `.reply` and `.replied` messages, `"reply"` negotiation, **Allow replies from PCs** switch and reply box on Windows | Partly | Core, link, sidebar and Android reply-action tests. No end-to-end run with another app's notification |
-| On a real phone and PC, a reply reaches the other person in a messaging app and by text message, and a dismissed notification shows the failure | Open | Requires real hardware |
+| On a real phone and PC, a reply reaches the other person in a messaging app and by text message, and a dismissed notification shows the failure | Partly | The owner replied to a real message with the native app 0.1, 2026-12-30. Text messages and the failure were not named |
 
 ## Home Assistant agent
 
