@@ -9,8 +9,8 @@ use tether_core::{
     DndState, FindState, ICONS, LOCATION, LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, MEDIA,
     MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification,
     NotificationRef, PHONE_STATUS, PHOTOS, PROTOCOL_VERSION, PendingPeer, PhoneStatus, Photo,
-    REPLY, RING, Refusal, RelayEvent, ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL, SCREEN_VIDEO,
-    SHARE_TEXT, ScreenState, ScreenStatus, Session,
+    REPLY, RING, Refusal, RelayEvent, ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL,
+    SCREEN_VIDEO, SHARE_TEXT, ScreenState, ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
@@ -18,8 +18,8 @@ use crate::{
     LinkError, Pairing,
     photos::{PhotoCommand, PhotoUpdate, Photos},
     screen::{IncomingChunk, Reassembler, ScreenCommand, ScreenFrame},
-    video::{ScreenVideo, VideoJoiner, VideoPart},
     socket::{Incoming, Socket},
+    video::{ScreenVideo, VideoJoiner, VideoPart},
 };
 
 const REMEMBERED: usize = 1000;
@@ -165,6 +165,7 @@ struct NotificationPull {
 
 struct SecuredPhone {
     session: Session,
+    agreed: Vec<&'static str>,
     dismissals: mpsc::Receiver<Vec<NotificationRef>>,
     supports_pull: bool,
     supports_status: bool,
@@ -202,7 +203,57 @@ struct SecuredPhone {
     photos: Photos,
 }
 
+fn closed<T>() -> mpsc::Receiver<T> {
+    mpsc::channel(1).1
+}
+
 impl SecuredPhone {
+    fn new(session: Session) -> Self {
+        Self {
+            session,
+            agreed: Vec::new(),
+            dismissals: closed(),
+            supports_pull: false,
+            supports_status: false,
+            reply_commands: closed(),
+            can_reply: false,
+            replying: Vec::new(),
+            pull: None,
+            commands: closed(),
+            can_ring: false,
+            can_locate: false,
+            find: FindState::default(),
+            locating: None,
+            media_commands: closed(),
+            can_media: false,
+            media: None,
+            dnd_commands: closed(),
+            can_dnd: false,
+            dnd: DndState::default(),
+            call_commands: closed(),
+            can_control_calls: false,
+            call: CallState::default(),
+            screen_commands: closed(),
+            can_screen: false,
+            can_control_screen: false,
+            can_play_video: false,
+            video: VideoJoiner::default(),
+            screen: ScreenState::default(),
+            reassembler: Reassembler::default(),
+            text_commands: closed(),
+            can_share_text: false,
+            receives_text: false,
+            texts_sent: VecDeque::new(),
+            photo_commands: closed(),
+            can_photos: false,
+            photos: Photos::default(),
+        }
+    }
+
+    fn has(&self, feature: &str) -> bool {
+        self.agreed.contains(&feature)
+    }
+
     async fn pull_notifications(&mut self, socket: &mut Socket) -> Result<bool, LinkError> {
         if self.supports_pull
             && !self
@@ -353,8 +404,8 @@ enum Kind {
 }
 
 impl Kind {
-    fn accepts(&self, feature: &str) -> bool {
-        self.wants().contains(&feature) || (*self == Self::VideoPc && feature == SCREEN_VIDEO)
+    fn lacks(&self, feature: &str) -> bool {
+        *self == Self::Pc && feature == SCREEN_VIDEO
     }
 
     fn wants(&self) -> &'static [&'static str] {
@@ -376,6 +427,7 @@ impl Kind {
                 SHARE_TEXT,
                 PHOTOS,
                 CALL_CONTROL,
+                SCREEN_VIDEO,
             ],
             Self::Service(_) => &[CALLS, RING, LOCATION, DND],
         }
@@ -651,6 +703,97 @@ impl Desktop {
         }
     }
 
+    async fn agree(
+        &self,
+        socket: &mut Socket,
+        phone: &mut SecuredPhone,
+        offered: &[String],
+    ) -> Result<(), LinkError> {
+        let added: Vec<&'static str> = self
+            .kind
+            .wants()
+            .iter()
+            .copied()
+            .filter(|feature| !self.kind.lacks(feature))
+            .filter(|feature| offered.iter().any(|name| name == feature) && !phone.has(feature))
+            .collect();
+        let mut welcome: Vec<String> = added.iter().copied().map(String::from).collect();
+        if let Kind::Service(name) = &self.kind
+            && phone.agreed.is_empty()
+        {
+            welcome.push(format!("{NAME_PREFIX}{name}"));
+        }
+        if welcome.is_empty() {
+            return Ok(());
+        }
+        socket
+            .send(phone.session.send(&Message::welcome(welcome)?)?)
+            .await?;
+        phone.agreed.extend(&added);
+        let adds = |feature: &str| added.contains(&feature);
+
+        phone.supports_status = phone.has(PHONE_STATUS);
+        phone.supports_pull = phone.has(NOTIFICATION_PULL);
+        phone.can_reply = phone.has(REPLY);
+        phone.can_ring = phone.has(RING);
+        phone.can_locate = phone.has(LOCATION);
+        phone.can_media = phone.has(MEDIA);
+        phone.can_dnd = phone.has(DND);
+        phone.can_photos = phone.has(PHOTOS);
+        phone.can_control_calls = phone.has(CALL_CONTROL);
+        phone.can_screen = phone.has(SCREEN);
+        phone.can_control_screen = phone.can_screen && phone.has(SCREEN_CONTROL);
+        phone.can_play_video = phone.can_screen && phone.has(SCREEN_VIDEO);
+        phone.can_share_text = phone.has(SHARE_TEXT);
+
+        if adds(DISMISS) {
+            let (sender, receiver) = mpsc::channel(1);
+            phone.dismissals = receiver;
+            self.tell(Update::Dismissals(sender)).await;
+        }
+        if adds(REPLY) {
+            let (sender, receiver) = mpsc::channel(PENDING_REPLIES);
+            phone.reply_commands = receiver;
+            self.tell(Update::Replies(sender)).await;
+        }
+        if adds(RING) || adds(LOCATION) {
+            let (sender, receiver) = mpsc::channel(8);
+            phone.commands = receiver;
+            self.tell(Update::Finder(sender)).await;
+        }
+        if adds(MEDIA) {
+            let (sender, receiver) = mpsc::channel(8);
+            phone.media_commands = receiver;
+            self.tell(Update::MediaControl(sender)).await;
+        }
+        if adds(DND) {
+            let (sender, receiver) = mpsc::channel(8);
+            phone.dnd_commands = receiver;
+            self.tell(Update::DndControl(sender)).await;
+        }
+        if adds(PHOTOS) {
+            let (sender, receiver) = mpsc::channel(8);
+            phone.photo_commands = receiver;
+            self.tell(Update::PhotoCommands(sender)).await;
+        }
+        if adds(CALL_CONTROL) {
+            let (sender, receiver) = mpsc::channel(8);
+            phone.call_commands = receiver;
+            self.tell(Update::CallControl(sender)).await;
+        }
+        if adds(SCREEN) {
+            let (sender, receiver) = mpsc::channel(16);
+            phone.screen_commands = receiver;
+            self.tell(Update::ScreenCommands(sender)).await;
+        }
+        if adds(SHARE_TEXT) {
+            let (sender, receiver) = mpsc::channel(8);
+            phone.text_commands = receiver;
+            self.tell(Update::TextSender(sender)).await;
+        }
+        Ok(())
+    }
+
     async fn frame(
         &mut self,
         socket: &mut Socket,
@@ -673,132 +816,16 @@ impl Desktop {
                 Ok(Phone::Pending(Box::new(pending)))
             }
             Phone::Pending(pending) => {
-                let (mut session, key, hello) = pending.confirm(frame)?;
-                let (sender, dismissals) = mpsc::channel(1);
-                let (replier, reply_commands) = mpsc::channel(PENDING_REPLIES);
-                let mut can_reply = false;
-                let (commander, commands) = mpsc::channel(8);
-                let (media_sender, media_commands) = mpsc::channel(8);
-                let mut can_media = false;
-                let (dnd_sender, dnd_commands) = mpsc::channel(8);
-                let (call_sender, call_commands) = mpsc::channel(8);
-                let mut can_control_calls = false;
-                let (screen_sender, screen_commands) = mpsc::channel(16);
-                let (text_sender, text_commands) = mpsc::channel(8);
-                let mut can_share_text = false;
-                let (photo_sender, photo_commands) = mpsc::channel(8);
-                let mut can_photos = false;
-                let mut supports_pull = false;
-                let mut supports_status = false;
-                let mut can_ring = false;
-                let mut can_locate = false;
-                let mut can_dnd = false;
-                let mut can_screen = false;
-                let mut can_control_screen = false;
-                let mut can_play_video = false;
+                let (session, key, hello) = pending.confirm(frame)?;
+                let mut phone = Box::new(SecuredPhone::new(session));
                 if let Message::Hello { features, .. } = hello {
-                    let mut supported: Vec<String> = self
-                        .kind
-                        .wants()
-                        .iter()
-                        .copied()
-                        .filter(|feature| features.iter().any(|offered| offered == feature))
-                        .map(String::from)
-                        .collect();
-                    if let Kind::Service(name) = &self.kind {
-                        supported.push(format!("{NAME_PREFIX}{name}"));
-                    }
-                    supports_status = supported.iter().any(|feature| feature == PHONE_STATUS);
-                    supports_pull = supported.iter().any(|feature| feature == NOTIFICATION_PULL);
-                    can_reply = supported.iter().any(|feature| feature == REPLY);
-                    can_ring = supported.iter().any(|feature| feature == RING);
-                    can_locate = supported.iter().any(|feature| feature == LOCATION);
-                    can_media = supported.iter().any(|feature| feature == MEDIA);
-                    can_dnd = supported.iter().any(|feature| feature == DND);
-                    can_photos = supported.iter().any(|feature| feature == PHOTOS);
-                    can_control_calls = supported.iter().any(|feature| feature == CALL_CONTROL);
-                    can_screen = supported.iter().any(|feature| feature == SCREEN);
-                    can_control_screen =
-                        can_screen && supported.iter().any(|feature| feature == SCREEN_CONTROL);
-                    can_play_video =
-                        can_screen && supported.iter().any(|feature| feature == SCREEN_VIDEO);
-                    can_share_text = supported.iter().any(|feature| feature == SHARE_TEXT);
-                    if !supported.is_empty() {
-                        let can_dismiss = supported.iter().any(|feature| feature == DISMISS);
-                        let welcome = Message::welcome(supported)?;
-                        socket.send(session.send(&welcome)?).await?;
-                        if can_dismiss {
-                            self.tell(Update::Dismissals(sender)).await;
-                        }
-                        if can_reply {
-                            self.tell(Update::Replies(replier)).await;
-                        }
-                        if can_ring || can_locate {
-                            self.tell(Update::Finder(commander)).await;
-                        }
-                        if can_media {
-                            self.tell(Update::MediaControl(media_sender)).await;
-                        }
-                        if can_dnd {
-                            self.tell(Update::DndControl(dnd_sender)).await;
-                        }
-                        if can_photos {
-                            self.tell(Update::PhotoCommands(photo_sender)).await;
-                        }
-                        if can_control_calls {
-                            self.tell(Update::CallControl(call_sender)).await;
-                        }
-                        if can_screen {
-                            self.tell(Update::ScreenCommands(screen_sender)).await;
-                        }
-                        if can_share_text {
-                            self.tell(Update::TextSender(text_sender)).await;
-                        }
-                    }
+                    self.agree(socket, &mut phone, &features).await?;
                 }
                 if self.pairing.phone.is_none() {
                     self.pairing.phone = Some(key);
                     self.tell(Update::Paired(Box::new(self.pairing.clone())))
                         .await;
                 }
-                let mut phone = Box::new(SecuredPhone {
-                    session,
-                    dismissals,
-                    supports_pull,
-                    supports_status,
-                    reply_commands,
-                    can_reply,
-                    replying: Vec::new(),
-                    pull: None,
-                    commands,
-                    can_ring,
-                    can_locate,
-                    find: FindState::default(),
-                    locating: None,
-                    media_commands,
-                    can_media,
-                    media: None,
-                    dnd_commands,
-                    can_dnd,
-                    dnd: DndState::default(),
-                    call_commands,
-                    can_control_calls,
-                    call: CallState::default(),
-                    screen_commands,
-                    can_screen,
-                    can_control_screen,
-                    can_play_video,
-                    video: VideoJoiner::default(),
-                    screen: ScreenState::default(),
-                    reassembler: Reassembler::default(),
-                    text_commands,
-                    can_share_text,
-                    receives_text: false,
-                    texts_sent: VecDeque::new(),
-                    photo_commands,
-                    can_photos,
-                    photos: Photos::default(),
-                });
                 if phone.pull_notifications(socket).await? {
                     self.tell(Update::SyncStarted).await;
                 }
@@ -808,6 +835,14 @@ impl Desktop {
             Phone::Secured(mut phone) => {
                 let message = phone.session.receive(frame)?;
                 let message = match message {
+                    Message::Hello { features, .. } => {
+                        let could_pull = phone.supports_pull;
+                        self.agree(socket, &mut phone, &features).await?;
+                        if !could_pull && phone.pull_notifications(socket).await? {
+                            self.tell(Update::SyncStarted).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
                     Message::NotificationsItem {
                         of, notification, ..
                     } => {

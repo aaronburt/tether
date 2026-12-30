@@ -253,6 +253,14 @@ async fn command(arguments: &[String]) -> Outcome {
                         }
                     }
                     Update::ScreenCommands(_) => {}
+                    Update::ScreenVideo(video) => println!(
+                        "screen_video {} {}x{} key={} {} bytes",
+                        video.frame_id,
+                        video.width,
+                        video.height,
+                        video.key,
+                        video.data.len()
+                    ),
                     Update::TextSender(sender) => texts = Some(sender),
                     Update::TextReceive(receive) => {
                         println!("text receive={receive}");

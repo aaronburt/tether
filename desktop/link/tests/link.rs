@@ -10,8 +10,9 @@ use tether_core::{
     DndState, FindState, ICONS, IncomingCall, Initiator, KeyPair, LOCATION, LinkState, LocationFix,
     MAX_SCREEN_CHUNK, Message, Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK,
     PHOTO_WINDOW, PROTOCOL_VERSION, PhoneChannel, PhoneNetwork, PhoneStatus, Photo, PowerState,
-    Refusal, RelayEvent, ReplyResult, Role, SCREEN, SHARE_TEXT, ScreenControl, ScreenFrameChunk,
-    ScreenState, ScreenStatus, Secret, SetupKey, Step, generate_phone_keys,
+    Refusal, RelayEvent, ReplyResult, Role, SCREEN, SCREEN_VIDEO, SHARE_TEXT, ScreenControl,
+    ScreenFrameChunk, ScreenState, ScreenStatus, ScreenVideoChunk, Secret, SetupKey, Step,
+    generate_phone_keys,
 };
 use tether_link::{
     FindCommand, LinkError, Pairing, PhotoCommand, PhotoUpdate, ReplyCommand, ScreenCommand,
@@ -378,6 +379,8 @@ impl Handset {
                 | Step::CallControl { .. }
                 | Step::StartScreen
                 | Step::StopScreen
+                | Step::ScreenSeen { .. }
+                | Step::RefreshScreen
                 | Step::ScreenControl { .. }
                 | Step::ShowText { .. }
                 | Step::TextDelivered { .. }
@@ -657,10 +660,13 @@ impl RawPhone {
         (Self { socket, session }, welcome)
     }
 
-    async fn deliver(&mut self, message: &Message) {
+    async fn send(&mut self, message: &Message) {
         let sealed = self.session.send(message).unwrap();
         self.socket.send(Frame::binary(sealed)).await.unwrap();
-        let ack = loop {
+    }
+
+    async fn receive(&mut self) -> Message {
+        loop {
             if let Frame::Binary(frame) = timeout(WAIT, self.socket.next())
                 .await
                 .unwrap()
@@ -669,7 +675,12 @@ impl RawPhone {
             {
                 break self.session.receive(&frame).unwrap();
             }
-        };
+        }
+    }
+
+    async fn deliver(&mut self, message: &Message) {
+        self.send(message).await;
+        let ack = self.receive().await;
         assert!(matches!(ack, Message::Ack { of, .. } if of == *message.id()));
     }
 }
@@ -725,6 +736,75 @@ async fn desktop_negotiates_mutual_features_and_dedupes_resent_calls() {
     let second = Message::call_logged(second_entry.clone()).unwrap();
     phone.deliver(&second).await;
     assert_eq!(desktop.call().await, second_entry);
+}
+
+#[tokio::test]
+async fn a_later_hello_adds_features_and_keeps_the_earlier_ones() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![CALLS.into()]).await;
+    assert!(matches!(welcome, Message::Welcome { features, .. } if features == [CALLS]));
+
+    let later = Message::hello(vec![DND.into(), CALLS.into(), "unknown".into()]).unwrap();
+    phone.send(&later).await;
+    let welcome = phone.receive().await;
+    assert!(matches!(welcome, Message::Welcome { features, .. } if features == [DND]));
+
+    phone.send(&later).await;
+    let entry = call_entry("1", "555-0101", "Pat", CallKind::Incoming);
+    phone
+        .deliver(&Message::call_logged(entry.clone()).unwrap())
+        .await;
+    assert_eq!(desktop.call().await, entry);
+
+    let state = DndState {
+        available: true,
+        on: false,
+        can_turn_off: false,
+    };
+    phone.send(&Message::dnd_state(state).unwrap()).await;
+    loop {
+        if let Update::Dnd(received) = desktop.next().await {
+            assert_eq!(received, state);
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn features_from_a_later_hello_do_not_carry_over_to_the_next_connection() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let state = DndState {
+        available: true,
+        on: true,
+        can_turn_off: true,
+    };
+    let (mut phone, _) = RawPhone::connect(&pairing, &keys, vec![CALLS.into()]).await;
+    phone.send(&Message::hello(vec![DND.into()]).unwrap()).await;
+    assert!(matches!(phone.receive().await, Message::Welcome { .. }));
+    drop(phone);
+
+    let (mut phone, _) = RawPhone::connect(&pairing, &keys, vec![CALLS.into()]).await;
+    phone.send(&Message::dnd_state(state).unwrap()).await;
+    let entry = call_entry("1", "555-0101", "Pat", CallKind::Incoming);
+    phone
+        .deliver(&Message::call_logged(entry.clone()).unwrap())
+        .await;
+    loop {
+        match desktop.next().await {
+            Update::Dnd(state) => panic!("not agreed on this connection: {state:?}"),
+            Update::Call(received) => {
+                assert_eq!(received, entry);
+                break;
+            }
+            _ => {}
+        }
+    }
 }
 
 #[tokio::test]
@@ -1634,4 +1714,146 @@ async fn recent_photos_reach_the_desktop_and_a_large_one_arrives_whole() {
         }
     }
     serving.abort();
+}
+
+fn start_with_video(pairing: Pairing) -> Running {
+    let (sender, updates) = mpsc::channel(64);
+    let (_, requests) = mpsc::channel(1);
+    Running {
+        updates,
+        task: tokio::spawn(tether_link::run_with_video(
+            pairing,
+            sender,
+            Timing::default(),
+            requests,
+        )),
+    }
+}
+
+const LIVE: ScreenState = ScreenState {
+    allowed: true,
+    status: ScreenStatus::Live,
+    can_control: false,
+    width: 720,
+    height: 1600,
+};
+
+fn video(size: usize) -> Vec<u8> {
+    let mut data = vec![0x41u8; size];
+    data[..5].copy_from_slice(&[0, 0, 0, 1, 0x65]);
+    data
+}
+
+fn whole_video(frame_id: u32, key: bool) -> Message {
+    Message::screen_video(ScreenVideoChunk {
+        frame_id,
+        chunk: 0,
+        total: 1,
+        width: 720,
+        height: 1600,
+        key,
+        data: video(32),
+    })
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_desktop_that_plays_video_receives_it_and_reports_each_picture() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = start_with_video(pairing.clone());
+    let channel = channel_for(&pairing);
+    channel.set_screen(LIVE);
+    let mut handset = Handset::connect(channel.clone()).await;
+    let screen = loop {
+        if let Update::ScreenCommands(sender) = desktop.next().await {
+            break sender;
+        }
+    };
+    handset.answer_pull(None).await;
+    while !channel.desktop_plays_video() {
+        handset.turn().await;
+    }
+
+    for (frame_id, key, size) in [(1, true, MAX_SCREEN_CHUNK * 2 + 9), (2, false, 700)] {
+        let sent = video(size);
+        handset
+            .perform(&channel.send_screen_video(frame_id, 720, 1600, key, sent.clone()))
+            .await;
+        let shown = loop {
+            if let Update::ScreenVideo(shown) = desktop.next().await {
+                break shown;
+            }
+        };
+        assert_eq!((shown.frame_id, shown.key), (frame_id, key));
+        assert_eq!((shown.width, shown.height), (720, 1600));
+        assert_eq!(shown.data, sent);
+        while handset.turn().await != vec![Step::ScreenSeen { frame_id }] {}
+    }
+
+    screen.send(ScreenCommand::Refresh).await.unwrap();
+    while handset.turn().await != vec![Step::RefreshScreen] {}
+}
+
+#[tokio::test]
+async fn a_missing_picture_is_not_shown_and_asks_for_a_fresh_one() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = start_with_video(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let offered = vec![SCREEN.into(), SCREEN_VIDEO.into()];
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, offered.clone()).await;
+    assert!(matches!(welcome, Message::Welcome { features, .. } if features == offered));
+
+    phone.send(&whole_video(1, true)).await;
+    phone.send(&Message::screen_state(LIVE).unwrap()).await;
+    phone.send(&whole_video(2, true)).await;
+    assert!(matches!(
+        phone.receive().await,
+        Message::ScreenSeen { frame_id: 2, .. }
+    ));
+    phone.send(&whole_video(4, false)).await;
+    assert!(matches!(
+        phone.receive().await,
+        Message::ScreenSeen { frame_id: 4, .. }
+    ));
+    assert!(matches!(
+        phone.receive().await,
+        Message::ScreenRefresh { .. }
+    ));
+    phone.send(&whole_video(5, false)).await;
+    phone.send(&whole_video(6, true)).await;
+
+    let mut shown = Vec::new();
+    while shown.last() != Some(&6) {
+        if let Update::ScreenVideo(video) = desktop.next().await {
+            shown.push(video.frame_id);
+        }
+    }
+    assert_eq!(shown, [2, 6]);
+}
+
+#[tokio::test]
+async fn a_desktop_without_video_leaves_it_out_and_ignores_it() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let offered = vec![SCREEN.into(), SCREEN_VIDEO.into(), COLORS.into()];
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, offered).await;
+    assert!(
+        matches!(welcome, Message::Welcome { features, .. } if !features.contains(&SCREEN_VIDEO.to_string()))
+    );
+    phone.send(&Message::screen_state(LIVE).unwrap()).await;
+    phone.send(&whole_video(1, true)).await;
+    phone
+        .deliver(&Message::phone_colors(vec![0x00aa_bbcc]).unwrap())
+        .await;
+    loop {
+        match desktop.next().await {
+            Update::ScreenVideo(_) => panic!("accepted video that was not agreed"),
+            Update::Colors(_) => break,
+            _ => {}
+        }
+    }
 }

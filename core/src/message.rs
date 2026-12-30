@@ -11,7 +11,7 @@ const MAX_TITLE: usize = 1024;
 const MAX_TEXT: usize = 8192;
 const MAX_NUMBER: usize = 64;
 const MAX_NAME: usize = 128;
-const MAX_FEATURES: usize = 16;
+pub const MAX_FEATURES: usize = 16;
 const MAX_FEATURE: usize = 32;
 pub const MAX_ICON: usize = 32 * 1024;
 pub const MAX_CALLS: usize = 50;
@@ -767,6 +767,16 @@ pub fn shareable(text: &str) -> bool {
 }
 
 impl Message {
+    pub fn hellos(features: &[&str]) -> Result<Vec<Self>, Error> {
+        if features.is_empty() {
+            return Ok(vec![Self::hello(Vec::new())?]);
+        }
+        features
+            .chunks(MAX_FEATURES)
+            .map(|part| Self::hello(part.iter().map(ToString::to_string).collect()))
+            .collect()
+    }
+
     pub fn hello(features: Vec<String>) -> Result<Self, Error> {
         Ok(Self::Hello {
             id: MessageId::generate()?,

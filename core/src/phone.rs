@@ -362,33 +362,44 @@ fn announced_name(features: &[String]) -> Option<String> {
     plain.then(|| name.to_owned())
 }
 
+const FEATURES: &[&str] = &[
+    ICONS,
+    CALLS,
+    COLORS,
+    PHONE_STATUS,
+    DISMISS,
+    NOTIFICATION_PULL,
+    REPLY,
+    RING,
+    LOCATION,
+    MEDIA,
+    DND,
+    SCREEN,
+    SCREEN_CONTROL,
+    SHARE_TEXT,
+    PHOTOS,
+    CALL_CONTROL,
+    SCREEN_VIDEO,
+];
+
+fn newly(agreed: &mut bool, features: &[String], name: &str) -> bool {
+    let added = !*agreed && features.iter().any(|feature| feature == name);
+    *agreed |= added;
+    added
+}
+
 fn secure(
     initiator: Initiator,
     reply: &[u8],
     unacknowledged: &VecDeque<Message>,
 ) -> Result<(Session, Vec<Step>), Error> {
     let mut session = initiator.finish(reply)?;
-    let hello = Message::hello(vec![
-        ICONS.into(),
-        CALLS.into(),
-        COLORS.into(),
-        PHONE_STATUS.into(),
-        DISMISS.into(),
-        NOTIFICATION_PULL.into(),
-        REPLY.into(),
-        RING.into(),
-        LOCATION.into(),
-        MEDIA.into(),
-        DND.into(),
-        SCREEN.into(),
-        SCREEN_CONTROL.into(),
-        SHARE_TEXT.into(),
-        PHOTOS.into(),
-        CALL_CONTROL.into(),
-    ])?;
-    let mut steps = vec![Step::Send {
-        frame: session.send(&hello)?,
-    }];
+    let mut steps = Vec::new();
+    for hello in Message::hellos(FEATURES)? {
+        steps.push(Step::Send {
+            frame: session.send(&hello)?,
+        });
+    }
     for message in unacknowledged {
         steps.push(Step::Send {
             frame: session.send(message)?,
@@ -760,12 +771,10 @@ impl PhoneChannel {
                     steps
                 }
                 Ok(Message::Welcome { features, .. }) => {
-                    state.can_dismiss = features.iter().any(|feature| feature == DISMISS);
-                    state.desktop_pulls_notifications =
-                        features.iter().any(|feature| feature == NOTIFICATION_PULL);
-                    state.desktop_can_reply = features.iter().any(|feature| feature == REPLY);
                     let State {
                         unacknowledged,
+                        can_dismiss,
+                        desktop_pulls_notifications,
                         replies_allowed,
                         replyable,
                         desktop_can_reply,
@@ -797,69 +806,65 @@ impl PhoneChannel {
                         photos,
                         ..
                     } = &mut *state;
-                    *desktop_shares_text = features.iter().any(|feature| feature == SHARE_TEXT);
-                    photos.wanted = features.iter().any(|feature| feature == PHOTOS);
-                    *desktop_can_ring = features.iter().any(|feature| feature == RING);
-                    *desktop_can_locate = features.iter().any(|feature| feature == LOCATION);
-                    *desktop_can_control_media = features.iter().any(|feature| feature == MEDIA);
-                    *desktop_can_dnd = features.iter().any(|feature| feature == DND);
-                    *desktop_can_control_calls =
-                        features.iter().any(|feature| feature == CALL_CONTROL);
-                    *desktop_shows_screen = features.iter().any(|feature| feature == SCREEN);
-                    *desktop_controls_screen = *desktop_shows_screen
-                        && features.iter().any(|feature| feature == SCREEN_CONTROL);
-                    *desktop_plays_video = *desktop_shows_screen
-                        && features.iter().any(|feature| feature == SCREEN_VIDEO);
-                    *desktop_shows_icons = features.iter().any(|feature| feature == ICONS);
-                    *desktop_shows_calls = features.iter().any(|feature| feature == CALLS);
-                    *desktop_shows_colors = features.iter().any(|feature| feature == COLORS);
-                    *desktop_shows_status = features.iter().any(|feature| feature == PHONE_STATUS);
+                    newly(can_dismiss, &features, DISMISS);
+                    newly(desktop_pulls_notifications, &features, NOTIFICATION_PULL);
                     let mut steps = Vec::new();
                     if let Some(name) = announced_name(&features) {
                         steps.push(Step::Named { name });
                     }
-                    if *desktop_shows_icons {
+                    if newly(desktop_shows_icons, &features, ICONS) {
                         for message in unacknowledged.iter() {
                             if let Message::NotificationPosted { app, .. } = message {
                                 steps.extend(icon_frame(&mut session, app, icons, icons_sent));
                             }
                         }
                     }
-                    if *desktop_can_reply && *replies_allowed {
+                    if newly(desktop_can_reply, &features, REPLY) && *replies_allowed {
                         for (key, time) in replyable.iter() {
                             steps.extend(replyable_frame(&mut session, key, *time, true));
                         }
                     }
-                    if *desktop_shows_calls {
+                    if newly(desktop_shows_calls, &features, CALLS) {
                         for entry in calls.iter() {
                             steps.extend(call_frame(&mut session, entry, calls_sent));
                         }
                     }
-                    if *desktop_shows_colors && let Some(colors) = colors {
+                    if newly(desktop_shows_colors, &features, COLORS)
+                        && let Some(colors) = colors
+                    {
                         steps.extend(color_frame(&mut session, colors));
                     }
-                    if *desktop_shows_status && let Some(status) = phone_status {
+                    if newly(desktop_shows_status, &features, PHONE_STATUS)
+                        && let Some(status) = phone_status
+                    {
                         steps.extend(status_frame(&mut session, status));
                     }
-                    if *desktop_can_ring || *desktop_can_locate {
+                    let rings = newly(desktop_can_ring, &features, RING);
+                    let locates = newly(desktop_can_locate, &features, LOCATION);
+                    if rings || locates {
                         steps.extend(find_frame(&mut session, *find));
                     }
-                    if *desktop_can_control_media && media.is_some() {
+                    if newly(desktop_can_control_media, &features, MEDIA) && media.is_some() {
                         steps.extend(media_frame(&mut session, media.clone()));
                     }
-                    if *desktop_can_dnd {
+                    if newly(desktop_can_dnd, &features, DND) {
                         steps.extend(dnd_frame(&mut session, *dnd));
                     }
-                    if *desktop_can_control_calls {
+                    if newly(desktop_can_control_calls, &features, CALL_CONTROL) {
                         steps.extend(call_state_frame(&mut session, call.clone()));
                     }
+                    let shows_screen = newly(desktop_shows_screen, &features, SCREEN);
                     if *desktop_shows_screen {
+                        newly(desktop_controls_screen, &features, SCREEN_CONTROL);
+                        newly(desktop_plays_video, &features, SCREEN_VIDEO);
+                    }
+                    if shows_screen {
                         steps.extend(screen_state_frame(&mut session, *screen));
                     }
-                    if *desktop_shares_text {
+                    if newly(desktop_shares_text, &features, SHARE_TEXT) {
                         steps.extend(text_state_frame(&mut session, *receives_text));
                     }
-                    if photos.wanted && photos.available {
+                    if newly(&mut photos.wanted, &features, PHOTOS) && photos.available {
                         steps.extend(photos.state_frame(&mut session));
                     }
                     state.link = Link::Secured(session);

@@ -3,22 +3,22 @@ mod pairing;
 mod phone;
 mod photos;
 mod screen;
-mod video;
 mod socket;
 #[cfg(windows)]
 mod vault;
+mod video;
 
 pub use desktop::{
     FindCommand, ReplyCommand, Status, Timing, Update, run, run_service,
-    run_with_notification_refresh,
+    run_with_notification_refresh, run_with_video,
 };
 pub use pairing::Pairing;
 pub use phone::TestPhone;
 pub use photos::{PhotoCommand, PhotoUpdate};
 pub use screen::{FRAME_EXPIRY, ScreenCommand, ScreenFrame};
-pub use video::{REFRESH_AFTER, ScreenVideo};
 #[cfg(windows)]
 pub use vault::Vault;
+pub use video::{REFRESH_AFTER, ScreenVideo};
 
 use tether_core::Refusal;
 
