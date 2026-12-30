@@ -10,6 +10,7 @@ use windows_reactor::*;
 use crate::{
     glyphs,
     parts::{self, Kind},
+    theme::Palette,
     window::{Message, Window},
 };
 
@@ -34,15 +35,13 @@ fn glyph(kind: CallKind) -> &'static str {
 }
 
 impl Window {
-    fn call_row(&self, call: &CallView, now: i64) -> View {
-        let p = &self.p;
+    fn call_row(p: &Palette, private: bool, call: &CallView, now: i64) -> View {
         let missed = call.kind == CallKind::Missed;
         let (back, ink) = if missed {
             (p.danger, p.on_danger)
         } else {
             (p.sel, p.soft)
         };
-        let private = self.private();
         let name = if private {
             "Caller hidden".to_owned()
         } else {
@@ -62,6 +61,7 @@ impl Window {
         ]));
         let number = !private && !call.name.is_empty() && !call.number.is_empty();
         parts::card(p)
+            .margin(Thickness::new(0.0, 0.0, 0.0, 8.0))
             .padding(Thickness::xy(16.0, 12.0))
             .content(
                 Grid::new()
@@ -91,15 +91,20 @@ impl Window {
         let shown = lists::calls(&self.state.calls, &self.call_search, self.call_filter);
         let filtered = !self.call_search.trim().is_empty() || self.call_filter.is_some();
         let list = if !shown.is_empty() {
+            let rows: Rc<Vec<CallView>> =
+                Rc::new(shown.iter().map(|call| (*call).clone()).collect());
+            let keys = Rc::clone(&rows);
+            let (p, private) = (self.p, self.private());
             self.scroll(
-                parts::down(8.0)
+                Border::new()
                     .automation_id("calls")
                     .automation_name("Calls")
-                    .keyed_children(
-                        shown
-                            .iter()
-                            .map(|call| keyed(call.key.clone(), self.call_row(call, now))),
-                    )
+                    .content(ItemsRepeater::new().virtual_source(VirtualSource::new(
+                        parts::revision(rows.iter().map(|call| &call.key)),
+                        rows.len(),
+                        move |index| Key::from(keys[index].key.clone()),
+                        move |index| Self::call_row(&p, private, &rows[index], now),
+                    )))
                     .into(),
             )
         } else if filtered {
