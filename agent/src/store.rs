@@ -9,12 +9,21 @@ use serde::{Deserialize, Serialize};
 use tether_link::Pairing;
 
 const REMEMBERED_CALLS: usize = 500;
+const DEFAULT_LOCATION_MINUTES: u32 = 15;
+
+fn default_location_minutes() -> u32 {
+    DEFAULT_LOCATION_MINUTES
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct Saved {
     pub pairing: Pairing,
     since: u64,
     calls: VecDeque<String>,
+    #[serde(default)]
+    pub auto_location: bool,
+    #[serde(default = "default_location_minutes")]
+    pub location_minutes: u32,
 }
 
 impl Saved {
@@ -23,6 +32,8 @@ impl Saved {
             pairing,
             since,
             calls: VecDeque::new(),
+            auto_location: false,
+            location_minutes: DEFAULT_LOCATION_MINUTES,
         }
     }
 

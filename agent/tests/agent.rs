@@ -21,6 +21,7 @@ use tokio_tungstenite::{
 };
 
 const WAIT: Duration = Duration::from_secs(10);
+const SHORT_MINUTE: Duration = Duration::from_millis(100);
 
 struct Scratch(PathBuf);
 
@@ -84,7 +85,8 @@ fn open(data: &Scratch) -> (Arc<Agent>, mpsc::Receiver<Publish>) {
         longest_retry: Duration::from_millis(200),
         silence: WAIT,
     };
-    let agent = Agent::open(Store::new(&data.0).unwrap(), publications, timing).unwrap();
+    let store = Store::new(&data.0).unwrap();
+    let agent = Agent::open(store, publications, timing, SHORT_MINUTE).unwrap();
     (agent, queued)
 }
 
@@ -135,6 +137,30 @@ impl Phone {
         }
         self.steps.retain(|step| step != &wanted);
     }
+
+    async fn locate_request(&mut self, patience: Duration) -> Option<String> {
+        let deadline = tokio::time::Instant::now() + patience;
+        loop {
+            let found = self
+                .steps
+                .iter()
+                .position(|step| matches!(step, Step::Locate { .. }));
+            if let Some(found) = found
+                && let Step::Locate { request } = self.steps.remove(found)
+            {
+                return Some(request);
+            }
+            let message = tokio::time::timeout_at(deadline, self.socket.next())
+                .await
+                .ok()?
+                .unwrap()
+                .unwrap();
+            if let Frame::Binary(frame) = message {
+                let steps = self.channel.received_frame(frame.to_vec());
+                self.perform(steps).await;
+            }
+        }
+    }
 }
 
 async fn published(queued: &mut mpsc::Receiver<Publish>, suffix: &str) -> Publish {
@@ -179,7 +205,16 @@ async fn a_setup_key_leads_to_a_device_that_works_both_ways() {
     let discovery = published(&mut queued, "/config").await;
     assert!(discovery.retain);
     let config: Value = serde_json::from_str(&discovery.payload).unwrap();
-    for component in ["notification", "call", "ring", "locate", "location", "dnd"] {
+    for component in [
+        "notification",
+        "call",
+        "ring",
+        "locate",
+        "location",
+        "auto_location",
+        "location_interval",
+        "dnd",
+    ] {
         assert!(
             config["cmps"][component]["unique_id"].is_string(),
             "{component}"
@@ -252,21 +287,7 @@ async fn a_setup_key_leads_to_a_device_that_works_both_ways() {
     agent.command(&format!("{base}/dnd/set"), b"ON");
     phone.until(Step::SetDnd { on: true }).await;
     agent.command(&format!("{base}/location/set"), b"locate");
-    let request = loop {
-        let found = phone.steps.iter().find_map(|step| match step {
-            Step::Locate { request } => Some(request.clone()),
-            _ => None,
-        });
-        if let Some(request) = found {
-            break request;
-        }
-        let Some(Ok(Frame::Binary(frame))) = timeout(WAIT, phone.socket.next()).await.unwrap()
-        else {
-            continue;
-        };
-        let steps = phone.channel.received_frame(frame.to_vec());
-        phone.perform(steps).await;
-    };
+    let request = phone.locate_request(WAIT).await.expect("no locate");
     let steps = phone.channel.located(
         request,
         Some(LocationFix {
@@ -332,6 +353,107 @@ fn forget(extra: &str) -> String {
         "POST /forget HTTP/1.1\r\nHost: localhost\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
+}
+
+#[tokio::test]
+async fn auto_location_asks_on_a_schedule_only_while_switched_on() {
+    let (relay_data, data) = (Scratch::new(), Scratch::new());
+    let key = relay(&relay_data).await.key();
+    let (agent, mut queued) = open(&data);
+    agent.set_up(&key).await.unwrap();
+    assert_eq!(
+        published(&mut queued, "/auto_location/state").await.payload,
+        "OFF"
+    );
+    let interval = published(&mut queued, "/location_interval/state").await;
+    assert_eq!(interval.payload, "15");
+    let base = interval
+        .topic
+        .trim_end_matches("/location_interval/state")
+        .to_owned();
+    let Stage::NeedsPhone { code } = agent.overview().stage else {
+        panic!("no pairing code");
+    };
+    let mut phone = Phone::connect(code).await;
+    phone
+        .until(Step::Named {
+            name: "Home Assistant".into(),
+        })
+        .await;
+    phone
+        .until(Step::Changed {
+            state: LinkState::Secured,
+        })
+        .await;
+    let steps = phone.channel.set_find(FindState {
+        ring: false,
+        ringing: false,
+        location: true,
+    });
+    phone.perform(steps).await;
+    published(&mut queued, "/location/available").await;
+    assert_eq!(phone.locate_request(SHORT_MINUTE * 5).await, None);
+
+    agent.command(&format!("{base}/location_interval/set"), b"0");
+    agent.command(&format!("{base}/location_interval/set"), b"soon");
+    agent.command(&format!("{base}/location_interval/set"), b"3");
+    assert_eq!(
+        published(&mut queued, "/location_interval/state")
+            .await
+            .payload,
+        "3"
+    );
+    agent.command(&format!("{base}/auto_location/set"), b"ON");
+    assert_eq!(
+        published(&mut queued, "/auto_location/state").await.payload,
+        "ON"
+    );
+    let started = tokio::time::Instant::now();
+    for _ in 0..2 {
+        let request = phone.locate_request(WAIT).await.expect("no locate");
+        let steps = phone.channel.located(
+            request,
+            Some(LocationFix {
+                latitude_e7: 515_000_000,
+                longitude_e7: -1_250_000,
+                accuracy: 12,
+                time: 9,
+            }),
+        );
+        phone.perform(steps).await;
+        assert_eq!(event(&mut queued, "/location").await["latitude"], 51.5);
+    }
+    assert!(started.elapsed() >= SHORT_MINUTE * 2);
+
+    agent.command(&format!("{base}/auto_location/set"), b"OFF");
+    while phone.locate_request(SHORT_MINUTE).await.is_some() {}
+    assert_eq!(phone.locate_request(SHORT_MINUTE * 8).await, None);
+
+    agent.command(&format!("{base}/auto_location/set"), b"ON");
+    phone.locate_request(WAIT).await.expect("no locate");
+    let steps = phone.channel.set_find(FindState {
+        ring: false,
+        ringing: false,
+        location: false,
+    });
+    phone.perform(steps).await;
+    while published(&mut queued, "/location/available").await.payload != "offline" {}
+    while phone.locate_request(SHORT_MINUTE).await.is_some() {}
+    assert_eq!(phone.locate_request(SHORT_MINUTE * 8).await, None);
+
+    drop(agent);
+    let (again, mut queued) = open(&data);
+    assert_eq!(
+        published(&mut queued, "/auto_location/state").await.payload,
+        "ON"
+    );
+    assert_eq!(
+        published(&mut queued, "/location_interval/state")
+            .await
+            .payload,
+        "3"
+    );
+    again.forget(false).await.unwrap();
 }
 
 #[tokio::test]

@@ -26,6 +26,7 @@ A device named **Tether phone**.
 | Connected | Whether the phone is reachable | |
 | Ring phone, Stop ringing, Ringing | Rings the phone | **Ring this phone** |
 | Locate, Location | Asks for one position and shows it on the map | **Share location** |
+| Auto pull location, Location interval | Asks for a new position on a schedule | **Share location** |
 | Do not disturb | Switches it on and off | **Allow Do not disturb control** |
 
 The switches on the phone apply to every paired device, PCs included. Home
@@ -34,6 +35,18 @@ your Home Assistant or publish to your MQTT broker can ring the phone, locate
 it and read its notifications.
 
 Screen sharing is not available in Home Assistant.
+
+## Following the phone
+
+**Location** is a device tracker, so it works with zones and home or away. To
+use it for a person, open **Settings > People**, choose the person and add the
+tracker.
+
+**Auto pull location** is off until you switch it on. It then asks the phone for
+a position straight away and again every **Location interval**, 15 minutes by
+default and anything from 1 to 1440. Each request makes the phone take a fix, so
+a shorter interval uses more battery. Nothing is asked while the phone is
+unreachable or **Share location** is off.
 
 ## What the phone shares
 
