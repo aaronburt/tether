@@ -3,6 +3,7 @@ mod pairing;
 mod phone;
 mod photos;
 mod screen;
+mod video;
 mod socket;
 #[cfg(windows)]
 mod vault;
@@ -15,6 +16,7 @@ pub use pairing::Pairing;
 pub use phone::TestPhone;
 pub use photos::{PhotoCommand, PhotoUpdate};
 pub use screen::{FRAME_EXPIRY, ScreenCommand, ScreenFrame};
+pub use video::{REFRESH_AFTER, ScreenVideo};
 #[cfg(windows)]
 pub use vault::Vault;
 
