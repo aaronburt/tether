@@ -1,5 +1,5 @@
 name: Tether
-version: "0.5"
+version: "0.6"
 slug: tether
 description: Pair your phone with Home Assistant as a Tether device
 url: https://github.com/aaronburt/tether/blob/main/agent/README.md
