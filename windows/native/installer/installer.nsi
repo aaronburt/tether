@@ -28,7 +28,7 @@ Unicode true
 Name "${NAME}"
 OutFile "${OUT}"
 RequestExecutionLevel user
-SetCompressor /SOLID lzma
+SetCompressor ${COMPRESSOR}
 ManifestDPIAware true
 VIProductVersion "${VERSION}.0.0"
 VIAddVersionKey ProductName "${NAME}"

@@ -36,5 +36,5 @@ if [[ $edition == replacing ]]; then
   mv "$files/tether-native.exe" "$files/tether-desktop.exe"
 fi
 
-makensis -V2 -WX -NOCD "-DVERSION=$version" "-DEDITION=$edition" "-DFILES=$files" "-DOUT=$installer" installer/installer.nsi
+makensis -V2 -WX -NOCD "-DVERSION=$version" "-DEDITION=$edition" "-DCOMPRESSOR=${COMPRESSOR:-/SOLID lzma}" "-DFILES=$files" "-DOUT=$installer" installer/installer.nsi
 echo "$installer"
