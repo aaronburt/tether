@@ -10,7 +10,7 @@ use tether_core::{
     MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification,
     NotificationRef, PHONE_STATUS, PHOTOS, PROTOCOL_VERSION, PendingPeer, PhoneStatus, Photo,
     REPLY, RING, Refusal, RelayEvent, ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL,
-    SHARE_TEXT, ScreenState, ScreenStatus, Session,
+    SCREEN_TYPING, SHARE_TEXT, ScreenState, ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
@@ -79,6 +79,7 @@ pub enum Update {
     CallControl(mpsc::Sender<(u32, CallAction)>),
     CallState(CallState),
     ScreenCommands(mpsc::Sender<ScreenCommand>),
+    ScreenTyping,
     ScreenState(ScreenState),
     ScreenFrame(ScreenFrame),
     TextSender(mpsc::Sender<(u64, String)>),
@@ -188,6 +189,7 @@ struct SecuredPhone {
     screen_commands: mpsc::Receiver<ScreenCommand>,
     can_screen: bool,
     can_control_screen: bool,
+    can_type: bool,
     screen: ScreenState,
     reassembler: Reassembler,
     text_commands: mpsc::Receiver<(u64, String)>,
@@ -232,6 +234,7 @@ impl SecuredPhone {
             screen_commands: closed(),
             can_screen: false,
             can_control_screen: false,
+            can_type: false,
             screen: ScreenState::default(),
             reassembler: Reassembler::default(),
             text_commands: closed(),
@@ -353,6 +356,7 @@ impl SecuredPhone {
                     && self.screen.allowed
                     && self.screen.status == ScreenStatus::Live
                     && self.screen.can_control
+                    && (self.can_type || !control.types())
                     && control.is_valid() =>
             {
                 Message::screen_control(control)?
@@ -409,6 +413,7 @@ impl Kind {
                 SHARE_TEXT,
                 PHOTOS,
                 CALL_CONTROL,
+                SCREEN_TYPING,
             ],
             Self::Service(_) => &[CALLS, RING, LOCATION, DND],
         }
@@ -714,6 +719,7 @@ impl Desktop {
         phone.can_control_calls = phone.has(CALL_CONTROL);
         phone.can_screen = phone.has(SCREEN);
         phone.can_control_screen = phone.can_screen && phone.has(SCREEN_CONTROL);
+        phone.can_type = phone.can_control_screen && phone.has(SCREEN_TYPING);
         phone.can_share_text = phone.has(SHARE_TEXT);
 
         if adds(DISMISS) {
@@ -755,6 +761,9 @@ impl Desktop {
             let (sender, receiver) = mpsc::channel(16);
             phone.screen_commands = receiver;
             self.tell(Update::ScreenCommands(sender)).await;
+        }
+        if adds(SCREEN_TYPING) && phone.can_type {
+            self.tell(Update::ScreenTyping).await;
         }
         if adds(SHARE_TEXT) {
             let (sender, receiver) = mpsc::channel(8);

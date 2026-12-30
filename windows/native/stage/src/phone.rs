@@ -1,5 +1,5 @@
 use std::{
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -7,7 +7,7 @@ use futures_util::{SinkExt, StreamExt};
 use tether_core::{
     CallEntry, CallKind, CallState, DndState, FindState, IncomingCall, LocationFix, MediaAction,
     MediaState, Notification, PhoneChannel, PhoneNetwork, PhoneStatus, Photo, PowerState,
-    ReplyResult, ScreenState, ScreenStatus, Step, generate_phone_keys,
+    ReplyResult, ScreenControl, ScreenKey, ScreenState, ScreenStatus, Step, generate_phone_keys,
 };
 use tether_link::Pairing;
 use tokio::{
@@ -35,7 +35,10 @@ pub struct Phone {
     media: MediaState,
     find: FindState,
     streamed: Option<u32>,
+    typed: Typed,
 }
+
+pub type Typed = Arc<Mutex<String>>;
 
 fn now() -> i64 {
     SystemTime::now()
@@ -140,7 +143,7 @@ fn incoming() -> IncomingCall {
 }
 
 impl Phone {
-    pub fn new(pairing: &Pairing) -> Self {
+    pub fn new(pairing: &Pairing, typed: Typed) -> Self {
         let keys = generate_phone_keys().expect("no phone keys");
         let channel = PhoneChannel::new(pairing.code().encode(), keys.private_key, keys.public_key)
             .expect("the pairing code was refused");
@@ -169,6 +172,7 @@ impl Phone {
                 location: true,
             },
             streamed: None,
+            typed,
         };
         phone.prepare();
         phone
@@ -215,6 +219,25 @@ impl Phone {
             ..ScreenState::default()
         });
         channel.set_photos(true);
+        channel.offer_typing(true);
+    }
+
+    fn write(&self, control: ScreenControl) {
+        let mut typed = self.typed.lock().expect("typed text");
+        match control {
+            ScreenControl::Text { text } => typed.push_str(&text),
+            ScreenControl::Key { key, count } => {
+                for _ in 0..count {
+                    match key {
+                        ScreenKey::Backspace => drop(typed.pop()),
+                        ScreenKey::Enter => typed.push('\n'),
+                        ScreenKey::SelectAll => typed.clear(),
+                        key => typed.push_str(&format!("<{key:?}>")),
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     pub async fn run(mut self, cues: broadcast::Sender<Cue>) {
@@ -353,6 +376,10 @@ impl Phone {
                     width,
                     height,
                 })
+            }
+            Step::ScreenControl { control } => {
+                self.write(control);
+                Vec::new()
             }
             Step::StopScreen => {
                 self.streamed = None;

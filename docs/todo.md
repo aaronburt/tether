@@ -24,6 +24,13 @@ several items on an emulator and with test clients, which does not replace one.
 | Send a link or text from the phone's Share menu to a PC, and from the PC to a notification on the phone | Partly | Core, link and app tests cover refusals; the emulator test covers both directions |
 | Try it with a real phone and Windows PC: Share from a browser, Open and Copy on the phone, Open in browser and Copy on the PC | Open | Requires real hardware |
 
+## Typing on the phone from the PC
+
+| Item | State | Notes |
+| --- | --- | --- |
+| In the native Windows app, the keyboard types on the phone while screen control is on | Partly | Built. Core and link tests cover refusals, the emulator test types into other apps' text boxes, and CI presses real keys in the Windows app against a pretend phone |
+| Try it with a real phone and PC: a chat, a search, a password, emoji from **Win+.** and **Ctrl+V** | Open | Requires real hardware with Android 13 or later |
+
 ## Desktop sidebar
 
 | Item | State | Notes |

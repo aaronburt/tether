@@ -3,5 +3,5 @@
     <string name="scan_title">Scan the code on your PC</string>
     <string name="scan_hint">Open Tether on Windows to show it.</string>
     <string name="cancel">Cancel</string>
-    <string name="screen_control_description">Lets your paired PC tap, swipe, and use Back, Home, or Recents only while you are actively sharing your screen and Allow screen control is turned on. Taps and swipes are ignored while Tether is on screen. Tether never reads screen contents.</string>
+    <string name="screen_control_description">Lets your paired PC tap, swipe, type, and use Back, Home, or Recents only while you are actively sharing your screen and Allow screen control is turned on. Taps, swipes and typing are ignored while Tether is on screen. Tether never reads screen contents or what you type.</string>
 </resources>

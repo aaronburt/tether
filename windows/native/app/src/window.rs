@@ -993,6 +993,15 @@ impl Component for Window {
             }
         };
 
+        let typing = self.typing();
+        let stage = self.stage_border();
+        ctx.use_effect("typing", typing, move || {
+            if typing {
+                let _ = stage.request_focus();
+            }
+            None
+        });
+
         let full = self.viewer.full.is_some();
         let content = Grid::new()
             .columns([GridLength::Auto, GridLength::STAR])

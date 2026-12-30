@@ -115,6 +115,7 @@ class Links(context: Context) {
             val channel = runCatching {
                 PhoneChannel(pairing.code, pairing.privateKey, pairing.publicKey)
             }.getOrNull() ?: continue
+            channel.offerTyping(typingSupported)
             val client = LinkClient(
                 channel,
                 http,

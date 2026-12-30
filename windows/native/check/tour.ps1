@@ -35,6 +35,18 @@ try {
                         [void](Find-Part $window '=Copied 482913')
                         if ((Get-Clipboard) -ne '482913') { throw 'The code is not on the clipboard.' }
                     }
+                    'typing' {
+                        Send-Keys '^aHello thx{BACKSPACE}ere{ENTER}'
+                        Assert-Typed "Hello there`n"
+                        Click-Part $window 'screen-home'
+                        Send-Keys 'more {TAB}'
+                        Assert-Typed "Hello there`nmore <Tab>"
+                        Set-Clipboard "pasted`r`ntext"
+                        Click-Part $window 'screen-stage'
+                        Send-Keys '^a^v'
+                        Assert-Typed "pasted`ntext"
+                        [void](Find-Part $window '=Typing on')
+                    }
                     'startup' { Show-Part $window 'autostart' }
                 }
             }
@@ -52,6 +64,7 @@ try {
                 'find-phone' = @('nav-find')
                 'screen-idle' = @('nav-screen')
                 'screen' = @('screen-toggle')
+                'typing' = @()
                 'full-screen' = @('=Full screen')
                 'screen-stopped' = @('=Exit full screen', 'screen-toggle')
                 'settings' = @('nav-settings')

@@ -253,6 +253,7 @@ async fn command(arguments: &[String]) -> Outcome {
                         }
                     }
                     Update::ScreenCommands(_) => {}
+                    Update::ScreenTyping => println!("screen_typing"),
                     Update::TextSender(sender) => texts = Some(sender),
                     Update::TextReceive(receive) => {
                         println!("text receive={receive}");

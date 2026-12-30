@@ -672,6 +672,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 ringing = arrived.filter(|_| inner.phone_alerts_enabled());
             }
             Update::ScreenCommands(sender) => inner.screen.commands = Some(sender),
+            Update::ScreenTyping => publish_view = false,
             Update::ScreenState(state) => {
                 if state.status != ScreenStatus::Live {
                     inner.screen.reset_fps();

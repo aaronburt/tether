@@ -88,6 +88,13 @@ class ScreenControlService : AccessibilityService() {
             val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
             dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
         }
+
+        is ScreenControl.Text, is ScreenControl.Key -> type(control)
+    }
+
+    private fun type(control: ScreenControl): Boolean {
+        if (!typingSupported || OwnScreens.visible) return false
+        return RemoteKeyboard.forFocusedField(inputMethod)?.perform(control) ?: false
     }
 
     private fun displayBounds(): Pair<Int, Int> {

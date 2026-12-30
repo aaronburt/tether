@@ -482,10 +482,10 @@ fun HomeScreen(
                         "Turn on Allow screen sharing to use control"
 
                     screenControlEnabled ->
-                        "Works only while sharing is live. Cannot tap inside Tether"
+                        "Works only while sharing is live. Cannot tap or type inside Tether"
 
                     !access.screenControlAccess ->
-                        "Needs Accessibility gesture access in Android settings"
+                        "Needs Accessibility access in Android settings"
 
                     else -> "Off. Watching is view only"
                 },

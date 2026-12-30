@@ -38,6 +38,9 @@ pub const SCREEN: &str = "screen";
 pub const NAME_PREFIX: &str = "name:";
 pub const MAX_ANNOUNCED_NAME: usize = MAX_FEATURE - NAME_PREFIX.len();
 pub const SCREEN_CONTROL: &str = "screen-control";
+pub const SCREEN_TYPING: &str = "screen-typing";
+pub const MAX_TYPED_TEXT: usize = 4096;
+pub const MAX_KEY_PRESSES: u8 = 32;
 pub const MAX_SCREEN_CHUNK: usize = 45 * 1024;
 pub const MAX_SCREEN_CHUNKS: u16 = 8;
 pub const MAX_SCREEN_FRAME_BYTES: usize = MAX_SCREEN_CHUNK * MAX_SCREEN_CHUNKS as usize;
@@ -391,8 +394,28 @@ impl ScreenState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, uniffi::Enum)]
-#[serde(tag = "action", rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenKey {
+    Enter,
+    Backspace,
+    Delete,
+    Tab,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    SelectAll,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(
+    tag = "action",
+    rename_all = "snake_case",
+    try_from = "ScreenControlFields"
+)]
 pub enum ScreenControl {
     Tap {
         x: f64,
@@ -408,11 +431,18 @@ pub enum ScreenControl {
     Back,
     Home,
     Recents,
+    Text {
+        text: String,
+    },
+    Key {
+        key: ScreenKey,
+        count: u8,
+    },
 }
 
-#[derive(Deserialize)]
+#[derive(Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawScreenControl {
+struct ScreenControlFields {
     action: String,
     x: Option<f64>,
     y: Option<f64>,
@@ -421,43 +451,62 @@ struct RawScreenControl {
     x2: Option<f64>,
     y2: Option<f64>,
     duration_ms: Option<u32>,
+    text: Option<String>,
+    key: Option<ScreenKey>,
+    count: Option<u8>,
 }
 
-impl<'de> Deserialize<'de> for ScreenControl {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let raw = RawScreenControl::deserialize(deserializer)?;
-        match (
-            raw.action.as_str(),
-            raw.x,
-            raw.y,
-            raw.x1,
-            raw.y1,
-            raw.x2,
-            raw.y2,
-            raw.duration_ms,
-        ) {
-            ("tap", Some(x), Some(y), None, None, None, None, None) => Ok(Self::Tap { x, y }),
-            ("swipe", None, None, Some(x1), Some(y1), Some(x2), Some(y2), Some(duration_ms)) => {
-                Ok(Self::Swipe {
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                    duration_ms,
-                })
-            }
-            ("back", None, None, None, None, None, None, None) => Ok(Self::Back),
-            ("home", None, None, None, None, None, None, None) => Ok(Self::Home),
-            ("recents", None, None, None, None, None, None, None) => Ok(Self::Recents),
-            _ => Err(serde::de::Error::custom("invalid screen control")),
-        }
+impl ScreenControlFields {
+    fn read(&mut self) -> Option<ScreenControl> {
+        Some(match self.action.as_str() {
+            "tap" => ScreenControl::Tap {
+                x: self.x.take()?,
+                y: self.y.take()?,
+            },
+            "swipe" => ScreenControl::Swipe {
+                x1: self.x1.take()?,
+                y1: self.y1.take()?,
+                x2: self.x2.take()?,
+                y2: self.y2.take()?,
+                duration_ms: self.duration_ms.take()?,
+            },
+            "back" => ScreenControl::Back,
+            "home" => ScreenControl::Home,
+            "recents" => ScreenControl::Recents,
+            "text" => ScreenControl::Text {
+                text: self.text.take()?,
+            },
+            "key" => ScreenControl::Key {
+                key: self.key.take()?,
+                count: self.count.take()?,
+            },
+            _ => return None,
+        })
     }
 }
 
+impl TryFrom<ScreenControlFields> for ScreenControl {
+    type Error = &'static str;
+
+    fn try_from(mut fields: ScreenControlFields) -> Result<Self, Self::Error> {
+        let control = fields.read();
+        fields.action.clear();
+        let unused = ScreenControlFields::default();
+        control
+            .filter(|_| fields == unused)
+            .ok_or("invalid screen control")
+    }
+}
+
+pub fn typeable(c: char) -> bool {
+    matches!(c, '\n' | '\t') || !c.is_control()
+}
+
 impl ScreenControl {
+    pub fn types(&self) -> bool {
+        matches!(self, Self::Text { .. } | Self::Key { .. })
+    }
+
     pub fn is_valid(&self) -> bool {
         match self {
             Self::Tap { x, y } => unit_coord(*x) && unit_coord(*y),
@@ -475,6 +524,10 @@ impl ScreenControl {
                     && (1..=MAX_SCREEN_SWIPE_MS).contains(duration_ms)
             }
             Self::Back | Self::Home | Self::Recents => true,
+            Self::Text { text } => {
+                (1..=MAX_TYPED_TEXT).contains(&text.len()) && text.chars().all(typeable)
+            }
+            Self::Key { count, .. } => (1..=MAX_KEY_PRESSES).contains(count),
         }
     }
 }
@@ -1958,6 +2011,31 @@ mod tests {
                 "screen.control",
                 Role::Desktop,
             ),
+            (
+                Message::screen_control(ScreenControl::Text {
+                    text: "\"".repeat(MAX_TYPED_TEXT),
+                })
+                .unwrap(),
+                "screen.control",
+                Role::Desktop,
+            ),
+            (
+                Message::screen_control(ScreenControl::Text {
+                    text: "Grüße, 世界 👋🏽\n\t".into(),
+                })
+                .unwrap(),
+                "screen.control",
+                Role::Desktop,
+            ),
+            (
+                Message::screen_control(ScreenControl::Key {
+                    key: ScreenKey::SelectAll,
+                    count: MAX_KEY_PRESSES,
+                })
+                .unwrap(),
+                "screen.control",
+                Role::Desktop,
+            ),
         ] {
             let bytes = message.encode().unwrap();
             assert!(bytes.len() <= MAX_PLAINTEXT);
@@ -1986,6 +2064,98 @@ mod tests {
             Message::screen_chunk_bytes(&STANDARD.encode(&tail), 1),
             Some(tail)
         );
+    }
+
+    #[test]
+    fn typing_has_the_documented_wire_form() {
+        for (control, wire) in [
+            (
+                ScreenControl::Text {
+                    text: "hi\n".into(),
+                },
+                r#"{"action":"text","text":"hi\n"}"#,
+            ),
+            (
+                ScreenControl::Key {
+                    key: ScreenKey::Backspace,
+                    count: 3,
+                },
+                r#"{"action":"key","key":"backspace","count":3}"#,
+            ),
+            (
+                ScreenControl::Key {
+                    key: ScreenKey::SelectAll,
+                    count: 1,
+                },
+                r#"{"action":"key","key":"select_all","count":1}"#,
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&control).unwrap(), wire);
+            assert_eq!(
+                serde_json::from_str::<ScreenControl>(wire).unwrap(),
+                control
+            );
+            assert!(control.types());
+        }
+        assert!(!ScreenControl::Home.types());
+    }
+
+    #[test]
+    fn typing_rejects_bad_input() {
+        for control in [
+            ScreenControl::Text {
+                text: String::new(),
+            },
+            ScreenControl::Text {
+                text: "x".repeat(MAX_TYPED_TEXT + 1),
+            },
+            ScreenControl::Text {
+                text: "a\u{8}b".into(),
+            },
+            ScreenControl::Text {
+                text: "\r\n".into(),
+            },
+            ScreenControl::Text {
+                text: "\u{9b}".into(),
+            },
+            ScreenControl::Key {
+                key: ScreenKey::Enter,
+                count: 0,
+            },
+            ScreenControl::Key {
+                key: ScreenKey::Enter,
+                count: MAX_KEY_PRESSES + 1,
+            },
+        ] {
+            assert_eq!(Message::screen_control(control), Err(Error::InvalidMessage));
+        }
+        let id = "0".repeat(32);
+        for control in [
+            r#"{"action":"text"}"#,
+            r#"{"action":"text","text":""}"#,
+            r#"{"action":"text","text":null}"#,
+            r#"{"action":"text","text":"a\u0000"}"#,
+            r#"{"action":"text","text":"a","count":1}"#,
+            r#"{"action":"text","text":"a","x":0.5}"#,
+            r#"{"action":"key","key":"enter"}"#,
+            r#"{"action":"key","count":1}"#,
+            r#"{"action":"key","key":"enter","count":0}"#,
+            r#"{"action":"key","key":"enter","count":33}"#,
+            r#"{"action":"key","key":"enter","count":256}"#,
+            r#"{"action":"key","key":"power","count":1}"#,
+            r#"{"action":"key","key":"enter","count":1,"text":"a"}"#,
+            r#"{"action":"key","key":"enter","count":1,"extra":1}"#,
+            r#"{"action":"home","key":"enter"}"#,
+            r#"{"action":"tap","x":0.5,"y":0.5,"text":"a"}"#,
+            r#"{"text":"a"}"#,
+        ] {
+            let bad = format!(r#"{{"type":"screen.control","id":"{id}","control":{control}}}"#);
+            assert_eq!(
+                Message::decode(bad.as_bytes()),
+                Err(Error::InvalidMessage),
+                "{control}"
+            );
+        }
     }
 
     #[test]

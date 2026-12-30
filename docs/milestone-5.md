@@ -10,6 +10,9 @@ Starts by porting `aaronburt/phone-sync`'s ~14 fps JPEG screen share over
 Tether's existing WebSocket relay without changing `PROTOCOL_VERSION` or the
 relay server.
 
+Typing from the PC's keyboard was left out of this milestone and added later on
+the owner's request. See [design.md](design.md#typing-on-the-phone).
+
 ## Scope
 
 | Area | In | Out |

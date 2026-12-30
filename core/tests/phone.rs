@@ -3,8 +3,8 @@ use tether_core::{
     DndState, FindState, IncomingCall, KeyPair, LOCATION, LinkState, LocationFix, MAX_CALLS,
     MAX_PHOTO_BYTES, MAX_SCREEN_CHUNK, MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_STATUS,
     PHOTO_CHUNK, PHOTOS, PairingCode, PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY,
-    RING, ReplyResult, Responder, SCREEN, SCREEN_CONTROL, SHARE_TEXT, ScreenControl, ScreenState,
-    ScreenStatus, Secret, Step, generate_phone_keys,
+    RING, ReplyResult, Responder, SCREEN, SCREEN_CONTROL, SCREEN_TYPING, SHARE_TEXT, ScreenControl,
+    ScreenKey, ScreenState, ScreenStatus, Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -1051,6 +1051,139 @@ fn screen_control_enforces_strict_dual_gate_and_skips_unacknowledged() {
             )
             .is_empty()
     );
+    assert_eq!(channel.unacknowledged(), 0);
+}
+
+fn typed() -> [ScreenControl; 2] {
+    [
+        ScreenControl::Text { text: "hi".into() },
+        ScreenControl::Key {
+            key: ScreenKey::Enter,
+            count: 1,
+        },
+    ]
+}
+
+fn live_with_control() -> ScreenState {
+    ScreenState {
+        allowed: true,
+        status: ScreenStatus::Live,
+        can_control: true,
+        width: 486,
+        height: 1080,
+    }
+}
+
+fn agree(session: &mut tether_core::Session, channel: &PhoneChannel, features: &[&str]) {
+    let features = features.iter().map(ToString::to_string).collect();
+    let welcome = Message::welcome(features).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    received(session, &steps);
+}
+
+fn control(
+    session: &mut tether_core::Session,
+    channel: &PhoneChannel,
+    control: &ScreenControl,
+) -> Vec<Step> {
+    let message = Message::screen_control(control.clone()).unwrap();
+    channel.received_frame(session.send(&message).unwrap())
+}
+
+#[test]
+fn typing_is_announced_only_when_the_phone_can_type() {
+    let (desktop, code, channel) = setup();
+    let announced = |channel: &PhoneChannel| -> Vec<String> {
+        let greeting = channel.received_text(PRESENT.into());
+        let (pending, reply) =
+            Responder::accept(&desktop, &code.psk, &code.channel, None, sent(&greeting)).unwrap();
+        let steps = channel.received_frame(reply);
+        let (mut session, _, hello) = pending.confirm(sent(&steps)).unwrap();
+        std::iter::once(hello)
+            .chain(received(&mut session, &steps[1..]))
+            .flat_map(|message| match message {
+                Message::Hello { features, .. } => features,
+                other => panic!("not a hello: {other:?}"),
+            })
+            .collect()
+    };
+    assert!(!announced(&channel).contains(&SCREEN_TYPING.to_string()));
+    channel.offer_typing(true);
+    assert!(announced(&channel).contains(&SCREEN_TYPING.to_string()));
+}
+
+#[test]
+fn typing_that_was_not_agreed_ends_the_session() {
+    let (desktop, code, channel) = setup();
+    channel.set_screen(live_with_control());
+    for (offered, agreed) in [
+        (true, &[][..]),
+        (true, &[SCREEN, SCREEN_CONTROL][..]),
+        (true, &[SCREEN, SCREEN_TYPING][..]),
+        (true, &[SCREEN_TYPING][..]),
+        (false, &[SCREEN, SCREEN_CONTROL, SCREEN_TYPING][..]),
+    ] {
+        channel.offer_typing(offered);
+        for typed in typed() {
+            let mut session = secured(&desktop, &code, &channel);
+            agree(&mut session, &channel, agreed);
+            assert_eq!(
+                control(&mut session, &channel, &typed),
+                vec![Step::Reconnect],
+                "{offered} {agreed:?}"
+            );
+        }
+    }
+
+    channel.offer_typing(true);
+    let mut session = secured(&desktop, &code, &channel);
+    agree(
+        &mut session,
+        &channel,
+        &[SCREEN, SCREEN_CONTROL, SCREEN_TYPING],
+    );
+    assert_eq!(control(&mut session, &channel, &typed()[0]).len(), 1);
+    let mut next = secured(&desktop, &code, &channel);
+    agree(&mut next, &channel, &[SCREEN, SCREEN_CONTROL]);
+    assert_eq!(
+        control(&mut next, &channel, &typed()[0]),
+        vec![Step::Reconnect]
+    );
+}
+
+#[test]
+fn typing_needs_live_sharing_and_control() {
+    let (desktop, code, channel) = setup();
+    channel.offer_typing(true);
+    let mut session = secured(&desktop, &code, &channel);
+    agree(&mut session, &channel, &[SCREEN, SCREEN_CONTROL]);
+    agree(&mut session, &channel, &[SCREEN_TYPING]);
+
+    let live = live_with_control();
+    for refused in [
+        ScreenState::default(),
+        ScreenState {
+            allowed: true,
+            ..ScreenState::default()
+        },
+        ScreenState {
+            can_control: false,
+            ..live
+        },
+    ] {
+        received(&mut session, &channel.set_screen(refused));
+        for typed in typed() {
+            assert!(control(&mut session, &channel, &typed).is_empty());
+        }
+    }
+
+    received(&mut session, &channel.set_screen(live));
+    for typed in typed() {
+        assert_eq!(
+            control(&mut session, &channel, &typed),
+            vec![Step::ScreenControl { control: typed }]
+        );
+    }
     assert_eq!(channel.unacknowledged(), 0);
 }
 

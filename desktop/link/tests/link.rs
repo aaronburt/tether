@@ -10,8 +10,9 @@ use tether_core::{
     DndState, FindState, ICONS, IncomingCall, Initiator, KeyPair, LOCATION, LinkState, LocationFix,
     MAX_SCREEN_CHUNK, Message, Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK,
     PHOTO_WINDOW, PROTOCOL_VERSION, PhoneChannel, PhoneNetwork, PhoneStatus, Photo, PowerState,
-    Refusal, RelayEvent, ReplyResult, Role, SCREEN, SHARE_TEXT, ScreenControl, ScreenFrameChunk,
-    ScreenState, ScreenStatus, Secret, SetupKey, Step, generate_phone_keys,
+    Refusal, RelayEvent, ReplyResult, Role, SCREEN, SCREEN_CONTROL, SHARE_TEXT, ScreenControl,
+    ScreenFrameChunk, ScreenKey, ScreenState, ScreenStatus, Secret, SetupKey, Step,
+    generate_phone_keys,
 };
 use tether_link::{
     FindCommand, LinkError, Pairing, PhotoCommand, PhotoUpdate, ReplyCommand, ScreenCommand,
@@ -1286,6 +1287,100 @@ async fn a_desktop_negotiates_watches_and_controls_screen() {
 
     screen.send(ScreenCommand::Stop).await.unwrap();
     while handset.turn().await != vec![Step::StopScreen] {}
+}
+
+fn live_with_control() -> ScreenState {
+    ScreenState {
+        allowed: true,
+        status: ScreenStatus::Live,
+        can_control: true,
+        width: 486,
+        height: 1080,
+    }
+}
+
+#[tokio::test]
+async fn typing_reaches_a_phone_that_offers_it() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    channel.offer_typing(true);
+    channel.set_screen(live_with_control());
+    let mut handset = Handset::connect(channel).await;
+    let mut screen = None;
+    loop {
+        match desktop.next().await {
+            Update::ScreenCommands(sender) => screen = Some(sender),
+            Update::ScreenTyping => break,
+            _ => {}
+        }
+    }
+    handset.answer_pull(None).await;
+    while !matches!(desktop.next().await, Update::ScreenState(state) if state == live_with_control())
+    {
+    }
+
+    let screen = screen.unwrap();
+    for typed in [
+        ScreenControl::Text {
+            text: "Grüße 👋".into(),
+        },
+        ScreenControl::Key {
+            key: ScreenKey::Backspace,
+            count: 2,
+        },
+    ] {
+        screen
+            .send(ScreenCommand::Control(typed.clone()))
+            .await
+            .unwrap();
+        while handset.turn().await
+            != vec![Step::ScreenControl {
+                control: typed.clone(),
+            }]
+        {}
+    }
+}
+
+#[tokio::test]
+async fn typing_is_never_sent_to_a_phone_that_does_not_offer_it() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let (mut phone, _) =
+        RawPhone::connect(&pairing, &keys, vec![SCREEN.into(), SCREEN_CONTROL.into()]).await;
+    phone
+        .send(&Message::screen_state(live_with_control()).unwrap())
+        .await;
+    let mut screen = None;
+    loop {
+        match desktop.next().await {
+            Update::ScreenCommands(sender) => screen = Some(sender),
+            Update::ScreenTyping => panic!("the phone did not offer typing"),
+            Update::ScreenState(state) if state.can_control => break,
+            _ => {}
+        }
+    }
+    let screen = screen.unwrap();
+    for control in [
+        ScreenControl::Text { text: "no".into() },
+        ScreenControl::Key {
+            key: ScreenKey::Enter,
+            count: 1,
+        },
+        ScreenControl::Back,
+    ] {
+        screen.send(ScreenCommand::Control(control)).await.unwrap();
+    }
+    assert!(matches!(
+        phone.receive().await,
+        Message::ScreenControl {
+            control: ScreenControl::Back,
+            ..
+        }
+    ));
 }
 
 #[tokio::test]

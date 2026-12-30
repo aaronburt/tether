@@ -265,12 +265,16 @@ fn caller(incoming: &IncomingCall) -> String {
     }
 }
 
+pub const CANNOT_TYPE: &str =
+    "Typing needs Android 13 or later and the newest Tether on your phone.";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScreenView {
     pub available: bool,
     pub allowed: bool,
     pub status: ScreenStatus,
     pub can_control: bool,
+    pub can_type: bool,
     pub width: u16,
     pub height: u16,
     pub fps: u32,
@@ -288,6 +292,7 @@ pub struct ScreenFrameEvent {
 #[derive(Default)]
 struct ScreenSession {
     commands: Option<mpsc::Sender<ScreenCommand>>,
+    can_type: bool,
     state: ScreenState,
     fps: u32,
     window_start: Option<Instant>,
@@ -303,6 +308,7 @@ impl ScreenSession {
 
     fn disconnected(&mut self) {
         self.commands = None;
+        self.can_type = false;
         self.state = ScreenState::default();
         self.reset_fps();
     }
@@ -336,6 +342,9 @@ impl ScreenSession {
                 if !self.state.can_control {
                     return Err("Turn on Allow screen control on your phone.".to_string());
                 }
+                if control.types() && !self.can_type {
+                    return Err(CANNOT_TYPE.to_string());
+                }
                 if !control.is_valid() {
                     return Err("That screen control action was invalid.".to_string());
                 }
@@ -353,6 +362,7 @@ impl ScreenSession {
             allowed: self.state.allowed,
             status: self.state.status,
             can_control: self.state.can_control,
+            can_type: self.can_type && self.state.can_control,
             width: self.state.width,
             height: self.state.height,
             fps: self.fps,
@@ -692,6 +702,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 ringing = arrived.filter(|_| inner.phone_alerts_enabled());
             }
             Update::ScreenCommands(sender) => inner.screen.commands = Some(sender),
+            Update::ScreenTyping => inner.screen.can_type = true,
             Update::ScreenState(state) => {
                 if state.status != ScreenStatus::Live {
                     inner.screen.reset_fps();

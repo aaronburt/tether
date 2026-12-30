@@ -15,12 +15,13 @@ pub use keys::{ChannelId, KeyPair, PublicKey, Secret};
 pub use message::{
     CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallKind, CallState, DISMISS, DND,
     DndState, FindState, ICONS, IncomingCall, LOCATION, LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS,
-    MAX_COLORS, MAX_DISMISS, MAX_ICON, MAX_NOTIFICATIONS, MAX_REPLY, MAX_SCREEN_CHUNK,
-    MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, MAX_SCREEN_SWIPE_MS,
-    MAX_SHARED_TEXT, MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX,
-    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PhoneNetwork, PhoneStatus,
-    PowerState, REPLY, RING, ReplyResult, SCREEN, SCREEN_CONTROL, SHARE_TEXT, ScreenControl,
-    ScreenFrameChunk, ScreenState, ScreenStatus, shareable,
+    MAX_COLORS, MAX_DISMISS, MAX_ICON, MAX_KEY_PRESSES, MAX_NOTIFICATIONS, MAX_REPLY,
+    MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES,
+    MAX_SCREEN_SWIPE_MS, MAX_SHARED_TEXT, MAX_TYPED_TEXT, MEDIA, MediaAction, MediaState, Message,
+    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS,
+    PhoneNetwork, PhoneStatus, PowerState, REPLY, RING, ReplyResult, SCREEN, SCREEN_CONTROL,
+    SCREEN_TYPING, SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenKey, ScreenState,
+    ScreenStatus, shareable, typeable,
 };
 pub use pairing::{PairingCode, SetupKey};
 pub use phone::{

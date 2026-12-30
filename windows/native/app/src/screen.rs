@@ -1,10 +1,11 @@
 use std::time::{Duration, Instant};
 
-use tether_core::{ScreenControl, ScreenStatus};
+use tether_core::{MAX_SHARED_TEXT, ScreenControl, ScreenKey, ScreenStatus};
 use tether_native_engine::{
     self as engine, ScreenFrameEvent,
     ui::{
         text,
+        typing::Typing,
         zoom::{self, Placement, Zoom},
     },
 };
@@ -20,6 +21,7 @@ use crate::{
 
 const BAR: f64 = 57.0;
 const CONTROL_INTERVAL: Duration = Duration::from_millis(100);
+const TYPING_INTERVAL: Duration = Duration::from_millis(70);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Viewing {
@@ -36,6 +38,11 @@ pub enum Viewing {
     Wheel(f64, f64, f64),
     Swipe,
     Send(ScreenControl),
+    Character(u16),
+    Key(ScreenKey),
+    Paste,
+    TypeNext,
+    Focus(bool),
     FullScreen(bool),
     Pin,
 }
@@ -60,8 +67,37 @@ pub struct Viewer {
     anchor: (f64, f64),
     turning: Option<ComponentTimer>,
     sent: Option<Instant>,
+    typing: Typing,
+    typed: Option<ComponentTimer>,
+    focused: bool,
+    stage: ElementRef<Border>,
     pub full: Option<FullScreen>,
     pinned: bool,
+}
+
+fn typed_key(event: &KeyEventInfo) -> Option<Viewing> {
+    let held = |modifier| event.modifiers.contains(modifier);
+    if held(InputModifiers::ALT) || held(InputModifiers::WINDOWS) {
+        return None;
+    }
+    let control = held(InputModifiers::CONTROL);
+    Some(Viewing::Key(match event.key {
+        VirtualKey::A if control => ScreenKey::SelectAll,
+        VirtualKey::V if control => return Some(Viewing::Paste),
+        VirtualKey::BACK => ScreenKey::Backspace,
+        _ if control => return None,
+        VirtualKey::TAB if held(InputModifiers::SHIFT) => return None,
+        VirtualKey::TAB => ScreenKey::Tab,
+        VirtualKey::ENTER => ScreenKey::Enter,
+        VirtualKey::DELETE => ScreenKey::Delete,
+        VirtualKey::LEFT => ScreenKey::Left,
+        VirtualKey::RIGHT => ScreenKey::Right,
+        VirtualKey::UP => ScreenKey::Up,
+        VirtualKey::DOWN => ScreenKey::Down,
+        VirtualKey::HOME => ScreenKey::Home,
+        VirtualKey::END => ScreenKey::End,
+        _ => return None,
+    }))
 }
 
 impl Viewer {
@@ -97,6 +133,33 @@ impl Window {
         self.watching() && self.state.screen.can_control && !self.viewer.pan
     }
 
+    pub fn typing(&self) -> bool {
+        self.controlling() && self.state.screen.can_type
+    }
+
+    pub fn stage_border(&self) -> ElementRef<Border> {
+        self.viewer.stage.clone()
+    }
+
+    fn type_next(&mut self, context: &ComponentContext<Self>) {
+        if self.viewer.typed.is_some() {
+            return;
+        }
+        if let Some(typed) = self.viewer.typing.take() {
+            let done = engine::screen_control(self.app(), typed);
+            self.run(done);
+            self.viewer.typed =
+                Some(context.set_timeout(TYPING_INTERVAL, Message::Screen(Viewing::TypeNext)));
+        }
+    }
+
+    fn type_with(&mut self, context: &ComponentContext<Self>, input: impl FnOnce(&mut Typing)) {
+        if self.typing() {
+            input(&mut self.viewer.typing);
+            self.type_next(context);
+        }
+    }
+
     fn placed(&self) -> Placement {
         self.viewer
             .zoom
@@ -122,6 +185,9 @@ impl Window {
         }
         if !self.state.screen.can_control {
             self.viewer.pan = false;
+        }
+        if !self.typing() {
+            self.viewer.typing.clear();
         }
         if !self.watching() {
             self.leave_screen();
@@ -165,6 +231,12 @@ impl Window {
             .is_some_and(|sent| sent.elapsed() < CONTROL_INTERVAL);
         if self.controlling() && !recent {
             self.viewer.sent = Some(Instant::now());
+            while let Some(typed) = self.viewer.typing.take() {
+                let done = engine::screen_control(self.app(), typed);
+                if !self.run(done) {
+                    return;
+                }
+            }
             let done = engine::screen_control(self.app(), control);
             self.run(done);
         }
@@ -274,7 +346,30 @@ impl Window {
                     self.send_control(control);
                 }
             }
-            Viewing::Send(control) => self.send_control(control),
+            Viewing::Send(control) => {
+                self.send_control(control);
+                if self.typing() {
+                    let _ = self.viewer.stage.request_focus();
+                }
+            }
+            Viewing::Character(unit) => self.type_with(context, |typing| typing.unit(unit)),
+            Viewing::Key(key) => self.type_with(context, |typing| typing.press(key)),
+            Viewing::Paste => match engine::clipboard::paste() {
+                Ok(text) if text.len() > MAX_SHARED_TEXT => {
+                    self.run::<()>(Err(
+                        "That is too long to paste. Shorten it and try again.".into()
+                    ));
+                }
+                Ok(text) => self.type_with(context, |typing| typing.paste(&text)),
+                Err(problem) => {
+                    self.run::<()>(Err(problem));
+                }
+            },
+            Viewing::TypeNext => {
+                self.viewer.typed = None;
+                self.type_next(context);
+            }
+            Viewing::Focus(focused) => self.viewer.focused = focused,
             Viewing::FullScreen(on) => {
                 if !on {
                     self.viewer.full = None;
@@ -357,9 +452,13 @@ impl Window {
             }
             false
         });
-        Border::new()
+        let stage = Border::new()
+            .element_ref(&self.viewer.stage)
             .width(width)
             .height(height)
+            .is_tab_stop(self.typing())
+            .focus_on_pointer_release(self.typing())
+            .automation_name("Phone screen")
             .background(if self.viewer.full.is_some() {
                 hex(0x101010)
             } else {
@@ -375,12 +474,34 @@ impl Window {
             )
             .on_pointer_canceled(ctx.message(Message::Screen(Viewing::Cancel)))
             .on_pointer_wheel_changed(wheel)
+            .on_got_focus(ctx.callback(|_: FocusEventInfo| Message::Screen(Viewing::Focus(true))))
+            .on_lost_focus(ctx.callback(|_: FocusEventInfo| Message::Screen(Viewing::Focus(false))))
             .content(
                 Grid::new()
                     .width(width)
                     .height(height)
                     .keyed_children(layers),
-            )
+            );
+        if !self.typing() {
+            return stage.into();
+        }
+        let forward = ctx.forward();
+        let key = RoutedCallback::new(move |event: KeyEventInfo| {
+            let act = typed_key(&event);
+            let known = act.is_some();
+            if let Some(act) = act {
+                forward.call(Message::Screen(act));
+            }
+            known
+        });
+        let forward = ctx.forward();
+        let character = RoutedCallback::new(move |event: CharacterEventInfo| {
+            forward.call(Message::Screen(Viewing::Character(event.character)));
+            true
+        });
+        stage
+            .on_preview_key_down(key)
+            .on_character_received(character)
             .into()
     }
 
@@ -453,8 +574,22 @@ impl Window {
                 .into()
         };
         let right: View = if control {
+            let (words, more) = if !self.state.screen.can_type {
+                ("No typing", engine::CANNOT_TYPE)
+            } else if viewer.focused {
+                (
+                    "Typing on",
+                    "What you type goes to the text box you clicked on the phone",
+                )
+            } else {
+                ("Click to type", "Click a text box on the phone, then type")
+            };
             parts::across(8.0)
                 .children((
+                    parts::small(words, p.soft)
+                        .vertical_alignment(VerticalAlignment::Center)
+                        .automation_id("screen-typing")
+                        .tooltip(more),
                     button("Back", "screen-back", ScreenControl::Back),
                     button("Home", "screen-home", ScreenControl::Home),
                     button("Recents", "screen-recents", ScreenControl::Recents),

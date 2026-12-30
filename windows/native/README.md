@@ -41,6 +41,19 @@ Android 15 and later hides most of these codes from Tether until you turn on
 [Show sensitive notifications](../../android/README.md#sensitive-notifications)
 on the phone. The previous app does not have this button.
 
+## Type on the phone
+
+While you control the phone on the **Screen** page, click a text box on the phone
+and type on this PC's keyboard. Enter, Tab, Backspace, Delete, the arrows, Home,
+End and **Ctrl+A** work as usual, and **Ctrl+V** types the text on this PC's
+clipboard. The bar under the picture says **Typing on** when keys go to the phone
+and **Click to type** when they do not. **Shift+Tab** moves the focus back to the
+window.
+
+It needs **Allow screen control** on the phone and Android 13 or later. You cannot
+type into Tether itself. For languages that build characters in a pop-up, such as
+Chinese or Japanese, paste the text instead. The previous app cannot type.
+
 ## Update
 
 It looks for a new release when it starts and every six hours, tells you when

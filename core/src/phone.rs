@@ -11,8 +11,8 @@ use crate::{
     MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL,
     Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK, PHOTOS, PROTOCOL_VERSION,
     PairingCode, PhoneStatus, Photo, PublicKey, REPLY, RING, Refusal, RelayEvent, ReplyResult,
-    Role, SCREEN, SCREEN_CONTROL, SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenState,
-    ScreenStatus, Secret, Session,
+    Role, SCREEN, SCREEN_CONTROL, SCREEN_TYPING, SHARE_TEXT, ScreenControl, ScreenFrameChunk,
+    ScreenState, ScreenStatus, Secret, Session,
     message::{JPEG_SOI, MAX_KEY},
 };
 
@@ -233,6 +233,8 @@ struct State {
     screen: ScreenState,
     desktop_shows_screen: bool,
     desktop_controls_screen: bool,
+    typing_offered: bool,
+    desktop_types: bool,
     receives_text: bool,
     desktop_shares_text: bool,
     texts_to_show: VecDeque<MessageId>,
@@ -368,6 +370,7 @@ const FEATURES: &[&str] = &[
     SHARE_TEXT,
     PHOTOS,
     CALL_CONTROL,
+    SCREEN_TYPING,
 ];
 
 fn newly(agreed: &mut bool, features: &[String], name: &str) -> bool {
@@ -380,10 +383,16 @@ fn secure(
     initiator: Initiator,
     reply: &[u8],
     unacknowledged: &VecDeque<Message>,
+    typing_offered: bool,
 ) -> Result<(Session, Vec<Step>), Error> {
     let mut session = initiator.finish(reply)?;
     let mut steps = Vec::new();
-    for hello in Message::hellos(FEATURES)? {
+    let features: Vec<&str> = FEATURES
+        .iter()
+        .copied()
+        .filter(|feature| typing_offered || *feature != SCREEN_TYPING)
+        .collect();
+    for hello in Message::hellos(&features)? {
         steps.push(Step::Send {
             frame: session.send(&hello)?,
         });
@@ -464,6 +473,8 @@ impl PhoneChannel {
                 screen: ScreenState::default(),
                 desktop_shows_screen: false,
                 desktop_controls_screen: false,
+                typing_offered: false,
+                desktop_types: false,
                 receives_text: false,
                 desktop_shares_text: false,
                 texts_to_show: VecDeque::new(),
@@ -514,7 +525,12 @@ impl PhoneChannel {
         let mut state = self.state();
         match std::mem::replace(&mut state.link, Link::Idle) {
             Link::Idle => vec![Step::Reconnect],
-            Link::Greeting(initiator) => match secure(*initiator, &frame, &state.unacknowledged) {
+            Link::Greeting(initiator) => match secure(
+                *initiator,
+                &frame,
+                &state.unacknowledged,
+                state.typing_offered,
+            ) {
                 Ok((session, steps)) => {
                     state.can_dismiss = false;
                     state.desktop_pulls_notifications = false;
@@ -535,6 +551,7 @@ impl PhoneChannel {
                     state.desktop_can_control_calls = false;
                     state.desktop_shows_screen = false;
                     state.desktop_controls_screen = false;
+                    state.desktop_types = false;
                     state.desktop_shares_text = false;
                     state.texts_to_show.clear();
                     state.texts_sent.clear();
@@ -684,7 +701,10 @@ impl PhoneChannel {
                     state.link = Link::Secured(session);
                     vec![Step::StopScreen]
                 }
-                Ok(Message::ScreenControl { control, .. }) if state.desktop_controls_screen => {
+                Ok(Message::ScreenControl { control, .. })
+                    if state.desktop_controls_screen
+                        && (state.desktop_types || !control.types()) =>
+                {
                     state.link = Link::Secured(session);
                     if state.screen.allowed
                         && state.screen.status == ScreenStatus::Live
@@ -770,6 +790,8 @@ impl PhoneChannel {
                         screen,
                         desktop_shows_screen,
                         desktop_controls_screen,
+                        typing_offered,
+                        desktop_types,
                         receives_text,
                         desktop_shares_text,
                         photos,
@@ -825,6 +847,9 @@ impl PhoneChannel {
                     let shows_screen = newly(desktop_shows_screen, &features, SCREEN);
                     if *desktop_shows_screen {
                         newly(desktop_controls_screen, &features, SCREEN_CONTROL);
+                    }
+                    if *typing_offered {
+                        newly(desktop_types, &features, SCREEN_TYPING);
                     }
                     if shows_screen {
                         steps.extend(screen_state_frame(&mut session, *screen));
@@ -1029,6 +1054,10 @@ impl PhoneChannel {
             texts_sent.pop_front();
         }
         vec![Step::Send { frame }]
+    }
+
+    pub fn offer_typing(&self, available: bool) {
+        self.state().typing_offered = available;
     }
 
     pub fn set_screen(&self, screen: ScreenState) -> Vec<Step> {
