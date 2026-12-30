@@ -121,6 +121,7 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
     }
     val dndEnabled = allowDnd && access.dndAccess
     val dndDenied = askedDndAt >= 0 && resumed > askedDndAt && !access.dndAccess
+    var allowReply by remember { mutableStateOf(app.choices.allowReply) }
     var allowMedia by remember { mutableStateOf(app.choices.allowMedia) }
     var allowScreen by remember { mutableStateOf(app.choices.allowScreen) }
     var sharingLive by remember { mutableStateOf(ScreenShareService.active) }
@@ -369,6 +370,20 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                         askedDndAt = -1
                         LinkService.refresh(context)
                     }
+                },
+            )
+            SwitchRow(
+                title = "Allow replies from PCs",
+                summary = if (allowReply) {
+                    "A PC can answer notifications that have a reply button"
+                } else {
+                    "Off. A PC cannot reply for you"
+                },
+                enabled = allowReply,
+                onToggle = { enabled ->
+                    app.choices.allowReply = enabled
+                    allowReply = enabled
+                    LinkService.refresh(context)
                 },
             )
             SwitchRow(

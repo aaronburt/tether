@@ -15,6 +15,7 @@ import uniffi.tether_core.FindState
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
 import uniffi.tether_core.PhoneNetwork
+import uniffi.tether_core.ReplyResult
 import uniffi.tether_core.ScreenControl
 import uniffi.tether_core.ScreenState
 import uniffi.tether_core.ScreenStatus
@@ -36,6 +37,7 @@ class Links(context: Context) {
     private val clients = mutableMapOf<String, Pair<PhoneChannel, LinkClient>>()
     private var calls: List<CallEntry> = emptyList()
     private var colors: List<UInt>? = null
+    private var repliesAllowed = false
     private var ringAllowed = false
     private var locationAllowed = false
     private var screenAllowed = false
@@ -122,6 +124,16 @@ class Links(context: Context) {
                 readActiveNotifications = { reply ->
                     main.execute { reply(notificationForwarder?.activeForMirroring()) }
                 },
+                reply = { key, time, text, answer ->
+                    main.execute {
+                        val result = if (clients[id]?.first === channel && choices.allowReply) {
+                            notificationForwarder?.reply(key, time, text) ?: ReplyResult.FAILED
+                        } else {
+                            ReplyResult.OFF
+                        }
+                        answer(result)
+                    }
+                },
                 ring = { on ->
                     main.execute { if (on) ringer.start() else ringer.stop() }
                 },
@@ -160,6 +172,7 @@ class Links(context: Context) {
                 }
             }
             clients[id] = channel to client
+            client.allowReplies(repliesAllowed)
             if (calls.isNotEmpty()) client.setCalls(calls)
             colors?.let(client::setColors)
             phoneStatus.current?.let(client::setPhoneStatus)
@@ -195,6 +208,15 @@ class Links(context: Context) {
         if (!ring) stopRinging()
         shareFind()
     }
+
+    @Synchronized
+    fun allowReplies(allow: Boolean) {
+        repliesAllowed = allow
+        clients.values.forEach { it.second.allowReplies(allow) }
+    }
+
+    fun replyable(key: String, time: Long, replyable: Boolean) =
+        each { it.replyable(key, time, replyable) }
 
     fun allowDnd(allow: Boolean) = dnd.setAllowed(allow)
 

@@ -100,7 +100,10 @@ async fn command(arguments: &[String]) -> Outcome {
                     | Update::Cleared(_)
                     | Update::SyncStarted
                     | Update::SyncUnavailable
-                    | Update::SyncTimedOut => {}
+                    | Update::SyncTimedOut
+                    | Update::Replies(_) => {}
+                    Update::Replyable { replyable, .. } => println!("replyable {replyable}"),
+                    Update::Replied { result, .. } => println!("replied {result:?}"),
                     Update::Posted(n) => {
                         println!("{}: {} | {}", n.app, n.title, n.text);
                         println!("hash {}", hash(&n));

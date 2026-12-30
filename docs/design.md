@@ -115,6 +115,9 @@ fields are rejected, and each side may send only its own types.
 | `notification.posted` | Phone to desktop | `key`, `app`, `title`, `text`, `time` |
 | `notification.removed` | Phone to desktop | `key` |
 | `notification.dismiss` | Desktop to phone | `items`, 1–16 notification keys and posting times |
+| `notification.replyable` | Phone to desktop | `key`, `time`, `replyable` |
+| `notification.reply` | Desktop to phone | `key`, `time`, `text` (nonblank, at most 4,096 bytes) |
+| `notification.replied` | Phone to desktop | `of`, `result` (`sent`, `gone`, `off` or `failed`) |
 | `notifications.pull` | Desktop to phone | |
 | `notifications.item` | Phone to desktop | `of`, `notification` (key, app, title, text, time) |
 | `notifications.complete` | Phone to desktop | `of`, `available` |
@@ -159,6 +162,26 @@ matching entries after sending. Android only cancels active, clearable
 notifications that it mirrored, still allows and whose key and posting time
 match. Android's removal events update the other paired desktops. Delivery is
 best effort if the link drops or Android revokes notification access.
+
+### Replies
+
+**Allow replies from PCs** is off by default on the phone. When both peers
+negotiate `"reply"` and the switch is on, the phone sends
+`notification.replyable` for each mirrored notification with an Android action
+that takes typed text. It withdraws the offer with `replyable: false` when the
+action or the switch goes. The Home Assistant agent does not request this
+feature.
+
+A `notification.reply` names one notification by `key` and posting `time`. The
+phone answers `off` if the switch is off and `gone` unless it offered exactly
+that pair. Android then checks that the notification is still active, still
+allowed, and has the title and text that were mirrored, and only then fills in
+the app's own reply action. `sent` means that the app accepted the action, not
+that the message was delivered. `failed` means the action could not be run.
+
+Replies are never queued or resent, so a message cannot go out twice. The PC
+reports a reply as unconfirmed if no answer arrives within 15 seconds or the
+link drops, and keeps the typed text after any failure.
 
 `phone.colors` carries the main colours of the phone's home screen wallpaper,
 read from Android's `WallpaperColors`, which needs no permission. The image
@@ -381,6 +404,8 @@ frames when behind. File transfer (milestone 6) waits until its milestone.
 - Android 13 and later may need "Allow restricted settings" before notification
   access, call log or Accessibility access can be granted. Onboarding and the
   toggle hints explain it.
+- Only notifications whose app provides a reply action can be answered. Apps
+  decide which have one, and Android has no general way to send a message.
 - Android 15 hides sensitive notification content from ordinary listeners.
   Showing two-factor codes through Shizuku comes later, off by default, with a
   clear warning.

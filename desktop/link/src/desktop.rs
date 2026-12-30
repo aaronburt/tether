@@ -8,8 +8,9 @@ use tether_core::{
     CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallState, ClientRequest, DISMISS, DND,
     DndState, FindState, ICONS, LOCATION, LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, MEDIA,
     MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification,
-    NotificationRef, PHONE_STATUS, PROTOCOL_VERSION, PendingPeer, PhoneStatus, RING, Refusal,
-    RelayEvent, Responder, Role, SCREEN, SCREEN_CONTROL, ScreenState, ScreenStatus, Session,
+    NotificationRef, PHONE_STATUS, PROTOCOL_VERSION, PendingPeer, PhoneStatus, REPLY, RING,
+    Refusal, RelayEvent, ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL, ScreenState,
+    ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
@@ -22,6 +23,8 @@ use crate::{
 const REMEMBERED: usize = 1000;
 const PULL_TIMEOUT: Duration = Duration::from_secs(15);
 const LOCATE_TIMEOUT: Duration = Duration::from_secs(45);
+const REPLY_TIMEOUT: Duration = Duration::from_secs(15);
+const PENDING_REPLIES: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
@@ -39,13 +42,28 @@ pub enum Update {
     Paired(Box<Pairing>),
     Dismissals(mpsc::Sender<Vec<NotificationRef>>),
     Cleared(Vec<NotificationRef>),
+    Replies(mpsc::Sender<ReplyCommand>),
+    Replyable {
+        key: String,
+        time: i64,
+        replyable: bool,
+    },
+    Replied {
+        target: NotificationRef,
+        result: Option<ReplyResult>,
+    },
     Posted(Notification),
     SyncStarted,
     SyncUnavailable,
     SyncTimedOut,
     ActiveNotifications(Vec<Notification>),
-    Removed { key: String },
-    Icon { app: String, png: Vec<u8> },
+    Removed {
+        key: String,
+    },
+    Icon {
+        app: String,
+        png: Vec<u8>,
+    },
     Call(CallEntry),
     Colors(Vec<u32>),
     PhoneStatus(PhoneStatus),
@@ -61,6 +79,18 @@ pub enum Update {
     ScreenCommands(mpsc::Sender<ScreenCommand>),
     ScreenState(ScreenState),
     ScreenFrame(ScreenFrame),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplyCommand {
+    pub target: NotificationRef,
+    pub text: String,
+}
+
+struct PendingReply {
+    id: MessageId,
+    target: NotificationRef,
+    deadline: Instant,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +155,9 @@ struct SecuredPhone {
     dismissals: mpsc::Receiver<Vec<NotificationRef>>,
     supports_pull: bool,
     supports_status: bool,
+    reply_commands: mpsc::Receiver<ReplyCommand>,
+    can_reply: bool,
+    replying: Vec<PendingReply>,
     pull: Option<NotificationPull>,
     commands: mpsc::Receiver<FindCommand>,
     can_ring: bool,
@@ -166,6 +199,31 @@ impl SecuredPhone {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    async fn reply(
+        &mut self,
+        socket: &mut Socket,
+        command: ReplyCommand,
+    ) -> Result<Option<Update>, LinkError> {
+        let ReplyCommand { target, text } = command;
+        let message = Message::notification_reply(target.key.clone(), target.time, text);
+        let (Ok(message), true) = (
+            message,
+            self.can_reply && self.replying.len() < PENDING_REPLIES,
+        ) else {
+            return Ok(Some(Update::Replied {
+                target,
+                result: Some(ReplyResult::Failed),
+            }));
+        };
+        socket.send(self.session.send(&message)?).await?;
+        self.replying.push(PendingReply {
+            id: message.id().clone(),
+            target,
+            deadline: Instant::now() + REPLY_TIMEOUT,
+        });
+        Ok(None)
     }
 
     async fn command(
@@ -241,6 +299,7 @@ impl Kind {
                 MEDIA,
                 DISMISS,
                 NOTIFICATION_PULL,
+                REPLY,
                 RING,
                 LOCATION,
                 DND,
@@ -411,6 +470,17 @@ impl Desktop {
                         self.tell(Update::Cleared(items)).await;
                         continue;
                     }
+                    Some(command) = phone.reply_commands.recv() => {
+                        if let Some(update) = phone.reply(&mut socket, command).await? {
+                            self.tell(update).await;
+                        }
+                        continue;
+                    }
+                    () = expiry(phone.replying.first().map(|reply| reply.deadline)) => {
+                        let reply = phone.replying.remove(0);
+                        self.tell(Update::Replied { target: reply.target, result: None }).await;
+                        continue;
+                    }
                     Some(()) = self.refresh.recv() => {
                         if phone.pull_notifications(&mut socket).await? {
                             self.tell(Update::SyncStarted).await;
@@ -506,6 +576,8 @@ impl Desktop {
             Phone::Pending(pending) => {
                 let (mut session, key, hello) = pending.confirm(frame)?;
                 let (sender, dismissals) = mpsc::channel(1);
+                let (replier, reply_commands) = mpsc::channel(PENDING_REPLIES);
+                let mut can_reply = false;
                 let (commander, commands) = mpsc::channel(8);
                 let (media_sender, media_commands) = mpsc::channel(8);
                 let mut can_media = false;
@@ -534,6 +606,7 @@ impl Desktop {
                     }
                     supports_status = supported.iter().any(|feature| feature == PHONE_STATUS);
                     supports_pull = supported.iter().any(|feature| feature == NOTIFICATION_PULL);
+                    can_reply = supported.iter().any(|feature| feature == REPLY);
                     can_ring = supported.iter().any(|feature| feature == RING);
                     can_locate = supported.iter().any(|feature| feature == LOCATION);
                     can_media = supported.iter().any(|feature| feature == MEDIA);
@@ -548,6 +621,9 @@ impl Desktop {
                         socket.send(session.send(&welcome)?).await?;
                         if can_dismiss {
                             self.tell(Update::Dismissals(sender)).await;
+                        }
+                        if can_reply {
+                            self.tell(Update::Replies(replier)).await;
                         }
                         if can_ring || can_locate {
                             self.tell(Update::Finder(commander)).await;
@@ -576,6 +652,9 @@ impl Desktop {
                     dismissals,
                     supports_pull,
                     supports_status,
+                    reply_commands,
+                    can_reply,
+                    replying: Vec::new(),
                     pull: None,
                     commands,
                     can_ring,
@@ -631,6 +710,34 @@ impl Desktop {
                                 !pull.cleared.iter().any(|cleared| cleared.matches(item))
                             });
                             self.tell(Update::ActiveNotifications(pull.items)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::NotificationReplyable {
+                        key,
+                        time,
+                        replyable,
+                        ..
+                    } => {
+                        if phone.can_reply {
+                            self.tell(Update::Replyable {
+                                key,
+                                time,
+                                replyable,
+                            })
+                            .await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::NotificationReplied { of, result, .. } => {
+                        if let Some(index) = phone.replying.iter().position(|reply| reply.id == of)
+                        {
+                            let target = phone.replying.remove(index).target;
+                            self.tell(Update::Replied {
+                                target,
+                                result: Some(result),
+                            })
+                            .await;
                         }
                         return Ok(Phone::Secured(phone));
                     }

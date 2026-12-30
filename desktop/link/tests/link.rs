@@ -8,13 +8,14 @@ use futures_util::{SinkExt, StreamExt};
 use tether_core::{
     CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallKind, CallState, ClientRequest, DND,
     DndState, FindState, ICONS, IncomingCall, Initiator, KeyPair, LOCATION, LinkState, LocationFix,
-    MAX_SCREEN_CHUNK, Message, Notification, PHONE_STATUS, PROTOCOL_VERSION, PhoneChannel,
-    PhoneNetwork, PhoneStatus, PowerState, Refusal, RelayEvent, Role, SCREEN, ScreenControl,
-    ScreenFrameChunk, ScreenState, ScreenStatus, Secret, SetupKey, Step, generate_phone_keys,
+    MAX_SCREEN_CHUNK, Message, Notification, NotificationRef, PHONE_STATUS, PROTOCOL_VERSION,
+    PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, Refusal, RelayEvent, ReplyResult, Role,
+    SCREEN, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, Secret, SetupKey, Step,
+    generate_phone_keys,
 };
 use tether_link::{
-    FindCommand, LinkError, Pairing, ScreenCommand, Status, TestPhone, Timing, Update, run,
-    run_service,
+    FindCommand, LinkError, Pairing, ReplyCommand, ScreenCommand, Status, TestPhone, Timing,
+    Update, run, run_service,
 };
 use tether_relay::{Limits, Relay};
 use tokio::{
@@ -369,6 +370,7 @@ impl Handset {
                 Step::Changed { .. }
                 | Step::Dismiss { .. }
                 | Step::PullNotifications { .. }
+                | Step::Reply { .. }
                 | Step::Ring { .. }
                 | Step::Locate { .. }
                 | Step::MediaControl { .. }
@@ -438,7 +440,7 @@ async fn clear_all_reaches_the_phone_in_order_and_expires_on_disconnect() {
     desktop.until(Status::Secured).await;
     handset.answer_pull(None).await;
     let items: Vec<_> = (0..200)
-        .map(|time| tether_core::NotificationRef {
+        .map(|time| NotificationRef {
             key: format!("key-{time}"),
             time,
         })
@@ -491,7 +493,7 @@ async fn desktop_pulls_on_connect_and_reload_and_accounts_for_an_empty_phone() {
     refresh.send(()).await.unwrap();
     assert!(matches!(desktop.next().await, Update::SyncStarted));
     let request = handset.next_pull().await;
-    let cleared = tether_core::NotificationRef {
+    let cleared = NotificationRef {
         key: initial.key.clone(),
         time: initial.time,
     };
@@ -1375,6 +1377,82 @@ async fn call_state_is_ignored_unless_negotiated() {
             }
             Update::Colors(_) => break,
             _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_reply_reaches_the_phone_and_its_outcome_comes_back() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let channel = channel_for(&pairing);
+    channel.allow_replies(true);
+    let mut handset = Handset::connect(channel.clone()).await;
+    handset.answer_pull(None).await;
+    let sender = loop {
+        if let Update::Replies(sender) = desktop.next().await {
+            break sender;
+        }
+    };
+    handset
+        .perform(&channel.set_replyable("chat".into(), 5, true))
+        .await;
+    loop {
+        if let Update::Replyable {
+            key,
+            time,
+            replyable,
+        } = desktop.next().await
+        {
+            assert_eq!((key.as_str(), time, replyable), ("chat", 5, true));
+            break;
+        }
+    }
+    let target = NotificationRef {
+        key: "chat".into(),
+        time: 5,
+    };
+    for (time, expected) in [(5, ReplyResult::Sent), (4, ReplyResult::Gone)] {
+        let target = NotificationRef {
+            time,
+            ..target.clone()
+        };
+        sender
+            .send(ReplyCommand {
+                target: target.clone(),
+                text: "see you".into(),
+            })
+            .await
+            .unwrap();
+        let steps = handset.turn().await;
+        if let [Step::Reply { request, text, .. }] = steps.as_slice() {
+            assert_eq!(text, "see you");
+            let steps = channel.replied(request.clone(), ReplyResult::Sent);
+            handset.perform(&steps).await;
+        }
+        loop {
+            if let Update::Replied {
+                target: answered,
+                result,
+            } = desktop.next().await
+            {
+                assert_eq!((answered, result), (target, Some(expected)));
+                break;
+            }
+        }
+    }
+    sender
+        .send(ReplyCommand {
+            target: target.clone(),
+            text: " ".into(),
+        })
+        .await
+        .unwrap();
+    loop {
+        if let Update::Replied { result, .. } = desktop.next().await {
+            assert_eq!(result, Some(ReplyResult::Failed));
+            break;
         }
     }
 }

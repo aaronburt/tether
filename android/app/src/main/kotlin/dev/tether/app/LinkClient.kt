@@ -19,6 +19,7 @@ import uniffi.tether_core.MediaState
 import uniffi.tether_core.Notification
 import uniffi.tether_core.PhoneChannel
 import uniffi.tether_core.PhoneStatus
+import uniffi.tether_core.ReplyResult
 import uniffi.tether_core.ScreenControl
 import uniffi.tether_core.ScreenState
 import uniffi.tether_core.Step
@@ -39,6 +40,8 @@ class LinkClient(
     private val executor: ScheduledExecutorService,
     private val dismiss: (List<uniffi.tether_core.NotificationRef>) -> Unit = {},
     private val readActiveNotifications: ((List<Notification>?) -> Unit) -> Unit = { reply -> reply(null) },
+    private val reply: (String, Long, String, (ReplyResult) -> Unit) -> Unit =
+        { _, _, _, answer -> answer(ReplyResult.GONE) },
     private val ring: (Boolean) -> Unit = {},
     private val locate: ((LocationFix?) -> Unit) -> Unit = { reply -> reply(null) },
     private val dnd: (Boolean) -> Unit = {},
@@ -70,6 +73,11 @@ class LinkClient(
     fun notify(notification: Notification) = run { perform(channel.notify(notification)) }
 
     fun remove(key: String) = run { perform(channel.remove(key)) }
+
+    fun allowReplies(allow: Boolean) = run { perform(channel.allowReplies(allow)) }
+
+    fun replyable(key: String, time: Long, replyable: Boolean) =
+        run { perform(channel.setReplyable(key, time, replyable)) }
 
     fun setCalls(calls: List<CallEntry>) = run { perform(channel.setCalls(calls)) }
 
@@ -159,6 +167,17 @@ class LinkClient(
                         run {
                             if (socket === requestedOn) {
                                 perform(channel.activeNotifications(step.request, notifications))
+                            }
+                        }
+                    }
+                }
+
+                is Step.Reply -> {
+                    val requestedOn = socket ?: return
+                    reply(step.key, step.time, step.text) { result ->
+                        run {
+                            if (socket === requestedOn) {
+                                perform(channel.replied(step.request, result))
                             }
                         }
                     }

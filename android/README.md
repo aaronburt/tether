@@ -63,6 +63,13 @@ panel. The name comes from Android's device settings and falls back to the
 phone model. Tether uses Android's battery and network updates without any
 new permissions. Wi-Fi names, carriers and network addresses stay on the phone.
 
+## Replies
+
+**Allow replies from PCs** is off by default. Turn it on to let paired PCs
+answer notifications that have their own reply button, such as most messaging
+apps. Tether types the text into that button for you, using notification
+access and no new permission.
+
 ## Media controls
 
 **Allow media controls** is off by default. Turn it on to share playback

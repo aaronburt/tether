@@ -76,6 +76,17 @@ app, the sidebar shows the connection state alone.
   Tether remembers your sidebar, grouping and compact display choices.
   On normal exit it saves the window size, position and maximized state.
 
+## Replying
+
+Turn on **Allow replies from PCs** in Tether on Android. Hover over a
+notification that can be answered, click the reply arrow, type and press
+**Enter**. **Escape** closes the box.
+
+Tether keeps your text and says so if a reply couldn't be sent, for example
+because the notification has gone from the phone. If it couldn't confirm the
+result, check the phone before sending again. Privacy mode hides the reply
+button.
+
 ## Phone alerts and privacy
 
 Hover over Tether in the Windows tray or open its menu to see the phone's

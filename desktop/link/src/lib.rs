@@ -7,7 +7,8 @@ mod socket;
 mod vault;
 
 pub use desktop::{
-    FindCommand, Status, Timing, Update, run, run_service, run_with_notification_refresh,
+    FindCommand, ReplyCommand, Status, Timing, Update, run, run_service,
+    run_with_notification_refresh,
 };
 pub use pairing::Pairing;
 pub use phone::TestPhone;

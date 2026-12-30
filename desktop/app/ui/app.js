@@ -671,6 +671,7 @@ document.addEventListener("contextmenu", (event) => {
 });
 
 listen("screen-frame", (event) => viewer.frame(event.payload));
+listen("reply-result", (event) => finishReply(event.payload));
 byId("check-access").addEventListener("click", () => command("refresh_notifications"));
 listen("relay-latency", (event) => {
   if (view?.link !== "secured" && view?.link !== "waiting") return;

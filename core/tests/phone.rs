@@ -2,8 +2,9 @@ use tether_core::{
     CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallKind, CallState, ChannelId, DND,
     DndState, FindState, IncomingCall, KeyPair, LOCATION, LinkState, LocationFix, MAX_CALLS,
     MAX_SCREEN_CHUNK, MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_STATUS, PairingCode,
-    PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, RING, Responder, SCREEN, SCREEN_CONTROL,
-    ScreenControl, ScreenState, ScreenStatus, Secret, Step, generate_phone_keys,
+    PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY, RING, ReplyResult, Responder,
+    SCREEN, SCREEN_CONTROL, ScreenControl, ScreenState, ScreenStatus, Secret, Step,
+    generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -1246,4 +1247,125 @@ fn a_switched_off_phone_names_no_caller_and_obeys_nothing() {
     };
     assert!(channel.set_call(off).is_empty());
     assert!(asked(&mut session, &channel, 9, CallAction::Decline).is_empty());
+}
+
+fn read(session: &mut tether_core::Session, steps: &[Step]) -> Vec<Message> {
+    steps
+        .iter()
+        .map(|step| match step {
+            Step::Send { frame } => session.receive(frame).unwrap(),
+            other => panic!("not a message: {other:?}"),
+        })
+        .collect()
+}
+
+fn offered(messages: &[Message]) -> Vec<(&str, i64, bool)> {
+    messages
+        .iter()
+        .map(|message| match message {
+            Message::NotificationReplyable {
+                key,
+                time,
+                replyable,
+                ..
+            } => (key.as_str(), *time, *replyable),
+            other => panic!("not an offer: {other:?}"),
+        })
+        .collect()
+}
+
+fn answered(messages: &[Message]) -> (tether_core::MessageId, ReplyResult) {
+    match messages {
+        [Message::NotificationReplied { of, result, .. }] => (of.clone(), *result),
+        other => panic!("not an answer: {other:?}"),
+    }
+}
+
+#[test]
+fn a_reply_needs_the_switch_negotiation_and_the_exact_notification() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    assert!(channel.set_replyable("k".into(), 1, true).is_empty());
+    let reply = Message::notification_reply("k".into(), 1, "on my way".into()).unwrap();
+    assert_eq!(
+        channel.received_frame(session.send(&reply).unwrap()),
+        vec![Step::Reconnect],
+    );
+
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome = Message::welcome(vec![REPLY.into()]).unwrap();
+    assert!(
+        channel
+            .received_frame(session.send(&welcome).unwrap())
+            .is_empty(),
+        "nothing is offered while the switch is off"
+    );
+    let steps = channel.received_frame(session.send(&reply).unwrap());
+    assert_eq!(
+        answered(&read(&mut session, &steps)),
+        (reply.id().clone(), ReplyResult::Off)
+    );
+
+    let steps = channel.allow_replies(true);
+    assert_eq!(offered(&read(&mut session, &steps)), [("k", 1, true)]);
+    assert!(channel.set_replyable("k".into(), 1, true).is_empty());
+
+    for (key, time) in [("k", 2), ("other", 1)] {
+        let stale = Message::notification_reply(key.into(), time, "hello".into()).unwrap();
+        let steps = channel.received_frame(session.send(&stale).unwrap());
+        assert_eq!(
+            answered(&read(&mut session, &steps)),
+            (stale.id().clone(), ReplyResult::Gone)
+        );
+    }
+
+    let reply = Message::notification_reply("k".into(), 1, "on my way".into()).unwrap();
+    let request = reply.id().as_str().to_owned();
+    assert_eq!(
+        channel.received_frame(session.send(&reply).unwrap()),
+        vec![Step::Reply {
+            request: request.clone(),
+            key: "k".into(),
+            time: 1,
+            text: "on my way".into(),
+        }]
+    );
+    assert!(
+        channel
+            .replied("0".repeat(32), ReplyResult::Sent)
+            .is_empty()
+    );
+    let steps = channel.replied(request.clone(), ReplyResult::Sent);
+    assert_eq!(
+        answered(&read(&mut session, &steps)),
+        (reply.id().clone(), ReplyResult::Sent)
+    );
+    assert!(channel.replied(request, ReplyResult::Sent).is_empty());
+
+    let steps = channel.allow_replies(false);
+    assert_eq!(offered(&read(&mut session, &steps)), [("k", 1, false)]);
+    let steps = channel.allow_replies(true);
+    read(&mut session, &steps);
+
+    let steps = channel.remove("k".into());
+    read(&mut session, &steps);
+    let late = Message::notification_reply("k".into(), 1, "too late".into()).unwrap();
+    let steps = channel.received_frame(session.send(&late).unwrap());
+    assert_eq!(
+        answered(&read(&mut session, &steps)),
+        (late.id().clone(), ReplyResult::Gone)
+    );
+}
+
+#[test]
+fn offers_are_sent_again_to_each_new_session_that_asks() {
+    let (desktop, code, channel) = setup();
+    channel.allow_replies(true);
+    channel.set_replyable("k".into(), 7, true);
+    let welcome = Message::welcome(vec![REPLY.into()]).unwrap();
+    for _ in 0..2 {
+        let mut session = secured(&desktop, &code, &channel);
+        let steps = channel.received_frame(session.send(&welcome).unwrap());
+        assert_eq!(offered(&read(&mut session, &steps)), [("k", 7, true)]);
+    }
 }
