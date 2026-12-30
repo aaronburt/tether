@@ -14,7 +14,7 @@ public class TypingField extends Activity {
         super.onCreate(saved);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(40, 200, 40, 40);
+        page.setPadding(40, 100, 40, 40);
 
         TextView outcome = new TextView(this);
         outcome.setContentDescription("outcome");
@@ -35,10 +35,10 @@ public class TypingField extends Activity {
             return true;
         });
 
+        page.addView(outcome);
         page.addView(note);
         page.addView(search);
         page.addView(password);
-        page.addView(outcome);
         setContentView(page);
     }
 
