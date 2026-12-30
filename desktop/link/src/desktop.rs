@@ -361,7 +361,7 @@ impl Kind {
                 PHOTOS,
                 CALL_CONTROL,
             ],
-            Self::Service(_) => &[CALLS, RING, LOCATION, DND],
+            Self::Service(_) => &[CALLS, PHONE_STATUS, RING, LOCATION, DND],
         }
     }
 }

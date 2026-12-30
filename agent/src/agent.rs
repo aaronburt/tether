@@ -6,7 +6,7 @@ use std::{
 };
 
 use serde::Serialize;
-use tether_core::{DndState, FindState, Refusal, SetupKey};
+use tether_core::{DndState, FindState, PhoneStatus, Refusal, SetupKey};
 use tether_link::{FindCommand, LinkError, Pairing, Status, Timing, Update, describe, run_service};
 use tokio::{
     sync::{Notify, mpsc},
@@ -65,6 +65,7 @@ struct Inner {
     task: Option<AbortHandle>,
     find: FindState,
     dnd: DndState,
+    phone_status: Option<PhoneStatus>,
     apps: BTreeSet<String>,
     calls: HashSet<String>,
     finder: Option<mpsc::Sender<FindCommand>>,
@@ -240,6 +241,9 @@ impl Agent {
         ]);
         self.publish(device.find(inner.find));
         self.publish(device.dnd(inner.dnd));
+        if let Some(status) = &inner.phone_status {
+            self.publish(device.battery(status));
+        }
         self.publish_auto_location(&inner);
     }
 
@@ -381,6 +385,10 @@ impl Agent {
             Update::Dnd(dnd) => {
                 inner.dnd = dnd;
                 self.publish(device.dnd(dnd));
+            }
+            Update::PhoneStatus(status) => {
+                self.publish(device.battery(&status));
+                inner.phone_status = Some(status);
             }
             Update::Location(Some(fix)) => self.publish([device.location(fix)]),
             Update::Posted(notification) => {

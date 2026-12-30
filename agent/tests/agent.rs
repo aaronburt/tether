@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tether_agent::{Access, Agent, Publish, Stage, Store, app};
 use tether_core::{
     CallEntry, CallKind, DndState, FindState, LinkState, LocationFix, Notification, PhoneChannel,
-    Secret, SetupKey, Step, generate_phone_keys,
+    PhoneNetwork, PhoneStatus, PowerState, Secret, SetupKey, Step, generate_phone_keys,
 };
 use tether_link::Timing;
 use tether_relay::{Limits, Relay};
@@ -208,6 +208,8 @@ async fn a_setup_key_leads_to_a_device_that_works_both_ways() {
     for component in [
         "notification",
         "call",
+        "battery",
+        "charging",
         "ringer",
         "locate",
         "location",
@@ -350,6 +352,62 @@ async fn a_saved_pairing_returns_after_a_restart() {
     drop(agent);
     let (reopened, _queued) = open(&data);
     assert_eq!(reopened.device(), before);
+}
+
+async fn battery(queued: &mut mpsc::Receiver<Publish>) -> [String; 2] {
+    let level = published(queued, "/battery/level").await;
+    let charging = published(queued, "/battery/charging").await;
+    assert!(level.retain && charging.retain);
+    [level.payload, charging.payload]
+}
+
+#[tokio::test]
+async fn the_battery_reaches_home_assistant_and_outlasts_the_link() {
+    let (relay_data, data) = (Scratch::new(), Scratch::new());
+    let key = relay(&relay_data).await.key();
+    let (agent, mut queued) = open(&data);
+    agent.set_up(&key).await.unwrap();
+    let Stage::NeedsPhone { code } = agent.overview().stage else {
+        panic!("no pairing code");
+    };
+    agent.announce();
+    while let Ok(publication) = queued.try_recv() {
+        assert!(!publication.topic.contains("/battery/"));
+    }
+
+    let mut phone = Phone::connect(code).await;
+    phone
+        .until(Step::Named {
+            name: "Home Assistant".into(),
+        })
+        .await;
+    phone
+        .until(Step::Changed {
+            state: LinkState::Secured,
+        })
+        .await;
+    for (level, power, wanted) in [
+        (Some(64), PowerState::OnBattery, ["64", "OFF"]),
+        (Some(64), PowerState::Charging, ["64", "ON"]),
+        (Some(100), PowerState::Full, ["100", "ON"]),
+        (Some(80), PowerState::NotCharging, ["80", "OFF"]),
+        (None, PowerState::Unknown, ["None", "None"]),
+        (Some(0), PowerState::Charging, ["0", "ON"]),
+    ] {
+        let steps = phone.channel.set_phone_status(PhoneStatus {
+            name: "Private name".into(),
+            battery: level,
+            power,
+            network: PhoneNetwork::Wifi,
+        });
+        phone.perform(steps).await;
+        assert_eq!(battery(&mut queued).await, wanted);
+    }
+
+    drop(phone);
+    while published(&mut queued, "/phone").await.payload != "offline" {}
+    agent.announce();
+    assert_eq!(battery(&mut queued).await, ["0", "ON"]);
 }
 
 async fn status(address: SocketAddr, request: String) -> u16 {
