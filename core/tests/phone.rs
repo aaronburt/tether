@@ -1151,8 +1151,27 @@ fn receipts(messages: &[Message]) -> Vec<bool> {
         .collect()
 }
 
+const OLDER_DESKTOPS_KNOW: [&str; 16] = [
+    "icons",
+    "calls",
+    "colors",
+    "phone-status",
+    "dismiss",
+    "notification-pull",
+    "reply",
+    "ring",
+    "location",
+    "media",
+    "dnd",
+    "screen",
+    "screen-control",
+    "share-text",
+    "photos",
+    "call-control",
+];
+
 #[test]
-fn the_hello_still_fits_an_older_desktop() {
+fn the_first_hello_still_fits_an_older_desktop() {
     let (desktop, code, channel) = setup();
     let greeting = channel.received_text(PRESENT.into());
     let (pending, reply) =
@@ -1162,8 +1181,58 @@ fn the_hello_still_fits_an_older_desktop() {
     let Message::Hello { features, .. } = hello else {
         panic!("expected a hello");
     };
-    assert!(features.contains(&SHARE_TEXT.to_string()));
-    assert!(features.len() <= 16);
+    assert_eq!(features, OLDER_DESKTOPS_KNOW);
+}
+
+#[test]
+fn names_past_the_sixteenth_go_into_another_hello() {
+    let mut names = OLDER_DESKTOPS_KNOW.to_vec();
+    let split = |names: &[&str]| -> Vec<Vec<String>> {
+        Message::hellos(names)
+            .unwrap()
+            .into_iter()
+            .map(|hello| match hello {
+                Message::Hello { features, .. } => features,
+                other => panic!("not a hello: {other:?}"),
+            })
+            .collect()
+    };
+    assert_eq!(split(&[]), vec![Vec::<String>::new()]);
+    assert_eq!(split(&names), vec![OLDER_DESKTOPS_KNOW.to_vec()]);
+    names.extend(["later", "latest"]);
+    assert_eq!(
+        split(&names),
+        vec![OLDER_DESKTOPS_KNOW.to_vec(), vec!["later", "latest"]]
+    );
+}
+
+#[test]
+fn a_later_welcome_adds_to_what_was_agreed_and_repeats_nothing() {
+    let (desktop, code, channel) = setup();
+    channel.set_colors(vec![1]);
+    channel.set_text_receive(true);
+    let mut session = secured(&desktop, &code, &channel);
+    let mut welcome = |names: &[&str]| {
+        let names = names.iter().map(ToString::to_string).collect();
+        let frame = session.send(&Message::welcome(names).unwrap()).unwrap();
+        let answer = channel.received_frame(frame);
+        received(&mut session, &answer)
+    };
+    assert!(matches!(
+        welcome(&[COLORS]).as_slice(),
+        [Message::PhoneColors { .. }]
+    ));
+    assert!(matches!(
+        welcome(&[SHARE_TEXT, COLORS, "unknown"]).as_slice(),
+        [Message::TextState { receive: true, .. }]
+    ));
+    assert!(welcome(&[]).is_empty());
+    assert_eq!(channel.set_colors(vec![2]).len(), 1);
+    assert_eq!(channel.share_text(1, "hello".into()).len(), 1);
+
+    secured(&desktop, &code, &channel);
+    assert!(channel.set_colors(vec![3]).is_empty());
+    assert!(channel.share_text(2, "hello".into()).is_empty());
 }
 
 #[test]

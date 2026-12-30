@@ -657,10 +657,13 @@ impl RawPhone {
         (Self { socket, session }, welcome)
     }
 
-    async fn deliver(&mut self, message: &Message) {
+    async fn send(&mut self, message: &Message) {
         let sealed = self.session.send(message).unwrap();
         self.socket.send(Frame::binary(sealed)).await.unwrap();
-        let ack = loop {
+    }
+
+    async fn receive(&mut self) -> Message {
+        loop {
             if let Frame::Binary(frame) = timeout(WAIT, self.socket.next())
                 .await
                 .unwrap()
@@ -669,7 +672,12 @@ impl RawPhone {
             {
                 break self.session.receive(&frame).unwrap();
             }
-        };
+        }
+    }
+
+    async fn deliver(&mut self, message: &Message) {
+        self.send(message).await;
+        let ack = self.receive().await;
         assert!(matches!(ack, Message::Ack { of, .. } if of == *message.id()));
     }
 }
@@ -725,6 +733,75 @@ async fn desktop_negotiates_mutual_features_and_dedupes_resent_calls() {
     let second = Message::call_logged(second_entry.clone()).unwrap();
     phone.deliver(&second).await;
     assert_eq!(desktop.call().await, second_entry);
+}
+
+#[tokio::test]
+async fn a_later_hello_adds_features_and_keeps_the_earlier_ones() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![CALLS.into()]).await;
+    assert!(matches!(welcome, Message::Welcome { features, .. } if features == [CALLS]));
+
+    let later = Message::hello(vec![DND.into(), CALLS.into(), "unknown".into()]).unwrap();
+    phone.send(&later).await;
+    let welcome = phone.receive().await;
+    assert!(matches!(welcome, Message::Welcome { features, .. } if features == [DND]));
+
+    phone.send(&later).await;
+    let entry = call_entry("1", "555-0101", "Pat", CallKind::Incoming);
+    phone
+        .deliver(&Message::call_logged(entry.clone()).unwrap())
+        .await;
+    assert_eq!(desktop.call().await, entry);
+
+    let state = DndState {
+        available: true,
+        on: false,
+        can_turn_off: false,
+    };
+    phone.send(&Message::dnd_state(state).unwrap()).await;
+    loop {
+        if let Update::Dnd(received) = desktop.next().await {
+            assert_eq!(received, state);
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn features_from_a_later_hello_do_not_carry_over_to_the_next_connection() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = Running::start(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let state = DndState {
+        available: true,
+        on: true,
+        can_turn_off: true,
+    };
+    let (mut phone, _) = RawPhone::connect(&pairing, &keys, vec![CALLS.into()]).await;
+    phone.send(&Message::hello(vec![DND.into()]).unwrap()).await;
+    assert!(matches!(phone.receive().await, Message::Welcome { .. }));
+    drop(phone);
+
+    let (mut phone, _) = RawPhone::connect(&pairing, &keys, vec![CALLS.into()]).await;
+    phone.send(&Message::dnd_state(state).unwrap()).await;
+    let entry = call_entry("1", "555-0101", "Pat", CallKind::Incoming);
+    phone
+        .deliver(&Message::call_logged(entry.clone()).unwrap())
+        .await;
+    loop {
+        match desktop.next().await {
+            Update::Dnd(state) => panic!("not agreed on this connection: {state:?}"),
+            Update::Call(received) => {
+                assert_eq!(received, entry);
+                break;
+            }
+            _ => {}
+        }
+    }
 }
 
 #[tokio::test]
