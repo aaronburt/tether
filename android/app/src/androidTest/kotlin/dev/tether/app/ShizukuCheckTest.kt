@@ -32,7 +32,7 @@ class ShizukuCheckTest {
             find(By.text("Show them")).click()
             find(By.textStartsWith("Allow all the time")).also { picture("shizuku-prompt") }.click()
             waitFor("allowed") { SensitiveAccess.allowed(app) }
-            find(By.textStartsWith("Sign-in codes and other hidden text"))
+            find(By.textStartsWith("On. Sign-in codes"))
             picture("shizuku-on")
             row().click()
             waitFor("removed") { !SensitiveAccess.allowed(app) }
@@ -45,8 +45,11 @@ class ShizukuCheckTest {
         val low = device.displayHeight * 7 / 10
         repeat(8) {
             val found = device.wait(Until.findObject(By.text("Show sensitive notifications")), 500)
-            if (found != null && found.visibleBounds.bottom <= low) return found
-            device.swipe(middle, low, middle, device.displayHeight * 4 / 10, 40)
+            if (found != null && found.visibleBounds.bottom <= low) {
+                Thread.sleep(2000)
+                return find(By.text("Show sensitive notifications"))
+            }
+            device.swipe(middle, low, middle, device.displayHeight * 4 / 10, 100)
             device.waitForIdle()
         }
         return find(By.text("Show sensitive notifications"))
