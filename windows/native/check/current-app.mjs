@@ -19,7 +19,7 @@ async function open() {
 }
 
 const page = await open();
-await page.waitForFunction(() => document.getElementById("detail").textContent === "Connected · Encrypted", null, { timeout: 60000 });
+await page.waitForFunction(() => document.getElementById("detail")?.textContent === "Connected · Encrypted", null, { timeout: 60000 });
 if (!(await page.isChecked("#mute-popups"))) throw new Error("the current app lost the setting that mutes pop-ups");
 if (!(await page.isChecked("#autostart"))) throw new Error("the current app no longer starts with Windows");
 await page.screenshot({ path: picture });
