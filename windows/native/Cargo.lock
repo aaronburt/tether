@@ -2195,6 +2195,7 @@ dependencies = [
  "getrandom 0.4.4",
  "serde",
  "serde_json",
+ "sha2",
  "snow",
  "thiserror",
  "uniffi",
@@ -2225,6 +2226,7 @@ dependencies = [
  "tether-core",
  "tether-native-engine",
  "windows",
+ "windows-pickers",
  "windows-reactor",
  "windows-reactor-setup",
  "windows-sys 0.61.2",
@@ -3003,6 +3005,15 @@ checksum = "6e2e40844ac143cdb44aead537bbf727de9b044e107a0f1220392177d15b0f26"
 dependencies = [
  "windows-core 0.62.2",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-pickers"
+version = "0.101.0"
+dependencies = [
+ "windows-core 0.101.0",
+ "windows-reactor",
+ "windows-window",
 ]
 
 [[package]]

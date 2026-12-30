@@ -96,6 +96,28 @@ function Press-Part($Window, $Id) {
     Start-Sleep -Milliseconds 600
 }
 
+function Get-Downloads {
+    (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path
+}
+
+function Choose-File($Window, $Path) {
+    $picker = Find-Part $Window '=Send files to your phone' 10
+    $id = [Windows.Automation.AutomationElement]::AutomationIdProperty
+    $kind = [Windows.Automation.AutomationElement]::ControlTypeProperty
+    $find = {
+        param($name, $type)
+        $picker.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new(
+            [Windows.Automation.PropertyCondition]::new($id, $name),
+            [Windows.Automation.PropertyCondition]::new($kind, $type)))
+    }
+    $name = & $find '1148' ([Windows.Automation.ControlType]::Edit)
+    $name.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
+    Start-Sleep -Milliseconds 400
+    $button = & $find '1' ([Windows.Automation.ControlType]::Button)
+    if (-not $button) { $button = & $find '1' ([Windows.Automation.ControlType]::SplitButton) }
+    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
 function Write-Part($Window, $Id, $Text) {
     $part = Find-Part $Window $Id
     $part.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Text)
