@@ -14,6 +14,8 @@ const CONNECT: Duration = Duration::from_secs(15);
 pub enum Incoming {
     Event(RelayEvent),
     Frame(Vec<u8>),
+    Ping,
+    Pong(u64),
     Alive,
 }
 
@@ -39,6 +41,13 @@ impl Socket {
         self.0.send(Frame::binary(frame)).await.map_err(network)
     }
 
+    pub async fn ping(&mut self, sequence: u64) -> Result<(), LinkError> {
+        self.0
+            .send(Frame::Ping(sequence.to_be_bytes().to_vec().into()))
+            .await
+            .map_err(network)
+    }
+
     pub async fn next(&mut self, silence: Duration) -> Result<Incoming, LinkError> {
         let message = timeout(silence, self.0.next())
             .await
@@ -52,6 +61,11 @@ impl Socket {
                 Err(_) => Err(LinkError::Protocol),
             },
             Frame::Binary(frame) => Ok(Incoming::Frame(frame.to_vec())),
+            Frame::Ping(_) => Ok(Incoming::Ping),
+            Frame::Pong(bytes) => Ok(match bytes[..].try_into() {
+                Ok(id) => Incoming::Pong(u64::from_be_bytes(id)),
+                Err(_) => Incoming::Alive,
+            }),
             Frame::Close(_) => Err(network("the connection closed")),
             _ => Ok(Incoming::Alive),
         }
@@ -61,7 +75,7 @@ impl Socket {
         loop {
             match self.next(CONNECT).await? {
                 Incoming::Event(event) => return Ok(event),
-                Incoming::Alive => {}
+                Incoming::Alive | Incoming::Ping | Incoming::Pong(_) => {}
                 Incoming::Frame(_) => return Err(LinkError::Protocol),
             }
         }

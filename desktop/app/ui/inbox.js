@@ -68,14 +68,14 @@ function notificationRow(notification, grouped = false) {
   const { app, title, text, time } = notification;
   const row = element("li", "notification", "");
   const meta = element("div", "meta", "");
-  if (title) meta.append(element("strong", "", title));
+  if (title && !view.preferences.privacy) meta.append(element("strong", "", title));
   if (!grouped) {
     row.append(picture(app));
     meta.append(element("span", "app", app));
   }
   meta.append(element("time", "", when(time)));
   const body = element("div", "message", "");
-  body.append(meta, element("div", "text", text));
+  body.append(meta, element("div", "text", view.preferences.privacy ? "Content hidden" : text));
   const clear = actionButton("Dismiss on PC and phone", "close", () => dismiss([notification]));
   clear.disabled = !view.can_clear;
   const actions = element("div", "row-actions", "");
@@ -207,6 +207,18 @@ function showSync() {
 
 function renderInbox() {
   showSync();
+  const privacy = Boolean(view.preferences.privacy);
+  byId("privacy").setAttribute("aria-pressed", String(privacy));
+  byId("privacy-on").hidden = !privacy;
+  byId("privacy").title = privacy ? "Show message previews, caller details and media" : "Hide message previews, caller details and media";
+  for (const id of ["search", "call-search"]) {
+    const field = byId(id);
+    if (privacy) field.value = "";
+    field.disabled = privacy;
+    field.dataset.placeholder ??= field.placeholder;
+    field.placeholder = privacy ? "Privacy mode on" : field.dataset.placeholder;
+    field.title = privacy ? "Search is paused in privacy mode" : field.getAttribute("aria-label") + " (Ctrl+F)";
+  }
   if (!view.paired) {
     collapsedApps.clear();
     byId("app-menu").hidePopover();

@@ -18,11 +18,15 @@ class NotificationForwarder : NotificationListenerService() {
 
     override fun onListenerConnected() {
         app.links.notificationForwarder = this
+        app.links.refreshMedia()
         if (app.links.store.load().getOrNull()?.isNotEmpty() == true) LinkService.refresh(this)
     }
 
     override fun onListenerDisconnected() {
-        if (app.links.notificationForwarder === this) app.links.notificationForwarder = null
+        if (app.links.notificationForwarder === this) {
+            app.links.notificationForwarder = null
+            app.links.refreshMedia()
+        }
         shown.clear()
         pulled.clear()
     }

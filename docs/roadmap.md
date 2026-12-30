@@ -15,7 +15,10 @@ until the current one passes.
 | 5 | Screen sharing | A viewer at the desktop can watch the phone screen when the user allows it |
 | 6 | File transfer | A large file survives a dropped connection |
 
-Later, not yet ordered: SMS, media controls, two-factor codes
+The owner also requested optional media controls for the paired desktop.
+They use Android's existing notification access.
+
+Later, not yet ordered: SMS, two-factor codes
 through Shizuku and a Linux desktop build.
 
 A phone may also pair with services. The first is the

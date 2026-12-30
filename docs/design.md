@@ -96,6 +96,12 @@ Failed connections are retried with a delay that doubles up to 60 seconds.
 (during claim, leave and join) travels in plaintext JSON. Android keeps `usesCleartextTraffic` enabled so LAN and development
 `ws://` relays continue to work.
 
+Windows measures relay latency with a WebSocket ping after joining and
+on relay heartbeats, at least 15 seconds apart. The payload is an eight-byte
+sequence number. Only the matching pong updates the PC-to-relay round trip.
+Link uptime starts with the encrypted session. Notification access reflects
+the latest notification refresh result.
+
 ## Messages
 
 JSON inside the encrypted frame, one message per frame, within Noise's
@@ -120,6 +126,8 @@ fields are rejected, and each side may send only its own types.
 | `phone.ring` | Desktop to phone | `ring` (start or stop) |
 | `phone.locate` | Desktop to phone | |
 | `phone.location` | Phone to desktop | `of`, `fix` (`latitude_e7`, `longitude_e7`, `accuracy`, `time`) or `null` |
+| `media.state` | Phone to desktop | `state` (current player or `null`) |
+| `media.control` | Desktop to phone | `session`, `action` |
 | `dnd.set` | Desktop to phone | `on` (boolean) |
 | `dnd.state` | Phone to desktop | `available`, `on`, `can_turn_off` (booleans) |
 | `screen.start` | Desktop to phone | |
@@ -173,6 +181,27 @@ continue to use version 1 without it.
 Android reports its default network's transport. If a VPN also reports an
 underlying Wi-Fi, mobile or Ethernet transport, the phone prefers that
 transport. The status excludes network names, carrier names and addresses.
+
+When both peers negotiate `"media"`, Android can send the current playing or
+paused session. **Allow media controls** starts off. Turning it on uses the
+existing notification listener access for all players, independently of the
+notification app list. Each compatible paired PC gets the latest state after
+connecting and on changes. Turning the switch off, losing access or losing the
+player clears the state with `null`. The desktop also clears it on disconnect.
+The Home Assistant agent never requests this feature.
+
+The state contains a nonzero 32-bit unsigned `session` identifier, a nonblank
+`app` label (up to 256 bytes), `title` and `artist` (up to 1,024 bytes each),
+`playing` (boolean), optional `artwork` (base64 PNG, at most 32 KiB decoded)
+and a list of distinct supported `actions`. Artwork comes from Android's
+in-memory metadata. Neither end fetches an artwork URL.
+
+A command targets the advertised session and names one supported action from
+`play`, `pause`, `previous`, `next`, `volume_down` and `volume_up`. The phone
+changes the identifier when the selected player changes or sharing restarts.
+Both peers check the target and supported action. Android checks the opt-in,
+listener access and current player again before dispatch. Neither media
+message enters the acknowledgement or retry queue.
 
 Peers that negotiate `"notification-pull"` can restore the desktop list on
 connect, on reload or with **Refresh notifications**. Android reads notifications that are

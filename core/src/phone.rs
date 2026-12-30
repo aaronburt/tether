@@ -7,10 +7,10 @@ use crate::{
     CALLS, COLORS, CallEntry, ClientRequest, DISMISS, DND, DndState, Error, FindState, ICONS,
     Initiator, KeyPair, LOCATION, LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON,
     MAX_NOTIFICATIONS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION,
-    MAX_SCREEN_FRAME_BYTES, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification,
-    NotificationRef, PHONE_STATUS, PROTOCOL_VERSION, PairingCode, PhoneStatus, PublicKey, RING,
-    Refusal, RelayEvent, Role, SCREEN, SCREEN_CONTROL, ScreenControl, ScreenFrameChunk,
-    ScreenState, ScreenStatus, Secret, Session,
+    MAX_SCREEN_FRAME_BYTES, MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX,
+    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PROTOCOL_VERSION, PairingCode,
+    PhoneStatus, PublicKey, RING, Refusal, RelayEvent, Role, SCREEN, SCREEN_CONTROL, ScreenControl,
+    ScreenFrameChunk, ScreenState, ScreenStatus, Secret, Session,
     message::{JPEG_SOI, MAX_KEY},
 };
 
@@ -43,6 +43,7 @@ pub enum Step {
     PullNotifications { request: String },
     Ring { ring: bool },
     Locate { request: String },
+    MediaControl { session: u32, action: MediaAction },
     SetDnd { on: bool },
     StartScreen,
     StopScreen,
@@ -103,6 +104,8 @@ struct State {
     desktop_can_ring: bool,
     desktop_can_locate: bool,
     location_request: Option<MessageId>,
+    media: Option<MediaState>,
+    desktop_can_control_media: bool,
     dnd: DndState,
     desktop_can_dnd: bool,
     screen: ScreenState,
@@ -170,6 +173,12 @@ fn dnd_frame(session: &mut Session, state: DndState) -> Option<Step> {
     Some(Step::Send { frame })
 }
 
+fn media_frame(session: &mut Session, state: Option<MediaState>) -> Option<Step> {
+    let message = Message::media_state(state).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
 fn screen_state_frame(session: &mut Session, state: ScreenState) -> Option<Step> {
     let message = Message::screen_state(state).ok()?;
     let frame = session.send(&message).ok()?;
@@ -202,6 +211,7 @@ fn secure(
         NOTIFICATION_PULL.into(),
         RING.into(),
         LOCATION.into(),
+        MEDIA.into(),
         DND.into(),
         SCREEN.into(),
         SCREEN_CONTROL.into(),
@@ -271,6 +281,8 @@ impl PhoneChannel {
                 desktop_can_ring: false,
                 desktop_can_locate: false,
                 location_request: None,
+                media: None,
+                desktop_can_control_media: false,
                 dnd: DndState::default(),
                 desktop_can_dnd: false,
                 screen: ScreenState::default(),
@@ -336,6 +348,7 @@ impl PhoneChannel {
                     state.desktop_can_ring = false;
                     state.desktop_can_locate = false;
                     state.location_request = None;
+                    state.desktop_can_control_media = false;
                     state.desktop_can_dnd = false;
                     state.desktop_shows_screen = false;
                     state.desktop_controls_screen = false;
@@ -378,6 +391,26 @@ impl PhoneChannel {
                     };
                     state.link = Link::Secured(session);
                     steps
+                }
+                Ok(Message::MediaControl {
+                    session: target,
+                    action,
+                    ..
+                }) => {
+                    state.link = Link::Secured(session);
+                    if state.desktop_can_control_media
+                        && state
+                            .media
+                            .as_ref()
+                            .is_some_and(|m| m.permits(target, action))
+                    {
+                        vec![Step::MediaControl {
+                            session: target,
+                            action,
+                        }]
+                    } else {
+                        Vec::new()
+                    }
                 }
                 Ok(Message::DndSet { on, .. }) if state.desktop_can_dnd => {
                     state.link = Link::Secured(session);
@@ -430,6 +463,8 @@ impl PhoneChannel {
                         desktop_can_ring,
                         desktop_can_locate,
                         dnd,
+                        media,
+                        desktop_can_control_media,
                         desktop_can_dnd,
                         screen,
                         desktop_shows_screen,
@@ -438,6 +473,7 @@ impl PhoneChannel {
                     } = &mut *state;
                     *desktop_can_ring = features.iter().any(|feature| feature == RING);
                     *desktop_can_locate = features.iter().any(|feature| feature == LOCATION);
+                    *desktop_can_control_media = features.iter().any(|feature| feature == MEDIA);
                     *desktop_can_dnd = features.iter().any(|feature| feature == DND);
                     *desktop_shows_screen = features.iter().any(|feature| feature == SCREEN);
                     *desktop_controls_screen = *desktop_shows_screen
@@ -470,6 +506,9 @@ impl PhoneChannel {
                     }
                     if *desktop_can_ring || *desktop_can_locate {
                         steps.extend(find_frame(&mut session, *find));
+                    }
+                    if *desktop_can_control_media && media.is_some() {
+                        steps.extend(media_frame(&mut session, media.clone()));
                     }
                     if *desktop_can_dnd {
                         steps.extend(dnd_frame(&mut session, *dnd));
@@ -562,6 +601,20 @@ impl PhoneChannel {
         let wanted = state.desktop_can_ring || state.desktop_can_locate;
         match &mut state.link {
             Link::Secured(session) if wanted => find_frame(session, find).into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn set_media(&self, state: Option<MediaState>) -> Vec<Step> {
+        let media = state.map(MediaState::fit).filter(MediaState::is_valid);
+        let mut state = self.state();
+        if state.media == media {
+            return Vec::new();
+        }
+        state.media = media.clone();
+        let wanted = state.desktop_can_control_media;
+        match &mut state.link {
+            Link::Secured(session) if wanted => media_frame(session, media).into_iter().collect(),
             _ => Vec::new(),
         }
     }

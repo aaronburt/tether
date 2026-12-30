@@ -110,6 +110,7 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
     }
     val dndEnabled = allowDnd && access.dndAccess
     val dndDenied = askedDndAt >= 0 && resumed > askedDndAt && !access.dndAccess
+    var allowMedia by remember { mutableStateOf(app.choices.allowMedia) }
     var allowScreen by remember { mutableStateOf(app.choices.allowScreen) }
     var sharingLive by remember { mutableStateOf(ScreenShareService.active) }
     LaunchedEffect(resumed) {
@@ -333,6 +334,16 @@ fun HomeScreen(app: TetherApp, resumed: Int, access: Access, chooseApps: () -> U
                         askedDndAt = -1
                         LinkService.refresh(context)
                     }
+                },
+            )
+            SwitchRow(
+                title = "Allow media controls",
+                summary = "Share track details and artwork from any player. Paired PCs can control playback and volume",
+                enabled = allowMedia,
+                onToggle = { enabled ->
+                    app.choices.allowMedia = enabled
+                    allowMedia = enabled
+                    app.links.refreshMedia()
                 },
             )
             SwitchRow(

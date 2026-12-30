@@ -128,7 +128,7 @@ function callItem(call) {
   badge.append(svgIcon(CALL_ICON[kind], 18));
   const meta = element("div", "meta", "");
   meta.append(
-    element("strong", "", call.name || call.number || "Unknown number"),
+    element("strong", "", view.preferences.privacy ? "Caller hidden" : call.name || call.number || "Unknown number"),
     element("span", `app${kind === "missed" ? " missed" : ""}`, CALL_KIND[kind]),
     element("time", "", when(call.time)),
   );
@@ -136,7 +136,7 @@ function callItem(call) {
   if (length) meta.append(element("span", "duration", length));
   const body = document.createElement("div");
   body.append(meta);
-  if (call.name && call.number) body.append(element("div", "call-number", call.number));
+  if (!view.preferences.privacy && call.name && call.number) body.append(element("div", "call-number", call.number));
   row.append(badge, body);
   return row;
 }
@@ -147,6 +147,38 @@ function detail() {
   if (view.link === "connecting") return "Reaching your relay";
   return view.detail;
 }
+
+function showMedia() {
+  const media = view.paired && view.link === "secured" && !view.preferences.privacy ? view.media : null;
+  byId("media").hidden = !media;
+  const title = media?.title || media?.app || "";
+  byId("track-title").textContent = title;
+  const subtitle = [media?.artist, media?.title && media.app].filter(Boolean).join(" · ");
+  byId("track-artist").textContent = subtitle;
+  byId("media").title = [title, subtitle].filter(Boolean).join(" · ");
+  const art = byId("artwork");
+  art.hidden = !media?.artwork;
+  if (!media?.artwork) art.removeAttribute("src");
+  else {
+    const src = "data:image/png;base64," + media.artwork;
+    if (art.getAttribute("src") !== src) art.src = src;
+  }
+  const playback = byId("playback");
+  playback.dataset.action = media?.playing ? "pause" : "play";
+  playback.setAttribute("aria-label", media?.playing ? "Pause" : "Play");
+  byId("playback-icon").setAttribute("href", "#i-" + playback.dataset.action);
+  for (const button of document.querySelectorAll("#media button")) {
+    button.disabled = !media?.actions.includes(button.dataset.action);
+    button.title = button.getAttribute("aria-label");
+  }
+}
+
+byId("artwork").addEventListener("error", (event) => { event.target.hidden = true; });
+byId("media").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button || button.disabled || !view.media || byId("media").hidden) return;
+  command("media_control", { session: view.media.session, action: button.dataset.action });
+});
 
 function showPhoneStatus() {
   const phone = view.paired && view.link === "secured" ? view.phone_status : null;
@@ -184,6 +216,49 @@ function showPhoneStatus() {
   byId("network-type").textContent = phone ? network : "";
   const icon = phone?.network === "wifi" || phone?.network === "mobile" ? phone.network : "network";
   byId("network-icon").setAttribute("href", "#i-" + icon);
+}
+
+let uptimeStart = null;
+let uptimeTimer = null;
+
+function showUptime() {
+  const elapsed = (performance.now() - uptimeStart) / 1000;
+  byId("phone-uptime").textContent = uptimeStart == null ? "—" : callDuration(elapsed) || "0:00";
+}
+
+function showLatency() {
+  const ms = view.relay_latency_ms;
+  byId("relay-latency").textContent = ms == null ? "—" : ms === 0 ? "<1 ms" : ms + " ms";
+}
+
+function showDiagnostics() {
+  const connected = view.link === "secured";
+  showLatency();
+  showUptime();
+  if (connected && uptimeTimer == null) uptimeTimer = setInterval(showUptime, 1000);
+  const last = byId("last-sync");
+  last.textContent = view.last_sync ? when(view.last_sync) : "None yet";
+  last.title = view.last_sync ? new Date(view.last_sync).toLocaleString() : "";
+
+  const access = byId("notification-access");
+  const states = {
+    syncing: "Checking notification access…",
+    synced: "Notification access confirmed at last sync.",
+    unavailable: "Open Tether on your phone and check notification access.",
+    timed_out: "Your phone didn't respond. Try refreshing notifications.",
+    unsupported: "Update Tether on your phone to check notification access.",
+  };
+  access.textContent = connected ? states[view.sync] : "Connect your phone to check access.";
+  access.classList.toggle("warning", connected && ["unavailable", "timed_out"].includes(view.sync));
+  byId("check-access").disabled = !connected || ["syncing", "unsupported"].includes(view.sync);
+  const unavailable = [
+    !view.find.can_locate && "location",
+    !view.dnd.available && "Do not disturb",
+    !view.screen?.allowed && "screen sharing",
+  ].filter(Boolean);
+  byId("phone-access").textContent = connected && unavailable.length
+    ? "Off or unavailable on your phone — " + unavailable.join(", ") + "."
+    : "";
 }
 
 function relayState() {
@@ -286,6 +361,11 @@ function show() {
   byId("avatar").parentElement.classList.toggle("current", onSettings);
   updateBadges();
   if (screen === "find-view") showFind();
+  if (screen !== "settings" || view.link !== "secured") {
+    clearInterval(uptimeTimer);
+    uptimeTimer = null;
+  }
+  if (screen === "settings") showDiagnostics();
   viewer.render();
 }
 
@@ -316,6 +396,7 @@ function paint(colors) {
 
 function render(next) {
   view = next;
+  uptimeStart = view.link === "secured" && view.uptime_ms != null ? performance.now() - view.uptime_ms : null;
   if (!view.set_up) {
     section = "home";
     lastSection = "home";
@@ -334,6 +415,7 @@ function render(next) {
   byId("nav-home-label").textContent = view.qr ? "Pair your phone" : "Notifications";
   byId("nav-home-icon").setAttribute("href", view.qr ? "#i-phone" : "#i-bell");
   showPhoneStatus();
+  showMedia();
 
   const source = view.qr ? `data:image/svg+xml,${encodeURIComponent(view.qr)}` : "";
   if (byId("qr").getAttribute("src") !== source) byId("qr").setAttribute("src", source);
@@ -355,11 +437,21 @@ function render(next) {
   byId("relay").textContent = view.relay ?? "";
   byId("relay-warning").hidden = !(view.relay ?? "").toLowerCase().startsWith("ws://");
   byId("mute-popups").checked = Boolean(view.preferences.muted);
+  showPhoneAlerts();
   byId("pause-note").hidden = !view.paused;
   byId("autostart").checked = Boolean(view.autostart);
   showDnd();
   byId("version").textContent = `Tether ${view.version}`;
   show();
+}
+
+function showPhoneAlerts() {
+  const alerts = view.preferences.alerts;
+  byId("alert-low").checked = Boolean(alerts?.low);
+  byId("alert-charged").checked = Boolean(alerts?.charged);
+  byId("alert-full").checked = Boolean(alerts?.full);
+  byId("disconnect-delay").value = String(alerts?.disconnect_minutes ?? 0);
+  byId("alerts-muted").hidden = !view.preferences.muted && !view.paused;
 }
 
 function showDnd() {
@@ -466,6 +558,34 @@ byId("check-updates").addEventListener("click", checkForUpdates);
 for (const control of document.querySelectorAll('input[type="checkbox"][switch]')) {
   if (!("switch" in HTMLInputElement.prototype)) control.setAttribute("role", "switch");
 }
+byId("privacy").addEventListener("click", async () => {
+  const button = byId("privacy");
+  button.disabled = true;
+  try {
+    await command("set_privacy", { enabled: !view.preferences.privacy });
+  } finally {
+    button.disabled = false;
+  }
+});
+byId("phone-alerts").addEventListener("change", async () => {
+  const controls = document.querySelectorAll("#phone-alerts input, #phone-alerts select");
+  const alerts = {
+    low: byId("alert-low").checked,
+    charged: byId("alert-charged").checked,
+    full: byId("alert-full").checked,
+    disconnect_minutes: Number(byId("disconnect-delay").value),
+  };
+  for (const control of controls) control.disabled = true;
+  report();
+  try {
+    await invoke("set_phone_alerts", { alerts });
+  } catch (error) {
+    showPhoneAlerts();
+    report(String(error));
+  } finally {
+    for (const control of controls) control.disabled = false;
+  }
+});
 byId("mute-popups").addEventListener("change", async (event) => {
   const toggle = event.currentTarget;
   const next = toggle.checked;
@@ -532,6 +652,12 @@ document.addEventListener("contextmenu", (event) => {
 });
 
 listen("screen-frame", (event) => viewer.frame(event.payload));
+byId("check-access").addEventListener("click", () => command("refresh_notifications"));
+listen("relay-latency", (event) => {
+  if (view?.link !== "secured" && view?.link !== "waiting") return;
+  view.relay_latency_ms = event.payload;
+  showLatency();
+});
 listen("state", (event) => render(event.payload))
   .then(() => invoke("view"))
   .then(render)

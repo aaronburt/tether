@@ -46,6 +46,7 @@ class LinkService : Service() {
             links.phoneStatus.stop()
             stopWatchingDnd()
             links.allowDnd(false)
+            links.media.stop()
             links.allowScreen(false, false)
             stopSelf()
             return START_NOT_STICKY
@@ -53,6 +54,7 @@ class LinkService : Service() {
         syncCalls()
         links.allowFinding(choices.ringPhone, choices.shareLocation && hasLocationAccess(this))
         links.allowDnd(choices.allowDnd)
+        links.refreshMedia()
         links.allowScreen(choices.allowScreen, choices.allowScreenControl)
         watchDnd()
         watchColors()
@@ -66,6 +68,7 @@ class LinkService : Service() {
         links.phoneStatus.stop()
         stopWatchingDnd()
         links.allowScreen(false, false)
+        links.media.stop()
         worker.shutdown()
         links.stop()
         super.onDestroy()

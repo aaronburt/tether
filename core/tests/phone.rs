@@ -463,6 +463,85 @@ fn local_phone_names_are_cleaned_and_truncated_on_character_boundaries() {
     }
 }
 
+#[test]
+fn media_requires_negotiation_a_current_session_and_a_supported_action() {
+    use tether_core::{MEDIA, MediaAction, MediaState};
+
+    let (desktop, code, channel) = setup();
+    let state = MediaState {
+        session: 5,
+        title: "Track".into(),
+        artist: "Artist".into(),
+        app: "Player".into(),
+        playing: true,
+        actions: vec![MediaAction::Pause],
+        artwork: None,
+    };
+    assert!(channel.set_media(Some(state.clone())).is_empty());
+    for negotiate in [true, false, true] {
+        let mut session = secured(&desktop, &code, &channel);
+        let pause = Message::media_control(5, MediaAction::Pause).unwrap();
+        assert!(
+            channel
+                .received_frame(session.send(&pause).unwrap())
+                .is_empty()
+        );
+        let welcome = Message::welcome(if negotiate {
+            vec![MEDIA.into()]
+        } else {
+            vec![DND.into()]
+        })
+        .unwrap();
+        let steps = channel.received_frame(session.send(&welcome).unwrap());
+        let messages = received(&mut session, &steps);
+        if !negotiate {
+            assert!(
+                !messages
+                    .iter()
+                    .any(|m| matches!(m, Message::MediaState { .. }))
+            );
+            assert!(
+                channel
+                    .received_frame(session.send(&pause).unwrap())
+                    .is_empty()
+            );
+            continue;
+        }
+        assert!(
+            matches!(messages.as_slice(),[Message::MediaState{state:Some(current),..}] if current == &state)
+        );
+        assert!(channel.set_media(Some(state.clone())).is_empty());
+        for denied in [
+            Message::media_control(4, MediaAction::Pause).unwrap(),
+            Message::media_control(5, MediaAction::Next).unwrap(),
+        ] {
+            assert!(
+                channel
+                    .received_frame(session.send(&denied).unwrap())
+                    .is_empty()
+            );
+        }
+        assert_eq!(
+            channel.received_frame(session.send(&pause).unwrap()),
+            vec![Step::MediaControl {
+                session: 5,
+                action: MediaAction::Pause
+            }]
+        );
+        assert!(matches!(
+            received(&mut session, &channel.set_media(None)).as_slice(),
+            [Message::MediaState { state: None, .. }]
+        ));
+        assert!(
+            channel
+                .received_frame(session.send(&pause).unwrap())
+                .is_empty()
+        );
+        assert_eq!(channel.set_media(Some(state.clone())).len(), 1);
+        assert_eq!(channel.unacknowledged(), 0);
+    }
+}
+
 const ALLOWED: FindState = FindState {
     ring: true,
     ringing: false,

@@ -34,6 +34,10 @@ class Choices(context: Context) {
         get() = preferences.getBoolean("allow_dnd", false)
         set(value) = preferences.edit().putBoolean("allow_dnd", value).apply()
 
+    var allowMedia: Boolean
+        get() = preferences.getBoolean("allow_media", false)
+        set(value) = preferences.edit().putBoolean("allow_media", value).apply()
+
     var allowScreen: Boolean
         get() = preferences.getBoolean("allow_screen", false)
         set(value) = preferences.edit().putBoolean("allow_screen", value).apply()

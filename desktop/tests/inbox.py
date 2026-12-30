@@ -107,6 +107,55 @@ def check_phone_status(page):
     expect(page.locator("#status")).to_have_text("Connected")
 
 
+def check_privacy_and_alerts(page):
+    privacy = page.locator("#privacy")
+    expect(privacy).to_have_attribute("aria-pressed", "false")
+    page.fill("#search", "Alex")
+    page.click("#nav-calls")
+    page.fill("#call-search", "555")
+    privacy.click()
+    assert page.evaluate("commands.at(-1)") == ["set_privacy", {"enabled": True}]
+    page.evaluate("state.preferences.privacy = true; send()")
+    expect(privacy).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#privacy-on")).to_be_visible()
+    for field in ["#search", "#call-search"]:
+        expect(page.locator(field)).to_have_value("")
+        expect(page.locator(field)).to_be_disabled()
+    expect(page.locator("#calls")).not_to_contain_text("Alex")
+    expect(page.locator("#calls")).not_to_contain_text("555")
+    expect(page.locator("#calls")).to_contain_text("Caller hidden")
+    page.click("#nav-home")
+    expect(page.locator("#notifications")).not_to_contain_text("Robin")
+    expect(page.locator("#notifications")).not_to_contain_text("station")
+    expect(page.locator(".notification .text")).to_have_text(["Content hidden"] * 4)
+    page.click("#group")
+    expect(page.locator("#notifications")).not_to_contain_text("Travel")
+    page.click("#group")
+    page.click("#collapse")
+    privacy.click()
+    assert page.evaluate("commands.at(-1)") == ["set_privacy", {"enabled": False}]
+    page.evaluate("state.preferences.privacy = false; send()")
+    expect(page.locator("#search")).to_be_enabled()
+    expect(page.locator("#calls")).to_contain_text("Alex")
+    expect(page.locator("#notifications")).to_contain_text("station")
+    page.click("#collapse")
+    page.click("#nav-settings")
+    expect(page.locator("#disconnect-delay")).to_have_value("0")
+    for name in ["low", "charged", "full"]:
+        expect(page.locator("#alert-" + name)).not_to_be_checked()
+        page.check("#alert-" + name)
+    page.select_option("#disconnect-delay", "5")
+    alerts = {"low": True, "charged": True, "full": True, "disconnect_minutes": 5}
+    assert page.evaluate("commands.at(-1)") == ["set_phone_alerts", {"alerts": alerts}]
+    page.evaluate("alerts => { state.preferences.alerts = alerts; state.paused = true; send() }", alerts)
+    expect(page.locator("#alerts-muted")).to_be_visible()
+    expect(page.locator("#disconnect-delay")).to_have_value("5")
+    assert page.locator("#phone-alerts").evaluate("el => el.scrollWidth === el.clientWidth")
+    page.evaluate("state.paused = false; send()")
+    expect(page.locator("#alerts-muted")).to_be_hidden()
+    page.click("#nav-home")
+
+
 def check_inbox(page):
     def last():
         return page.evaluate("commands.at(-1)")
@@ -120,6 +169,7 @@ def check_inbox(page):
     expect(page.locator(".notification")).to_have_count(4)
     assert last()[0] == "refresh_notifications"
     check_phone_status(page)
+    check_privacy_and_alerts(page)
     page.click("#refresh")
     assert page.evaluate("commands.filter(([name]) => name === 'refresh_notifications').length") == 2
     page.evaluate('state.sync = "syncing"; send()')

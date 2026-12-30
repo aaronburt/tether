@@ -6,6 +6,9 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
+use tether_core::Notification;
+
+use crate::alerts::AlertSettings;
 
 const FILE: &str = "preferences.json";
 
@@ -20,6 +23,8 @@ pub enum AppRule {
 #[serde(default)]
 pub struct Preferences {
     pub muted: bool,
+    pub privacy: bool,
+    pub alerts: AlertSettings,
     pub apps: BTreeMap<String, AppRule>,
 }
 
@@ -30,6 +35,20 @@ impl Preferences {
 
     pub fn pop_up(&self, app: &str) -> bool {
         !self.muted && !self.apps.contains_key(app)
+    }
+
+    pub fn preview(&self, item: &Notification) -> Notification {
+        if self.privacy {
+            Notification {
+                title: String::new(),
+                text: "Content hidden".into(),
+                app: item.app.clone(),
+                key: item.key.clone(),
+                time: item.time,
+            }
+        } else {
+            item.clone()
+        }
     }
 }
 
@@ -121,6 +140,33 @@ mod tests {
         assert!(!restored.visible("Games"));
         assert!(!restored.pop_up("Games"));
         assert!(restored.pop_up("Calendar"));
+    }
+
+    #[test]
+    fn upgrades_preserve_existing_choices_and_privacy_redacts_without_losing_dismissal_keys() {
+        let mut settings: Preferences = serde_json::from_str(r#"{"muted":true}"#).unwrap();
+        assert!(!settings.privacy);
+        assert_eq!(settings.alerts, AlertSettings::default());
+        settings.privacy = true;
+        settings.alerts.low = true;
+        settings.alerts.disconnect_minutes = 5;
+        let restored: Preferences =
+            serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+        assert_eq!(settings, restored);
+        let original = Notification {
+            key: "key".into(),
+            time: 42,
+            app: "Mail".into(),
+            title: "Name".into(),
+            text: "Message".into(),
+        };
+        let hidden = restored.preview(&original);
+        assert!(hidden.title.is_empty());
+        assert_eq!(hidden.text, "Content hidden");
+        assert_eq!(hidden.key, original.key);
+        assert_eq!(hidden.time, original.time);
+        settings.privacy = false;
+        assert_eq!(settings.preview(&original), original);
     }
 
     #[test]

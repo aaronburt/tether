@@ -22,6 +22,10 @@ several items on an emulator and with test clients, which does not replace one.
 | Item | State | Notes |
 | --- | --- | --- |
 | Live phone name, battery level, charging state and network type | Partly | Protocol and sidebar tests cover updates and disconnects. Check charging, renaming and switching between Wi-Fi and mobile data on a real phone and Windows PC. |
+| Tray phone battery and charging status, battery alerts and delayed disconnect alerts | Partly | Automated tests cover thresholds, cancellation and mute settings. Verify the tray and pop-ups on Windows. |
+| Privacy mode in the sidebar | Partly | Tested preview and caller masking. Verify Windows pop-ups and restart persistence on a PC. |
+| Connection diagnostics | Partly | Tested relay round trips, reconnects, sync and access states. Check permission changes on hardware. |
+| Optional media player and controls | Partly | Protocol and UI tests cover playback, unsupported actions and stale sessions. Verify artwork, volume, player switching and revocation with real Android players. |
 
 ## Notification controls
 
