@@ -75,6 +75,33 @@ pub struct Viewer {
     pinned: bool,
 }
 
+pub fn watch_foreground() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+    };
+    std::thread::spawn(|| {
+        let mut last = usize::MAX;
+        loop {
+            let window = unsafe { GetForegroundWindow() };
+            if window as usize != last {
+                last = window as usize;
+                let mut title = [0; 200];
+                let mut owner = 0;
+                let length = unsafe {
+                    GetWindowThreadProcessId(window, &mut owner);
+                    GetWindowTextW(window, title.as_mut_ptr(), 200)
+                };
+                let title = String::from_utf16_lossy(&title[..length as usize]);
+                trace(&format!(
+                    "foreground {last:#x} process {owner} (own {}) {title:?}",
+                    std::process::id()
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+    });
+}
+
 fn trace(what: &str) {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     eprintln!(

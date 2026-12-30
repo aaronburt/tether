@@ -378,6 +378,7 @@ impl Phone {
                 })
             }
             Step::ScreenControl { control } => {
+                eprintln!("{} received {control:?}", now());
                 self.write(control);
                 Vec::new()
             }
