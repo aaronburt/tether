@@ -8,7 +8,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.After
@@ -109,14 +108,9 @@ class TestNotificationTest {
     fun theDebugMenuSendsTheChosenNotification() {
         val device = UiDevice.getInstance(instrumentation)
         ActivityScenario.launch(MainActivity::class.java).use {
-            val list = device.wait(Until.findObject(By.scrollable(true)), PATIENCE)
-            assertNotNull("the settings list", list)
-            list.setGestureMarginPercentage(0.2f)
-            val row = list.scrollUntil(Direction.DOWN, Until.findObject(By.text("Debug")))
-            assertNotNull("Debug", row)
-            device.waitForIdle()
+            val row = device.scrollTo(By.text("Debug"))
             picture(device, "debug-row")
-            device.findObject(By.text("Debug")).click()
+            row.click()
             val message = device.wait(Until.findObject(By.text("Message")), PATIENCE)
             assertNotNull("Message", message)
             picture(device, "debug")
