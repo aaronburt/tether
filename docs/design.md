@@ -177,7 +177,10 @@ unfinished progress bar, or is silent and in Android's progress or service
 category. Android's journey style (`ProgressStyle`), used for deliveries and
 rides, is exempt from the last two. Android can clear the ongoing and foreground
 service flags when a service ends, so a notification that keeps the title and
-text it had as work stays on the phone until it changes. If a mirrored
+text it had as work stays on the phone until it changes. Android can also delay
+showing a new service's notification for several seconds. If the service ends
+first and leaves its notification behind, the phone never sees the flag, so
+only the 5 second wait and the progress and category rules apply. If a mirrored
 notification turns into work, the phone withdraws it from the PCs.
 
 When both peers negotiate `"dismiss"`, the desktop can dismiss one notification,

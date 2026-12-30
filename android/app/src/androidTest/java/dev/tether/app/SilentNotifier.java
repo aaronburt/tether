@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -25,7 +26,7 @@ public class SilentNotifier extends Service {
         NotificationManager manager = getSystemService(NotificationManager.class);
         manager.createNotificationChannel(
             new NotificationChannel(CHANNEL, CHANNEL, NotificationManager.IMPORTANCE_LOW));
-        startForeground(WORKER, silent(intent.getStringExtra("work")).build());
+        startForeground(WORKER, shownAtOnce(silent(intent.getStringExtra("work"))));
         manager.notify(LEFT_BEHIND, silent(intent.getStringExtra("lasting")).build());
         manager.notify(FLEETING, silent(intent.getStringExtra("brief")).build());
         manager.notify(UNFINISHED,
@@ -42,6 +43,13 @@ public class SilentNotifier extends Service {
     @Override
     public IBinder onBind(Intent intent) {
         return null;
+    }
+
+    private Notification shownAtOnce(Notification.Builder builder) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        }
+        return builder.build();
     }
 
     private Notification.Builder silent(String text) {
