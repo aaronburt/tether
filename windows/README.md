@@ -1,0 +1,72 @@
+# Tether for Windows, native
+
+A WinUI 3 version of the [Windows app](../desktop/README.md), kept on its own
+branch. It is a trial: it is not merged into `main`, not released, and does not
+update itself.
+
+It is written in Rust with Microsoft's preview
+[windows-reactor](https://github.com/microsoft/windows-rs/tree/master/crates/libs/reactor)
+library, so it uses `tether-core` and `tether-link` directly. Keys, pairing,
+encryption and messages are the same code as in the current app.
+
+| Folder | Holds |
+| --- | --- |
+| `engine/` | Connection, state, notifications, tray and settings logic, with no window. Ported from `desktop/app/src` and `desktop/app/ui` |
+| `app/` | The WinUI 3 window |
+| `stage/` | A local relay and a pretend phone, for trying the app without a real one |
+| `check/` | Scripts that picture every screen and compare memory with the released app |
+
+## Build and run
+
+On Windows with Rust and Git Bash:
+
+```
+cd windows
+./fetch-reactor.sh
+cargo run --release -p tether-native
+```
+
+`fetch-reactor.sh` downloads the pinned library source into `.reactor/`. The
+build also downloads the Windows App SDK runtime and puts it next to the program
+in `target/release`, so nothing else needs installing.
+
+To try it with pretend content, run the stage in one terminal and the app in
+another:
+
+```
+cargo run -p tether-native-stage
+cargo run --release -p tether-native -- --profile stage
+```
+
+The engine's tests also run on Linux and macOS with
+`cargo test -p tether-native-engine`. On Linux with `mingw-w64`, the window can
+be type-checked with
+`cargo clippy --no-deps -p tether-native --target x86_64-pc-windows-gnu`.
+
+## Separate from the installed app
+
+It is called Tether Native and has its own Credential Manager entry, settings,
+cache, startup entry and pop-up identity. Pair it as another PC. `--profile NAME`
+gives each name its own set, so test pairings never touch a real one. A test in
+`engine/src/host.rs` checks this.
+
+## Keep up with the current app
+
+`synced-with-commit` holds the commit of `main` that this version matches.
+
+```
+git fetch origin main
+git merge origin/main
+./windows/sync-from-main.sh
+```
+
+The script merges changes in `desktop/app/src` into `engine/src` and lists
+changed screen files, which have to be repeated by hand. After a change to the
+fonts or symbols, run `app/build-fonts.py`.
+
+## Checks
+
+The [Native Windows app](../.github/workflows/native.yml) workflow runs only for
+changes in this folder. It checks and tests the code, pictures each screen in
+dark and light, and measures memory beside the released app. The pictures and
+the built program are attached to each run.

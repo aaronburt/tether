@@ -10,11 +10,15 @@ use tether_core::{
     ReplyResult, ScreenState, ScreenStatus, Step, generate_phone_keys,
 };
 use tether_link::Pairing;
-use tokio::{sync::broadcast, time::sleep};
+use tokio::{
+    sync::broadcast,
+    time::{MissedTickBehavior, interval, sleep},
+};
 use tokio_tungstenite::{connect_async, tungstenite::Message as Frame};
 
 use crate::pictures;
 
+const FRAME_EVERY: Duration = Duration::from_millis(100);
 const MINUTE: i64 = 60_000;
 const SCREEN: (u16, u16) = (720, 1560);
 
@@ -30,6 +34,7 @@ pub struct Phone {
     notifications: Vec<Notification>,
     media: MediaState,
     find: FindState,
+    streamed: Option<u32>,
 }
 
 fn now() -> i64 {
@@ -156,6 +161,7 @@ impl Phone {
                 ringing: false,
                 location: true,
             },
+            streamed: None,
         };
         phone.prepare();
         phone
@@ -221,6 +227,8 @@ impl Phone {
         socket
             .send(Frame::text(self.channel.join_request()))
             .await?;
+        let mut beat = interval(FRAME_EVERY);
+        beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             let mut steps = tokio::select! {
                 frame = socket.next() => match frame.ok_or("the relay closed the link")?? {
@@ -229,6 +237,7 @@ impl Phone {
                     _ => Vec::new(),
                 },
                 cue = cues.recv() => self.follow(cue?),
+                _ = beat.tick(), if self.streamed.is_some() => self.frame(),
             };
             while !steps.is_empty() {
                 let mut answers = Vec::new();
@@ -275,6 +284,17 @@ impl Phone {
         })
     }
 
+    fn frame(&mut self) -> Vec<Step> {
+        let Some(id) = &mut self.streamed else {
+            return Vec::new();
+        };
+        *id += 1;
+        let (width, height) = SCREEN;
+        let hue = 60 + (*id % 60) as u8;
+        let picture = pictures::scene(width.into(), height.into(), hue);
+        self.channel.send_screen_frame(*id, width, height, picture)
+    }
+
     fn ring(&mut self, ringing: bool) -> Vec<Step> {
         self.find.ringing = ringing;
         self.channel.set_find(self.find)
@@ -318,21 +338,22 @@ impl Phone {
             Step::CallControl { .. } => self.call(None),
             Step::StartScreen => {
                 let (width, height) = SCREEN;
-                let mut steps = channel.set_screen(ScreenState {
+                self.streamed = Some(0);
+                channel.set_screen(ScreenState {
                     allowed: true,
                     status: ScreenStatus::Live,
                     can_control: true,
                     width,
                     height,
-                });
-                let frame = pictures::scene(width.into(), height.into(), 90);
-                steps.extend(channel.send_screen_frame(1, width, height, frame));
-                steps
+                })
             }
-            Step::StopScreen => channel.set_screen(ScreenState {
-                allowed: true,
-                ..ScreenState::default()
-            }),
+            Step::StopScreen => {
+                self.streamed = None;
+                channel.set_screen(ScreenState {
+                    allowed: true,
+                    ..ScreenState::default()
+                })
+            }
             Step::ShowText { request, .. } => channel.text_shown(request, true),
             Step::PullPhotos { request } => channel.recent_photos(
                 request,

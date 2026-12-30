@@ -18,8 +18,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-pub use host::{AppHandle, Event, Folders, Identity, runtime, spawn};
 use host::JoinHandle;
+pub use host::{AppHandle, Event, Folders, Identity, runtime, spawn};
 use preferences::{AppRule, Preferences};
 use qrcode::{QrCode, types::Color};
 use sharing::{Sharing, SharingView};

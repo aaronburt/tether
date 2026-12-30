@@ -17,7 +17,8 @@ fn windows() {
     let out = env::var("OUT_DIR").expect("no output folder");
     let program = Path::new(&out)
         .ancestors()
-        .nth(3)
+        .find(|path| path.file_name().is_some_and(|name| name == "build"))
+        .and_then(Path::parent)
         .expect("no program folder");
     let licences = Path::new("../../desktop/app/ui/fonts");
     for (from, to, extension) in [

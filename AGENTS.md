@@ -71,6 +71,7 @@ Stack a pull request on another one's branch only when it needs that work.
 | `agent/` | Home Assistant agent, packaged in `homeassistant/` | Rust, `rumqttc`, `axum`, Docker |
 | `desktop/link/` | Connection library and the `tether-test` client, no window | Rust, `tokio-tungstenite` |
 | `desktop/app/` | Windows app | Tauri 2, plain HTML, CSS and JavaScript |
+| `windows/` | Native Windows app on trial, on its own branch ([guide](windows/README.md)) | Rust, WinUI 3 through `windows-reactor` |
 | `android/` | Phone app | Kotlin, Jetpack Compose, OkHttp |
 | `scripts/` | Release and end-to-end test scripts used by CI | Bash |
 
