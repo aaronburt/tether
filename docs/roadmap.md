@@ -29,7 +29,8 @@ The owner also requested replying to notifications from the PC, behind its own
 switch on the phone.
 
 The owner also requested two-factor codes and other hidden notification text
-through Shizuku, behind its own switch on the phone.
+through Shizuku, behind its own switch on the phone, and copying those codes on
+the PC.
 
 The owner also requested a native Windows app, released beside the previous one
 and meant to replace it once it does everything that one does. What that takes is

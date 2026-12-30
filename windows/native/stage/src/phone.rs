@@ -56,6 +56,13 @@ fn notification(key: &str, app: &str, title: &str, text: &str, minutes: i64) -> 
 fn notifications() -> Vec<Notification> {
     vec![
         notification(
+            "bank-2",
+            "Bank",
+            "Sign in",
+            "Your verification code is 482913. It expires in 10 minutes.",
+            1,
+        ),
+        notification(
             "chat-1",
             "Messages",
             "Maya Chen",

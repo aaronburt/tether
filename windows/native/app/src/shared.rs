@@ -8,7 +8,7 @@ use tether_native_engine::{
 use windows_reactor::*;
 
 use crate::{
-    desktop, glyphs,
+    glyphs,
     parts::{self, Kind},
     window::{Message, Window},
 };
@@ -46,7 +46,7 @@ impl Window {
                     .find(|item| item.id == id)
                     .map(|item| item.text.clone());
                 if let Some(text) = text {
-                    let copied = desktop::copy(&text);
+                    let copied = engine::clipboard::copy(&text);
                     self.run(copied);
                 }
             }

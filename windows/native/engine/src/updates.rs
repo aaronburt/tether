@@ -161,7 +161,7 @@ pub(crate) fn watch(app: &AppHandle) {
                 let version = offer.version.short();
                 if remember(&app, Some(version.clone())) {
                     let title = format!("{} {version} is available", app.identity().name);
-                    toast::show(&app, &title, "Open it to install the update.", None);
+                    toast::show(&app, &title, "Open it to install the update.", None, None);
                 }
             }
             tokio::time::sleep(EVERY).await;

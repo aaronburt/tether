@@ -207,6 +207,7 @@ mod tests {
                 time: 1,
             },
             can_reply: true,
+            code: None,
         });
         view
     }

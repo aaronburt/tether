@@ -159,6 +159,7 @@ pub enum Message {
     SendReply(String),
     CloseReply(String),
     ForgetReply(String),
+    CopyCode(String, String),
     Media(MediaAction),
     Call(CallAction),
     HideProblem,
@@ -181,6 +182,7 @@ pub struct Window {
     pub connecting: bool,
     pub drawn_code: RefCell<Option<(Qr, EncodedImage)>>,
     pub share_text: String,
+    pub copied_code: Option<(String, String)>,
     pub finder: Finder,
     pub album: Album,
     pub viewer: Viewer,
@@ -703,6 +705,7 @@ impl Component for Window {
             connecting: false,
             drawn_code: RefCell::default(),
             share_text: String::new(),
+            copied_code: None,
             finder: Finder::default(),
             album: Album::default(),
             viewer: Viewer::default(),
@@ -927,6 +930,10 @@ impl Component for Window {
             Message::CloseReply(key) => self.session.kept.borrow_mut().replies.close(&key),
             Message::ForgetReply(key) => {
                 self.session.kept.borrow_mut().replies.forget_sent(&key);
+            }
+            Message::CopyCode(key, code) => {
+                let copied = engine::clipboard::copy(&code);
+                self.copied_code = self.run(copied).then_some((key, code));
             }
             Message::Media(action) => {
                 if let Some(session) = self.state.media.as_ref().map(|media| media.session) {
