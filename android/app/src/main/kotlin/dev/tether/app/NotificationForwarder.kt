@@ -17,6 +17,7 @@ class NotificationForwarder : NotificationListenerService() {
     private val app get() = application as TetherApp
     private val shown = mutableMapOf<String, Forwarded>()
     private val pulled = mutableMapOf<String, Forwarded>()
+    private val working = mutableMapOf<String, Pair<String, String>>()
     private val icons = mutableMapOf<String, ByteArray?>()
     private val hold by lazy { NotificationHold(this, ::mirror) }
 
@@ -34,6 +35,7 @@ class NotificationForwarder : NotificationListenerService() {
         (shown.keys + pulled.keys).forEach { app.links.replyable(it, 0, false) }
         shown.clear()
         pulled.clear()
+        working.clear()
         hold.clear()
     }
 
@@ -81,10 +83,9 @@ class NotificationForwarder : NotificationListenerService() {
     }.isSuccess
 
     private fun eligible(posted: StatusBarNotification): Boolean {
-        val skipped = Notification.FLAG_ONGOING_EVENT or
-            Notification.FLAG_FOREGROUND_SERVICE or
-            Notification.FLAG_GROUP_SUMMARY
-        return posted.notification.flags and skipped == 0 &&
+        return posted.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 &&
+            !isBackgroundWork(posted.notification, !alerts(posted.key)) &&
+            working[posted.key] != content(posted.notification) &&
             !isMediaPlayer(posted.notification) &&
             app.choices.forwards(posted.packageName)
     }
@@ -109,6 +110,14 @@ class NotificationForwarder : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(posted: StatusBarNotification) {
+        if (isBackgroundWork(posted.notification, !alerts(posted.key))) {
+            working[posted.key] = content(posted.notification)
+            hold.drop(posted.key)
+            withdraw(posted.key)
+            return
+        }
+        if (working[posted.key] == content(posted.notification)) return
+        working.remove(posted.key)
         if (forwarded(posted) != null && posted.key !in shown && !alerts(posted.key)) {
             hold.hold(posted)
         } else {
@@ -141,21 +150,30 @@ class NotificationForwarder : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(removed: StatusBarNotification) {
+        working.remove(removed.key)
         hold.drop(removed.key)
-        val wasPulled = pulled.remove(removed.key) != null
-        if (shown.remove(removed.key) != null || wasPulled) app.links.remove(removed.key)
+        withdraw(removed.key)
     }
 
-    private fun forwarded(posted: StatusBarNotification): Forwarded? {
-        val notification = posted.notification
-        if (!eligible(posted)) return null
+    private fun withdraw(key: String) {
+        val wasPulled = pulled.remove(key) != null
+        if (shown.remove(key) != null || wasPulled) app.links.remove(key)
+    }
 
+    private fun content(notification: Notification): Pair<String, String> {
         val extras = notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (
             extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
                 ?: extras.getCharSequence(Notification.EXTRA_TEXT)
             )?.toString().orEmpty()
+        return title to text
+    }
+
+    private fun forwarded(posted: StatusBarNotification): Forwarded? {
+        if (!eligible(posted)) return null
+
+        val (title, text) = content(posted.notification)
         if (title.isEmpty() && text.isEmpty()) return null
 
         return Forwarded(posted.key, label(posted.packageName), title, text, posted.postTime)

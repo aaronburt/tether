@@ -15,6 +15,7 @@ password=$(openssl rand -hex 16)
 finish() {
     status=$?
     if [ "$status" != 0 ]; then
+        grep -n '^removed \|^status\|tether-e2e' "$work"/desktop-*.log | head -n 60 || true
         tail -n 60 "$work"/desktop-*.log "$work/recorder.log" || true
         docker logs tether-e2e | tail -n 60 || true
         adb logcat -d -t 300 || true
@@ -27,6 +28,7 @@ finish() {
     exit "$status"
 }
 trap finish EXIT
+trap 'echo "line $LINENO failed: $BASH_COMMAND"' ERR
 
 docker run -d --name tether-e2e -p 127.0.0.1:8081:8080 \
     -e TETHER_PUBLIC_URL=ws://127.0.0.1:8080 -e TETHER_ADMIN_PASSWORD="$password" "$image"
@@ -102,7 +104,8 @@ for desktop in a b; do
     grep -q '^[^:]*: .*tether-e2e-chosen' "$log"
     grep -q '^[^:]*: .*tether-e2e-all' "$log"
     grep -q '^[^:]*: .*tether-e2e-lasting' "$log"
-    if grep -q 'tether-e2e-brief' "$log"; then exit 1; fi
+    if grep 'tether-e2e-brief\|tether-e2e-work' "$log"; then exit 1; fi
+    grep -qF 'removed 0|dev.tether.app.test|2|' "$log"
     grep -q '^icon Tether test ' "$log"
     if grep -q 'tether-e2e-unchosen' "$log"; then exit 1; fi
     grep '^hash ' "$log" | sort >"$work/received-$desktop"

@@ -139,7 +139,7 @@ class EndToEndTest {
         try {
             shell(
                 "am start-foreground-service -n $notifier/${SilentNotifier::class.java.name} " +
-                    "--es brief tether-e2e-brief --es lasting tether-e2e-lasting",
+                    "--es brief tether-e2e-brief --es work tether-e2e-work --es lasting tether-e2e-lasting",
             )
             SystemClock.sleep(SETTLE * 3)
             await("an acknowledgement of tether-e2e-lasting") { app.links.unacknowledged() == 0 }

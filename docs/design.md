@@ -167,11 +167,21 @@ are sent only to a desktop that asks for them (`"icons"`, `"calls"`) through
 The phone sends a notification that alerts, meaning Android gives it default
 importance or higher, as soon as it is posted. It holds a new silent one for 5
 seconds and sends it only if it is still there, so brief background work does
-not reach a PC. Android can clear the foreground service flag just before it
-removes a finished service's notification, which would otherwise let it past the
-filter for foreground services. Changes while it is held replace the content
+not reach a PC. Changes while it is held replace the content
 without restarting the wait, and a response to `notifications.pull` leaves it
 out. The phone keeps its processor awake during the wait.
+
+The phone never sends work in progress, however long it lasts. That means a
+notification that is ongoing or belongs to a foreground service, has an
+unfinished progress bar, or is silent and in Android's progress or service
+category. Android's journey style (`ProgressStyle`), used for deliveries and
+rides, is exempt from the last two. Android can clear the ongoing and foreground
+service flags when a service ends, so a notification that keeps the title and
+text it had as work stays on the phone until it changes. Android can also delay
+showing a new service's notification for several seconds. If the service ends
+first and leaves its notification behind, the phone never sees the flag, so
+only the 5 second wait and the progress and category rules apply. If a mirrored
+notification turns into work, the phone withdraws it from the PCs.
 
 When both peers negotiate `"dismiss"`, the desktop can dismiss one notification,
 a group, filtered results or all visible apps. It checks the selection against

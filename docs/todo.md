@@ -58,6 +58,7 @@ What it needs before it can replace the current app is in
 | Individual and grouped dismissal, search, app and call filters, sync status, compact layout, sidebar badges and per-app rules | Partly | Owner confirmed notifications work on 2026-12-30. Tested the interface with sample data; search, filters, grouping, per-app rules and badges have not been signed off by name. |
 | Windows tray shortcuts and remembered window geometry | Not checked | Verify ring, Do not disturb, pause and resume, window placement and startup in the tray on Windows. |
 | Silent notifications that disappear within 5 seconds, such as Home Assistant's "Updating sensors", stay on the phone | Partly | Built. The emulator test covers a brief background service and a silent notification that stays. Not tried with Home Assistant on a real phone |
+| Work in progress, such as Samsung Cloud's "Auto back up", stays on the phone however long it lasts | Partly | Built. Emulator tests cover flags, progress bars, categories and a service whose flag is cleared. Not tried with Samsung Cloud on a real phone |
 | Reloading the desktop restores active mirrored notifications | Done | Verified by owner on a Windows PC and paired phone |
 
 ## Sensitive notifications

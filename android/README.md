@@ -50,7 +50,9 @@ In PowerShell, replace the second line with
 5. Press "Send test notification" on the main screen. It goes through the relay
    to each connected desktop.
 
-Ongoing notifications, such as media players, are skipped. Silent notifications
+Ongoing notifications, such as media players, are skipped. So is work in
+progress, such as a backup or download with an unfinished progress bar; what the
+app posts when it finishes is sent. Silent notifications
 wait 5 seconds and are sent only if they are still there, so brief ones such as
 Home Assistant's "Updating sensors" stay on the phone. Notifications that make a
 sound or vibrate are sent at once.
