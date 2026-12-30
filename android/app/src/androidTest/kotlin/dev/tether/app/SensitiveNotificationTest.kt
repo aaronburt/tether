@@ -104,9 +104,20 @@ class SensitiveNotificationTest {
         val high = device.displayHeight * 4 / 10
         repeat(SWIPES) {
             val found = device.wait(Until.findObject(selector), SETTLE)
-            if (found != null && found.visibleBounds.bottom <= low) return found
+            if (found != null && found.visibleBounds.bottom <= low) return settled(selector)
             device.swipe(middle, low, middle, high, SWIPE_STEPS)
             device.waitForIdle()
+        }
+        return find(selector)
+    }
+
+    private fun settled(selector: BySelector): UiObject2 {
+        var bounds = find(selector).visibleBounds
+        waitFor("$selector to stop moving") {
+            val previous = bounds
+            Thread.sleep(SETTLE)
+            bounds = find(selector).visibleBounds
+            bounds == previous
         }
         return find(selector)
     }
@@ -131,6 +142,6 @@ class SensitiveNotificationTest {
         const val PATIENCE = 15_000L
         const val SETTLE = 500L
         const val SWIPES = 8
-        const val SWIPE_STEPS = 40
+        const val SWIPE_STEPS = 100
     }
 }

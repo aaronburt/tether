@@ -84,8 +84,8 @@ fun SensitiveRow(app: TetherApp, resumed: Int) {
         title = "Show sensitive notifications",
         summary = problem ?: when {
             working -> "Asking Shizuku"
-            allowed -> "Sign-in codes and other hidden text reach your PCs. Turning off needs Shizuku"
-            else -> "Off. Android hides sign-in codes from your PCs. Needs Shizuku to change"
+            allowed -> "On. Sign-in codes reach your PCs. Turning off needs Shizuku"
+            else -> "Off. Sign-in codes stay hidden. Needs Shizuku"
         },
         enabled = allowed,
         onToggle = { enabled ->
