@@ -431,8 +431,8 @@ impl Kind {
                 SHARE_TEXT,
                 PHOTOS,
                 CALL_CONTROL,
-                SCREEN_TYPING,
                 SCREEN_VIDEO,
+                SCREEN_TYPING,
             ],
             Self::Service(_) => &[CALLS, PHONE_STATUS, RING, LOCATION, DND],
         }

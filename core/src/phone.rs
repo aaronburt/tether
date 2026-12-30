@@ -381,8 +381,8 @@ const FEATURES: &[&str] = &[
     SHARE_TEXT,
     PHOTOS,
     CALL_CONTROL,
-    SCREEN_TYPING,
     SCREEN_VIDEO,
+    SCREEN_TYPING,
 ];
 
 fn newly(agreed: &mut bool, features: &[String], name: &str) -> bool {
