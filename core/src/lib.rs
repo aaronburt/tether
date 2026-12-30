@@ -20,8 +20,8 @@ pub use message::{
     MAX_SCREEN_SWIPE_MS, MAX_SHARED_TEXT, MAX_TYPED_TEXT, MEDIA, MediaAction, MediaState, Message,
     MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS,
     PhoneNetwork, PhoneStatus, PowerState, REPLY, RING, ReplyResult, SCREEN, SCREEN_CONTROL,
-    SCREEN_TYPING, SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenKey, ScreenState,
-    ScreenStatus, shareable, typeable,
+    SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenKey,
+    ScreenState, ScreenStatus, ScreenVideoChunk, shareable, typeable,
 };
 pub use pairing::{PairingCode, SetupKey};
 pub use phone::{

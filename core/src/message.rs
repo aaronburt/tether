@@ -41,6 +41,7 @@ pub const SCREEN_CONTROL: &str = "screen-control";
 pub const SCREEN_TYPING: &str = "screen-typing";
 pub const MAX_TYPED_TEXT: usize = 4096;
 pub const MAX_KEY_PRESSES: u8 = 32;
+pub const SCREEN_VIDEO: &str = "screen-video";
 pub const MAX_SCREEN_CHUNK: usize = 45 * 1024;
 pub const MAX_SCREEN_CHUNKS: u16 = 8;
 pub const MAX_SCREEN_FRAME_BYTES: usize = MAX_SCREEN_CHUNK * MAX_SCREEN_CHUNKS as usize;
@@ -50,21 +51,35 @@ const MAX_LATITUDE_E7: u32 = 900_000_000;
 const MAX_LONGITUDE_E7: u32 = 1_800_000_000;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 pub(crate) const JPEG_SOI: &[u8] = b"\xff\xd8";
+const VIDEO_STARTS: [&[u8]; 2] = [b"\x00\x00\x00\x01", b"\x00\x00\x01"];
 
 fn png_of(encoded: &str) -> Option<Vec<u8>> {
     let bytes = STANDARD.decode(encoded).ok()?;
     (bytes.len() <= MAX_ICON && bytes.starts_with(PNG)).then_some(bytes)
 }
 
-fn screen_chunk_of(encoded: &str, chunk: u16) -> Option<Vec<u8>> {
+fn screen_bytes_of(encoded: &str) -> Option<Vec<u8>> {
     let bytes = STANDARD.decode(encoded).ok()?;
-    if bytes.is_empty() || bytes.len() > MAX_SCREEN_CHUNK {
-        return None;
-    }
-    if chunk == 0 && !bytes.starts_with(JPEG_SOI) {
-        return None;
-    }
-    Some(bytes)
+    (!bytes.is_empty() && bytes.len() <= MAX_SCREEN_CHUNK).then_some(bytes)
+}
+
+fn screen_chunk_of(encoded: &str, chunk: u16) -> Option<Vec<u8>> {
+    screen_bytes_of(encoded).filter(|bytes| chunk != 0 || bytes.starts_with(JPEG_SOI))
+}
+
+fn video_chunk_of(encoded: &str, chunk: u16) -> Option<Vec<u8>> {
+    screen_bytes_of(encoded).filter(|bytes| chunk != 0 || starts_video(bytes))
+}
+
+pub(crate) fn starts_video(bytes: &[u8]) -> bool {
+    VIDEO_STARTS.iter().any(|start| bytes.starts_with(start))
+}
+
+fn screen_part_fits(chunk: u16, total: u16, width: u16, height: u16) -> bool {
+    (1..=MAX_SCREEN_CHUNKS).contains(&total)
+        && chunk < total
+        && (2..=MAX_SCREEN_DIMENSION).contains(&width)
+        && (2..=MAX_SCREEN_DIMENSION).contains(&height)
 }
 
 fn thumbnail_of(encoded: &str) -> Option<Vec<u8>> {
@@ -542,6 +557,17 @@ pub struct ScreenFrameChunk {
     pub data: Vec<u8>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScreenVideoChunk {
+    pub frame_id: u32,
+    pub chunk: u16,
+    pub total: u16,
+    pub width: u16,
+    pub height: u16,
+    pub key: bool,
+    pub data: Vec<u8>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum Message {
@@ -707,6 +733,21 @@ pub enum Message {
         height: u16,
         data: String,
     },
+    #[serde(rename = "screen.video")]
+    ScreenVideo {
+        id: MessageId,
+        frame_id: u32,
+        chunk: u16,
+        total: u16,
+        width: u16,
+        height: u16,
+        key: bool,
+        data: String,
+    },
+    #[serde(rename = "screen.seen")]
+    ScreenSeen { id: MessageId, frame_id: u32 },
+    #[serde(rename = "screen.refresh")]
+    ScreenRefresh { id: MessageId },
     #[serde(rename = "screen.control")]
     ScreenControl {
         id: MessageId,
@@ -1088,6 +1129,34 @@ impl Message {
         Ok(message)
     }
 
+    pub fn screen_video(chunk: ScreenVideoChunk) -> Result<Self, Error> {
+        let message = Self::ScreenVideo {
+            id: MessageId::generate()?,
+            frame_id: chunk.frame_id,
+            chunk: chunk.chunk,
+            total: chunk.total,
+            width: chunk.width,
+            height: chunk.height,
+            key: chunk.key,
+            data: STANDARD.encode(chunk.data),
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn screen_seen(frame_id: u32) -> Result<Self, Error> {
+        Ok(Self::ScreenSeen {
+            id: MessageId::generate()?,
+            frame_id,
+        })
+    }
+
+    pub fn screen_refresh() -> Result<Self, Error> {
+        Ok(Self::ScreenRefresh {
+            id: MessageId::generate()?,
+        })
+    }
+
     pub fn screen_control(control: ScreenControl) -> Result<Self, Error> {
         let message = Self::ScreenControl {
             id: MessageId::generate()?,
@@ -1172,6 +1241,10 @@ impl Message {
         screen_chunk_of(encoded, chunk)
     }
 
+    pub fn video_chunk_bytes(encoded: &str, chunk: u16) -> Option<Vec<u8>> {
+        video_chunk_of(encoded, chunk)
+    }
+
     pub fn icon_bytes(png: &str) -> Option<Vec<u8>> {
         png_of(png)
     }
@@ -1216,6 +1289,9 @@ impl Message {
             | Self::ScreenStop { id }
             | Self::ScreenState { id, .. }
             | Self::ScreenFrame { id, .. }
+            | Self::ScreenVideo { id, .. }
+            | Self::ScreenSeen { id, .. }
+            | Self::ScreenRefresh { id }
             | Self::ScreenControl { id, .. }
             | Self::PhotosState { id, .. }
             | Self::PhotosPull { id }
@@ -1243,6 +1319,8 @@ impl Message {
             | Self::ScreenStart { .. }
             | Self::ScreenStop { .. }
             | Self::ScreenControl { .. }
+            | Self::ScreenSeen { .. }
+            | Self::ScreenRefresh { .. }
             | Self::PhotosPull { .. }
             | Self::PhotosGet { .. } => Role::Desktop,
             _ => Role::Phone,
@@ -1305,7 +1383,9 @@ impl Message {
             | Self::DndState { .. }
             | Self::TextState { .. }
             | Self::ScreenStart { .. }
-            | Self::ScreenStop { .. } => true,
+            | Self::ScreenStop { .. }
+            | Self::ScreenSeen { .. }
+            | Self::ScreenRefresh { .. } => true,
             Self::TextSend { text, .. } | Self::TextShared { text, .. } => shareable(text),
             Self::TextReceived { of, .. } => of.is_valid(),
             Self::CallState { state, .. } => state.is_valid(),
@@ -1336,11 +1416,19 @@ impl Message {
                 data,
                 ..
             } => {
-                (1..=MAX_SCREEN_CHUNKS).contains(total)
-                    && chunk < total
-                    && (2..=MAX_SCREEN_DIMENSION).contains(width)
-                    && (2..=MAX_SCREEN_DIMENSION).contains(height)
+                screen_part_fits(*chunk, *total, *width, *height)
                     && screen_chunk_of(data, *chunk).is_some()
+            }
+            Self::ScreenVideo {
+                chunk,
+                total,
+                width,
+                height,
+                data,
+                ..
+            } => {
+                screen_part_fits(*chunk, *total, *width, *height)
+                    && video_chunk_of(data, *chunk).is_some()
             }
             Self::ScreenControl { control, .. } => control.is_valid(),
             Self::PhotosState { .. } | Self::PhotosPull { .. } => true,

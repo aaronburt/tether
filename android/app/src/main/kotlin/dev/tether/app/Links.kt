@@ -163,6 +163,8 @@ class Links(context: Context) {
                 screenStart = { main.execute { onScreenStart(id) } },
                 screenStop = { main.execute { onScreenStop(id) } },
                 screenControl = { control -> main.execute { onScreenControl(id, control) } },
+                screenSeen = { frame -> ScreenShareService.seen(id, frame) },
+                screenRefresh = { ScreenShareService.refresh(id) },
                 showText = { text, reply ->
                     main.execute {
                         val current = clients[id]?.first === channel && choices.receiveText
@@ -385,6 +387,19 @@ class Links(context: Context) {
         }
         val client = clients[target]?.second ?: return false
         return client.sendScreenFrame(frameId, width, height, jpeg)
+    }
+
+    @Synchronized
+    fun screenPlaysVideo(pcId: String?): Boolean =
+        clients[pcId ?: activeScreenPcId]?.second?.playsVideo() == true
+
+    @Synchronized
+    fun sendScreenVideo(pcId: String?, picture: VideoPicture): Boolean {
+        val target = pcId ?: activeScreenPcId ?: return false
+        if (!screenAllowed || screenStatus != ScreenStatus.LIVE || target != activeScreenPcId) {
+            return false
+        }
+        return clients[target]?.second?.sendScreenVideo(picture) == true
     }
 
     private fun clearScreenSession() {

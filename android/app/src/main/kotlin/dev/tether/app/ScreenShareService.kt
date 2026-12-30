@@ -9,11 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
-import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -25,8 +22,8 @@ import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import uniffi.tether_core.ScreenStatus
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class ScreenShareService : Service() {
     private val links get() = (application as TetherApp).links
@@ -36,21 +33,25 @@ class ScreenShareService : Service() {
     private var captureHandler: Handler? = null
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
-    private var imageReader: ImageReader? = null
-    private var scratchBitmap: Bitmap? = null
-    private val jpegBuffer = ByteArrayOutputStream(128 * 1024)
+
+    @Volatile
+    private var source: ScreenSource? = null
+
+    @Volatile
+    private var sendsVideo = false
+    private val pace = ScreenStream.VideoPace()
     private val budget = ScreenStream.ChunkBudget()
     private val adaptive = ScreenStream.AdaptiveEncoder()
     private val stopping = AtomicBoolean(false)
     private var sessionReady = false
     private var targetPcId: String? = null
-    private var width = 0
-    private var height = 0
     private var densityDpi = 160
     private var capturedWidth = 0
     private var capturedHeight = 0
-    private var lastFrameAt = 0L
-    private var frameId = 0
+    private var shownWidth = 0
+    private var shownHeight = 0
+    private var shownSide = 0
+    private val frames = AtomicInteger()
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -117,7 +118,9 @@ class ScreenShareService : Service() {
         targetPcId = pcId
         adaptive.reset()
         budget.reset(SystemClock.elapsedRealtime())
-        frameId = 0
+        frames.set(0)
+        pace.reset()
+        sendsVideo = links.screenPlaysVideo(pcId)
 
         val manager = getSystemService(MediaProjectionManager::class.java)
         val mediaProjection = runCatching {
@@ -141,7 +144,8 @@ class ScreenShareService : Service() {
         capturedWidth = rawW
         capturedHeight = rawH
         densityDpi = dpi
-        captureHandler?.post { recreateDisplay(rawW, rawH, dpi) }
+        captureHandler?.post(::showScreen)
+        running = this
         return START_NOT_STICKY
     }
 
@@ -156,9 +160,10 @@ class ScreenShareService : Service() {
     }
 
     private fun scheduleResize() {
-        val (nextW, nextH) = ScreenStream.fitSize(capturedWidth, capturedHeight, adaptive.maxSide)
-        if (nextW == width && nextH == height) return
-        captureHandler?.post { recreateDisplay(capturedWidth, capturedHeight, densityDpi) }
+        captureHandler?.post {
+            val sameSize = capturedWidth == shownWidth && capturedHeight == shownHeight
+            if (!sameSize || (!sendsVideo && adaptive.maxSide != shownSide)) showScreen()
+        }
     }
 
     private fun currentDisplaySize(): Triple<Int, Int, Int> {
@@ -176,125 +181,102 @@ class ScreenShareService : Service() {
         return Triple(rawW.coerceAtLeast(2), rawH.coerceAtLeast(2), dpi)
     }
 
-    private fun recreateDisplay(rawW: Int, rawH: Int, dpi: Int) {
+    private fun showScreen() {
         if (stopping.get()) return
-        val mediaProjection = projection ?: return
-        val handler = captureHandler ?: return
-        val (nextW, nextH) = ScreenStream.fitSize(rawW, rawH, adaptive.maxSide)
-        width = nextW
-        height = nextH
-        densityDpi = dpi
+        runCatching { attachNextSource() }.onFailure { stopCleanly(ScreenStatus.IDLE) }
+    }
 
-        runCatching { virtualDisplay?.release() }
-        runCatching { imageReader?.close() }
-        scratchBitmap?.recycle()
-        scratchBitmap = null
+    private fun attachNextSource() {
+        val mediaProjection = checkNotNull(projection)
+        virtualDisplay?.surface = null
+        source?.close()
+        source = null
+        shownWidth = capturedWidth
+        shownHeight = capturedHeight
+        shownSide = adaptive.maxSide
+        val next = nextSource()
+        source = next
+        links.screenLive(targetPcId, next.width, next.height)
+        virtualDisplay?.apply {
+            resize(next.width, next.height, densityDpi)
+            surface = next.surface
+        } ?: run {
+            virtualDisplay = mediaProjection.createVirtualDisplay(
+                "TetherScreen",
+                next.width,
+                next.height,
+                densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                next.surface,
+                null,
+                captureHandler,
+            )
+        }
+    }
 
-        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-        reader.setOnImageAvailableListener(::onFrameAvailable, handler)
-        imageReader = reader
-        virtualDisplay = mediaProjection.createVirtualDisplay(
-            "TetherScreen",
+    private fun showScreenAgain(broken: ScreenSource?) {
+        captureHandler?.post { if (source === broken) showScreen() }
+    }
+
+    private fun nextSource(): ScreenSource {
+        if (sendsVideo) {
+            openVideo()?.let { return it }
+            sendsVideo = false
+        }
+        val handler = checkNotNull(captureHandler)
+        val (width, height) = ScreenStream.fitSize(capturedWidth, capturedHeight, adaptive.maxSide)
+        return PictureSource(
             width,
             height,
-            densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.surface,
-            null,
             handler,
+            adaptive,
+            budget,
+            send = { sentWidth, sentHeight, jpeg ->
+                choices.allowScreen && links.sendScreenFrame(
+                    pcId = targetPcId,
+                    frameId = nextFrame(),
+                    width = sentWidth.toUShort(),
+                    height = sentHeight.toUShort(),
+                    jpeg = jpeg,
+                )
+            },
+            sizeChanged = ::scheduleResize,
+            failed = { stopCleanly(ScreenStatus.IDLE) },
         )
-        links.screenLive(targetPcId, width, height)
     }
 
-    private fun onFrameAvailable(reader: ImageReader) {
-        if (stopping.get() || !choices.allowScreen) return
-        val image = runCatching { reader.acquireLatestImage() }.getOrNull() ?: return
-        try {
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastFrameAt < ScreenStream.FRAME_INTERVAL_MS) return
-            lastFrameAt = now
+    private fun openVideo() = VideoSource.open(
+        capturedWidth,
+        capturedHeight,
+        pace,
+        ::nextFrame,
+        send = { choices.allowScreen && links.sendScreenVideo(targetPcId, it) },
+        holdingChanged = ::followHolding,
+        ended = { ended, usable ->
+            if (!usable) sendsVideo = false
+            showScreenAgain(ended)
+        },
+    )
 
-            val plane = image.planes[0]
-            val buffer = plane.buffer
-            val pixelStride = plane.pixelStride
-            val rowStride = plane.rowStride
-            val rowPadding = rowStride - pixelStride * image.width
-            val bitmapWidth = image.width + (rowPadding / pixelStride).coerceAtLeast(0)
-            val full = scratchBitmap?.takeIf {
-                !it.isRecycled && it.width == bitmapWidth && it.height == image.height
-            } ?: Bitmap.createBitmap(bitmapWidth, image.height, Bitmap.Config.ARGB_8888).also {
-                scratchBitmap?.recycle()
-                scratchBitmap = it
+    private fun followHolding(changed: VideoSource) {
+        captureHandler?.post {
+            if (source === changed) {
+                virtualDisplay?.surface = changed.surface.takeUnless { changed.holding }
             }
-            buffer.rewind()
-            full.copyPixelsFromBuffer(buffer)
-            val frameBitmap = if (bitmapWidth == image.width) {
-                full
-            } else {
-                Bitmap.createBitmap(full, 0, 0, image.width, image.height)
-            }
-            val jpeg = try {
-                encodeFitting(frameBitmap)
-            } finally {
-                if (frameBitmap !== full) frameBitmap.recycle()
-            } ?: run {
-                if (adaptive.recordDrop()) scheduleResize()
-                return
-            }
-
-            val chunks = ScreenStream.chunksFor(jpeg.size)
-            if (chunks <= 0 || chunks > ScreenStream.MAX_CHUNKS) {
-                if (adaptive.recordDrop()) scheduleResize()
-                return
-            }
-            if (!budget.tryConsume(chunks, now)) {
-                if (adaptive.recordDrop()) scheduleResize()
-                return
-            }
-            val nextId = frameId++
-            val sent = links.sendScreenFrame(
-                pcId = targetPcId,
-                frameId = nextId.toUInt(),
-                width = image.width.toUShort(),
-                height = image.height.toUShort(),
-                jpeg = jpeg,
-            )
-            if (!sent) {
-                if (adaptive.recordDrop()) scheduleResize()
-                return
-            }
-            if (adaptive.recordSent(budget.pressure())) {
-                scheduleResize()
-            }
-        } catch (_: Exception) {
-            if (!stopping.get()) stopCleanly(ScreenStatus.IDLE)
-        } finally {
-            image.close()
         }
     }
 
-    private fun encodeFitting(bitmap: Bitmap): ByteArray? {
-        for (index in adaptive.qualityIndex until ScreenStream.QUALITY_LADDER.size) {
-            jpegBuffer.reset()
-            val quality = ScreenStream.QUALITY_LADDER[index]
-            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, jpegBuffer)) return null
-            if (jpegBuffer.size() <= ScreenStream.MAX_FRAME_BYTES) {
-                return jpegBuffer.toByteArray()
-            }
-        }
-        return null
-    }
+    private fun nextFrame(): UInt = frames.getAndIncrement().toUInt()
 
     private fun stopCleanly(finalStatus: ScreenStatus) {
         if (!stopping.compareAndSet(false, true)) return
         val pcId = targetPcId
         active = false
+        if (running === this) running = null
         activePcId = null
         mainHandler.post {
             runCatching { virtualDisplay?.release() }
             virtualDisplay = null
-            runCatching { imageReader?.close() }
-            imageReader = null
             runCatching {
                 projection?.unregisterCallback(projectionCallback)
                 projection?.stop()
@@ -302,8 +284,8 @@ class ScreenShareService : Service() {
             projection = null
             OwnScreens.hideFromCapture(false)
             captureHandler?.post {
-                scratchBitmap?.recycle()
-                scratchBitmap = null
+                source?.close()
+                source = null
             }
             captureThread?.quitSafely()
             captureThread = null
@@ -363,6 +345,17 @@ class ScreenShareService : Service() {
         @Volatile
         var active: Boolean = false
             private set
+
+        @Volatile
+        private var running: ScreenShareService? = null
+
+        fun seen(pcId: String, frame: UInt) {
+            running?.takeIf { it.targetPcId == pcId }?.source?.seen(frame)
+        }
+
+        fun refresh(pcId: String) {
+            running?.takeIf { it.targetPcId == pcId }?.run { showScreenAgain(source) }
+        }
 
         @Volatile
         var activePcId: String? = null

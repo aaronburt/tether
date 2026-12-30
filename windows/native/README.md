@@ -96,6 +96,15 @@ encryption and messages are the same code as in the current app.
 | `installer/` | The installer, made with NSIS |
 | `check/` | Scripts that try the installer, picture every screen and compare memory with the released app |
 
+The live phone screen arrives as H.264. `app/src/video.rs` plays it with the
+decoder that comes with Windows, and `app/src/screen.rs` draws it with
+[windows-canvas](https://github.com/microsoft/windows-rs/tree/master/crates/libs/canvas).
+The N editions of Windows have no decoder until their media pack is installed, so
+the app looks for it at start and gets separate pictures without it. Never import
+`mfplat.dll` directly: those editions could not start the app at all.
+`stage/src/screen.h264` is a generated one-second recording that the pretend phone
+sends and the decoder's tests play.
+
 ## Build and run
 
 On Windows with Rust and Git Bash:

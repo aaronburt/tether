@@ -145,6 +145,9 @@ fields are rejected, and each side may send only its own types.
 | `screen.stop` | Desktop to phone | |
 | `screen.state` | Phone to desktop | `allowed`, `status`, `can_control`, `width`, `height` |
 | `screen.frame` | Phone to desktop | `frame_id`, `chunk`, `total`, `width`, `height`, `data` (base64 JPEG, at most 45 KiB decoded) |
+| `screen.video` | Phone to desktop | `frame_id`, `chunk`, `total`, `width`, `height`, `key`, `data` (base64 H.264, at most 45 KiB decoded) |
+| `screen.seen` | Desktop to phone | `frame_id` |
+| `screen.refresh` | Desktop to phone | |
 | `screen.control` | Desktop to phone | `control` (`tap`, `swipe`, `back`, `home`, `recents`, `text` or `key`) |
 | `photos.state` | Phone to desktop | `available` |
 | `photos.pull` | Desktop to phone | |
@@ -414,7 +417,9 @@ while the switch is on.
 
 Both are off until switched on in the Android app and are negotiated on every
 connection as `"screen"` and `"screen-control"`. Details and relay math are in
-[milestone-5.md](milestone-5.md).
+[milestone-5.md](milestone-5.md). A PC that can play video also accepts
+`"screen-video"` and gets the screen as [video](#screen-video) instead of
+separate pictures.
 
 - `screen.start` and `screen.stop` are Desktop-to-Phone requests. Capture never
   starts without per-session `MediaProjection` approval from the user on the
@@ -480,6 +485,37 @@ for screen control above applies to it.
 - **Ctrl+V** types the PC's clipboard text, at most 8,192 bytes. The phone's
   clipboard is not touched.
 
+### Screen video
+
+The phone sends H.264 (Annex B, no B-pictures) made by its own video encoder: up
+to 30 pictures a second, longest side at most 1600 pixels, at 0.4 to 4 Mbit/s.
+Only what changed since the previous picture is sent, so the phone sends one
+whole picture, called a key picture, when sharing starts, the screen turns or the
+PC asks for one.
+
+- `screen.video` carries one picture in at most 8 chunks of up to 45 KiB, with
+  the same bounds as `screen.frame`. Chunk `0` must begin with an H.264 start
+  code. `key` marks a key picture.
+- Every picture builds on the one before it, so the desktop joins chunks strictly
+  in order. After a gap it shows nothing new until the next key picture, and asks
+  for one with `screen.refresh`, at most once a second.
+- `screen.seen` names each picture that arrived. The phone measures the delay
+  from it: it lowers the bit rate while pictures arrive late and raises it again
+  when they are on time. It stops capturing while pictures arrive more than 400 ms
+  later than the link's usual delay, so a slow link shows fewer pictures instead of
+  falling behind, and then goes on with what the screen shows by then.
+- `screen.video` is only sent to a desktop that accepted `"screen-video"`.
+  `screen.seen` or `screen.refresh` from any other desktop ends the session. Both
+  are ignored while nothing is shared.
+- Like all `screen.*` messages, these are never acknowledged with `ack`, resent or
+  stored, and need no relay change.
+
+Separate JPEG pictures stay in use when the phone cannot encode video, for
+desktops that did not accept `"screen-video"`, and in the Windows app when
+Windows has no H.264 decoder, as in the N editions without the media pack. If
+Windows cannot play what a phone sends, the app reconnects without
+`"screen-video"` and says so.
+
 ## Links and text
 
 Short text and links go between the phone and a paired PC, negotiated on every
@@ -540,8 +576,9 @@ otherwise ignore it, so they keep the features they had. An older phone sends on
 - Has no built-in TLS. It sits behind the operator's reverse proxy.
 
 Screen sharing (milestone 5) uses this same WebSocket layer with no relay
-changes, throttling chunks to 80 per second (120 burst) and dropping whole
-frames when behind. File transfer (milestone 6) waits until its milestone.
+changes. Pictures are throttled to 80 chunks per second (120 burst) and dropped
+whole when behind. Video is paced by what the desktop has seen, and takes 30 to 40
+of the 100 frames a second. File transfer (milestone 6) waits until its milestone.
 
 ## Android limits
 

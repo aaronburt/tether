@@ -14,13 +14,14 @@ use tether_link::Pairing;
 use tokio::{
     sync::broadcast,
     task::{JoinHandle, spawn_blocking},
-    time::sleep,
+    time::{MissedTickBehavior, interval, sleep},
 };
 use tokio_tungstenite::{connect_async, tungstenite::Message as Frame};
 
-use crate::pictures;
+use crate::{pictures, video};
 
-const FRAME_EVERY: Duration = Duration::from_millis(100);
+const PICTURE_EVERY: Duration = Duration::from_millis(33);
+const JPEG_EVERY: Duration = Duration::from_millis(100);
 const MINUTE: i64 = 60_000;
 const SCREEN: (u16, u16) = (720, 1560);
 
@@ -38,6 +39,7 @@ pub struct Phone {
     find: FindState,
     streamed: Option<u32>,
     typed: Typed,
+    fresh: bool,
 }
 
 pub type Typed = Arc<Mutex<String>>;
@@ -47,7 +49,7 @@ fn draw(id: u32) -> JoinHandle<Vec<u8>> {
         let started = Instant::now();
         let (width, height) = SCREEN;
         let picture = pictures::scene(width.into(), height.into(), 60 + (id % 60) as u8);
-        std::thread::sleep(FRAME_EVERY.saturating_sub(started.elapsed()));
+        std::thread::sleep(JPEG_EVERY.saturating_sub(started.elapsed()));
         picture
     })
 }
@@ -187,6 +189,7 @@ impl Phone {
             },
             streamed: None,
             typed,
+            fresh: false,
         };
         phone.prepare();
         phone
@@ -271,6 +274,8 @@ impl Phone {
         socket
             .send(Frame::text(self.channel.join_request()))
             .await?;
+        let mut beat = interval(PICTURE_EVERY);
+        beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut drawing = draw(1);
         loop {
             let mut steps = tokio::select! {
@@ -280,7 +285,8 @@ impl Phone {
                     _ => Vec::new(),
                 },
                 cue = cues.recv() => self.follow(cue?),
-                picture = &mut drawing, if self.streamed.is_some() => {
+                _ = beat.tick(), if self.sends_video() => self.video(),
+                picture = &mut drawing, if self.streamed.is_some() && !self.sends_video() => {
                     let steps = self.frame(picture?);
                     drawing = draw(self.streamed.unwrap_or_default() + 1);
                     steps
@@ -329,6 +335,24 @@ impl Phone {
             available: true,
             incoming,
         })
+    }
+
+    fn sends_video(&self) -> bool {
+        self.streamed.is_some() && self.channel.desktop_plays_video()
+    }
+
+    fn video(&mut self) -> Vec<Step> {
+        let Some(id) = &mut self.streamed else {
+            return Vec::new();
+        };
+        *id += 1;
+        if std::mem::take(&mut self.fresh) {
+            *id = id.next_multiple_of(video::LENGTH);
+        }
+        let (width, height) = SCREEN;
+        let (key, data) = video::picture(*id);
+        self.channel
+            .send_screen_video(*id, width, height, key, data.to_vec())
     }
 
     fn frame(&mut self, picture: Vec<u8>) -> Vec<Step> {
@@ -384,6 +408,7 @@ impl Phone {
             Step::StartScreen => {
                 let (width, height) = SCREEN;
                 self.streamed = Some(0);
+                self.fresh = true;
                 channel.set_screen(ScreenState {
                     allowed: true,
                     status: ScreenStatus::Live,
@@ -394,6 +419,10 @@ impl Phone {
             }
             Step::ScreenControl { control } => {
                 self.write(control);
+                Vec::new()
+            }
+            Step::RefreshScreen => {
+                self.fresh = true;
                 Vec::new()
             }
             Step::StopScreen => {

@@ -8,14 +8,18 @@ proc-macro2 = { version = "1.0", default-features = false }
 quote = { version = "1.0", default-features = false }
 syn = { version = "2.0", default-features = false }
 windows-collections = { version = "0.101.0", path = ".reactor/crates/libs/collections", default-features = false }
+windows-composition = { version = "0.101.0", path = ".reactor/crates/libs/composition", default-features = false }
 windows-core = { version = "0.101.0", path = ".reactor/crates/libs/core", default-features = false }
 windows-future = { version = "0.101.0", path = ".reactor/crates/libs/future", default-features = false }
 windows-implement = { version = "0.101.0", path = ".reactor/crates/libs/implement", default-features = false }
 windows-interface = { version = "0.101.0", path = ".reactor/crates/libs/interface", default-features = false }
 windows-link = { version = "0.101.0", path = ".reactor/crates/libs/link", default-features = false }
+windows-numerics = { version = "0.101.0", path = ".reactor/crates/libs/numerics", default-features = false }
+windows-reactor = { version = "0.101.0", path = ".reactor/crates/libs/reactor", default-features = false }
 windows-reference = { version = "0.101.0", path = ".reactor/crates/libs/reference", default-features = false }
 windows-result = { version = "0.101.0", path = ".reactor/crates/libs/result", default-features = false }
 windows-strings = { version = "0.101.0", path = ".reactor/crates/libs/strings", default-features = false }
+windows-text = { version = "0.102.0", path = ".reactor/crates/libs/text", default-features = false }
 windows-threading = { version = "0.101.0", path = ".reactor/crates/libs/threading", default-features = false }
 windows-time = { version = "0.101.0", path = ".reactor/crates/libs/time", default-features = false }
 windows-window = { version = "0.101.0", path = ".reactor/crates/libs/window", default-features = false }
