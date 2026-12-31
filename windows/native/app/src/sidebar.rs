@@ -303,7 +303,7 @@ impl Window {
                 ),
                 (
                     Section::Shared,
-                    (glyphs::SHARE, glyphs::SHARE_FILL, "Links and text"),
+                    (glyphs::SHARE, glyphs::SHARE_FILL, "Links, text and files"),
                     count(badges.shared),
                     "nav-shared",
                 ),

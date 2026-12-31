@@ -11,6 +11,7 @@ import uniffi.tether_core.CallAction
 import uniffi.tether_core.CallEntry
 import uniffi.tether_core.CallState
 import uniffi.tether_core.DndState
+import uniffi.tether_core.FileResult
 import uniffi.tether_core.FindState
 import uniffi.tether_core.LinkState
 import uniffi.tether_core.LocationFix
@@ -57,6 +58,7 @@ class LinkClient(
     private val showText: (String, (Boolean) -> Unit) -> Unit = { _, reply -> reply(false) },
     private val recentPhotos: ((List<Photo>?) -> Unit) -> Unit = { reply -> reply(null) },
     private val readPhoto: (ULong, (ByteArray?) -> Unit) -> Unit = { _, reply -> reply(null) },
+    private val files: FileKeeper = NoFiles,
     private val changed: (Status) -> Unit,
 ) {
     @Volatile
@@ -66,6 +68,11 @@ class LinkClient(
     private var stopped = false
     private var lastText = 0uL
     private val awaitedTexts = mutableMapOf<ULong, (Boolean) -> Unit>()
+    private var joined = false
+    private var lastFile = 0uL
+    private val outgoing = mutableMapOf<ULong, OutgoingFile>()
+    private var incoming: String? = null
+    private var fileCheck: ScheduledFuture<*>? = null
 
     fun start() = run { open() }
 
@@ -74,7 +81,9 @@ class LinkClient(
         retry?.cancel(false)
         socket?.close(1000, null)
         socket = null
+        joined = false
         failTexts()
+        abandonFiles()
     }
 
     fun icon(app: String, png: ByteArray) = run { channel.setIcon(app, png) }
@@ -131,6 +140,65 @@ class LinkClient(
         }
     }
 
+    fun allowFiles(allow: Boolean) = run { performFiles(channel.allowFiles(allow)) }
+
+    fun sendFiles(sources: List<OutgoingFile>, started: (Boolean) -> Unit) =
+        run { attemptFiles(sources, FILE_ATTEMPTS, started) }
+
+    private fun attemptFiles(sources: List<OutgoingFile>, attempts: Int, started: (Boolean) -> Unit) {
+        if (joined && channel.takesFiles()) {
+            started(true)
+            for (source in sources) {
+                val token = ++lastFile
+                outgoing[token] = source
+                performFiles(channel.sendFile(token, source.name, source.size.toULong()))
+            }
+            watchFiles()
+        } else if (attempts > 1 && !stopped) {
+            executor.schedule(
+                { attemptFiles(sources, attempts - 1, started) },
+                TEXT_RETRY_MILLIS,
+                TimeUnit.MILLISECONDS,
+            )
+        } else {
+            sources.forEach(OutgoingFile::close)
+            started(false)
+        }
+    }
+
+    fun cancelFile(key: String) = run {
+        val token = key.toULongOrNull()?.takeIf { it in outgoing }
+        performFiles(if (token != null) channel.cancelSending(token) else channel.cancelReceiving(key))
+    }
+
+    private fun performFiles(steps: List<Step>) {
+        val (frames, rest) = steps.partition { it is Step.Send }
+        perform(rest)
+        if (joined) perform(frames)
+    }
+
+    private fun watchFiles() {
+        if (fileCheck != null) return
+        fileCheck = executor.scheduleWithFixedDelay(::checkFiles, FILE_CHECK, FILE_CHECK, TimeUnit.SECONDS)
+    }
+
+    private fun checkFiles() {
+        if (joined) performFiles(channel.checkFiles())
+        if (outgoing.isEmpty() && incoming == null) {
+            fileCheck?.cancel(false)
+            fileCheck = null
+        }
+    }
+
+    private fun abandonFiles() {
+        fileCheck?.cancel(false)
+        fileCheck = null
+        outgoing.forEach { (token, source) -> files.sent("$token", source, FileResult.CANCELLED) }
+        outgoing.clear()
+        incoming?.let { files.drop(it, FileResult.CANCELLED) }
+        incoming = null
+    }
+
     fun setPhotos(available: Boolean) = run { perform(channel.setPhotos(available)) }
 
     fun photosChanged() = run { perform(channel.photosChanged()) }
@@ -185,7 +253,9 @@ class LinkClient(
         if (stopped) return
         socket?.cancel()
         socket = null
+        joined = false
         failTexts()
+        files.paused()
         retry?.cancel(false)
         changed(Status.Connecting)
         retry = executor.schedule(::open, delay, TimeUnit.SECONDS)
@@ -300,6 +370,40 @@ class LinkClient(
                     }
                 }
 
+                is Step.ReadFile -> outgoing[step.token]?.let { source ->
+                    files.read("${step.token}", source, step.offset.toLong(), step.length.toInt()) {
+                        run { performFiles(channel.fileRead(step.token, step.offset, it)) }
+                    }
+                }
+
+                is Step.FileSent -> outgoing.remove(step.token)?.let { source ->
+                    files.sent("${step.token}", source, step.result)
+                }
+
+                is Step.CreateFile -> {
+                    incoming = step.file
+                    watchFiles()
+                    files.create(step.file, step.name, step.size.toLong()) {
+                        run { performFiles(channel.fileCreated(step.file, it)) }
+                    }
+                }
+
+                is Step.WriteFile -> files.write(step.file, step.data, step.received.toLong()) {
+                    run { performFiles(channel.fileWritten(step.file, it)) }
+                }
+
+                is Step.FinishFile -> files.finish(step.file) { problem ->
+                    run {
+                        if (problem == null && incoming == step.file) incoming = null
+                        performFiles(channel.fileFinished(step.file, problem))
+                    }
+                }
+
+                is Step.DropFile -> {
+                    if (incoming == step.file) incoming = null
+                    files.drop(step.file, step.result)
+                }
+
                 is Step.TextDelivered -> awaitedTexts.remove(step.token)?.invoke(true)
                 is Step.CallControl -> callControl(step.call, step.action)
 
@@ -325,6 +429,7 @@ class LinkClient(
 
         override fun onOpen(webSocket: WebSocket, response: Response) = current(webSocket) {
             webSocket.send(channel.joinRequest())
+            joined = true
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) = current(webSocket) {
@@ -348,5 +453,7 @@ class LinkClient(
         const val TEXT_TIMEOUT = 10L
         const val TEXT_ATTEMPTS = 10
         const val TEXT_RETRY_MILLIS = 300L
+        const val FILE_ATTEMPTS = 10
+        const val FILE_CHECK = 15L
     }
 }

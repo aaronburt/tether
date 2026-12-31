@@ -1,6 +1,7 @@
 package dev.tether.app
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -16,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -24,13 +26,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.IntentCompat
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
 
 private const val CONNECT_PATIENCE = 8_000L
+private const val MOST_FILES = 100
+private const val NAMES = 3
 
 class ShareActivity : ComponentActivity() {
     private val app get() = application as TetherApp
@@ -42,10 +48,14 @@ class ShareActivity : ComponentActivity() {
             ?.getCharSequenceExtra(Intent.EXTRA_TEXT)
             ?.toString()
             .orEmpty()
+        val plainText = intent?.type == "text/plain" && text.isNotBlank()
+        val files = intent?.takeUnless { plainText }?.let(::sharedFiles).orEmpty()
         val pairings = app.links.store.load().getOrNull().orEmpty()
         val problem = when {
             pairings.isEmpty() -> "Pair a PC in Tether first."
-            text.isBlank() -> "There is no text to send."
+            files.size > MOST_FILES -> "Share at most $MOST_FILES files at once."
+            files.isNotEmpty() -> null
+            text.isBlank() -> "There is nothing to send."
             !canShare(text) -> "That is too long to send."
             else -> null
         }
@@ -58,6 +68,9 @@ class ShareActivity : ComponentActivity() {
             TetherTheme {
                 val statuses by app.links.statuses.collectAsState()
                 val scope = rememberCoroutineScope()
+                val shown by produceState(text) {
+                    if (files.isNotEmpty()) value = withContext(Dispatchers.IO) { listing(files) }
+                }
                 var sending by remember { mutableStateOf<String?>(null) }
                 AlertDialog(
                     onDismissRequest = ::finish,
@@ -70,7 +83,7 @@ class ShareActivity : ComponentActivity() {
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Text(
-                                text,
+                                shown,
                                 maxLines = 4,
                                 overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -86,12 +99,11 @@ class ShareActivity : ComponentActivity() {
                                 SecondaryButton(label, enabled = sending == null) {
                                     sending = pairing.id
                                     scope.launch {
-                                        val sent = send(pairing.id, text)
                                         finishWith(
-                                            if (sent) {
-                                                "Sent to $name"
+                                            if (files.isEmpty()) {
+                                                sendText(pairing.id, name, text)
                                             } else {
-                                                "$name did not confirm it. Check it is connected and up to date."
+                                                sendFiles(pairing.id, name, files)
                                             },
                                         )
                                     }
@@ -110,13 +122,38 @@ class ShareActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun send(pcId: String, text: String): Boolean {
-        val connected = withTimeoutOrNull(CONNECT_PATIENCE) {
-            app.links.statuses.first { it[pcId] == Status.Connected }
+    private fun listing(files: List<Uri>): String {
+        val names = files.take(NAMES).map { sharedName(this, it) }
+        val more = files.size - names.size
+        return (names + listOfNotNull("and $more more".takeIf { more > 0 })).joinToString("\n")
+    }
+
+    private suspend fun connected(pcId: String) = withTimeoutOrNull(CONNECT_PATIENCE) {
+        app.links.statuses.first { it[pcId] == Status.Connected }
+    } != null
+
+    private suspend fun sendText(pcId: String, name: String, text: String): String {
+        val sent = CompletableDeferred<Boolean>()
+        if (connected(pcId)) app.links.shareText(pcId, text, sent::complete) else sent.complete(false)
+        return if (sent.await()) {
+            "Sent to $name"
+        } else {
+            "$name did not confirm it. Check it is connected and up to date."
         }
-        if (connected == null) return false
-        return suspendCancellableCoroutine { waiting ->
-            app.links.shareText(pcId, text) { waiting.resume(it) }
+    }
+
+    private suspend fun sendFiles(pcId: String, name: String, files: List<Uri>): String {
+        if (!connected(pcId)) return "$name is not connected."
+        val opened = withContext(Dispatchers.IO) {
+            files.mapNotNull { OutgoingFile.open(applicationContext, it) }
+        }
+        if (opened.isEmpty()) return "That could not be read."
+        val started = CompletableDeferred<Boolean>()
+        app.links.sendFiles(pcId, opened, started::complete)
+        return when {
+            !started.await() -> "$name cannot take files. Update Tether on it first."
+            opened.size < files.size -> "Sending ${opened.size} of ${files.size} files to $name. The rest could not be read."
+            else -> "Sending to $name"
         }
     }
 
@@ -124,4 +161,15 @@ class ShareActivity : ComponentActivity() {
         Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
         finish()
     }
+}
+
+fun sharedFiles(intent: Intent): List<Uri> = when (intent.action) {
+    Intent.ACTION_SEND ->
+        listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+
+    Intent.ACTION_SEND_MULTIPLE ->
+        IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            .orEmpty()
+
+    else -> emptyList()
 }

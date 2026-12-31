@@ -6,16 +6,19 @@ use std::{
 
 use tether_core::{
     CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallState, ClientRequest, DISMISS, DND,
-    DndState, FindState, ICONS, LOCATION, LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS, MEDIA,
-    MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification,
-    NotificationRef, PHONE_STATUS, PHOTOS, PROTOCOL_VERSION, PendingPeer, PhoneStatus, Photo,
-    REPLY, RING, Refusal, RelayEvent, ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL,
-    SCREEN_VIDEO, SHARE_TEXT, ScreenState, ScreenStatus, Session,
+    DndState, FILES, FindState, ICONS, LOCATION, LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS,
+    MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL,
+    Notification, NotificationRef, PHONE_STATUS, PHOTOS, PROTOCOL_VERSION, PendingPeer,
+    PhoneStatus, Photo, REPLY, RING, Refusal, RelayEvent, ReplyResult, Responder, Role, SCREEN,
+    SCREEN_CONTROL, SCREEN_VIDEO, SHARE_TEXT, ScreenState, ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
 use crate::{
     LinkError, Pairing,
+    files::{
+        FILE_PACE, FILE_PACE_WHILE_WATCHING, FileAccess, FileCommand, FileUpdate, Files, Turn,
+    },
     photos::{PhotoCommand, PhotoUpdate, Photos},
     screen::{IncomingChunk, Reassembler, ScreenCommand, ScreenFrame},
     socket::{Incoming, Socket},
@@ -92,6 +95,7 @@ pub enum Update {
     },
     PhotoCommands(mpsc::Sender<PhotoCommand>),
     Photos(PhotoUpdate),
+    File(FileUpdate),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,6 +205,7 @@ struct SecuredPhone {
     photo_commands: mpsc::Receiver<PhotoCommand>,
     can_photos: bool,
     photos: Photos,
+    can_files: bool,
 }
 
 fn closed<T>() -> mpsc::Receiver<T> {
@@ -247,6 +252,7 @@ impl SecuredPhone {
             photo_commands: closed(),
             can_photos: false,
             photos: Photos::default(),
+            can_files: false,
         }
     }
 
@@ -428,6 +434,7 @@ impl Kind {
                 PHOTOS,
                 CALL_CONTROL,
                 SCREEN_VIDEO,
+                FILES,
             ],
             Self::Service(_) => &[CALLS, PHONE_STATUS, RING, LOCATION, DND],
         }
@@ -471,6 +478,8 @@ struct Desktop {
     timing: Timing,
     seen: Seen,
     refresh: mpsc::Receiver<()>,
+    files: Option<Files>,
+    file_commands: mpsc::Receiver<FileCommand>,
 }
 
 async fn expiry(deadline: Option<Instant>) {
@@ -490,16 +499,28 @@ pub async fn run_with_notification_refresh(
     timing: Timing,
     refresh: mpsc::Receiver<()>,
 ) -> Infallible {
-    drive(Kind::Pc, pairing, updates, timing, refresh).await
+    drive(Kind::Pc, pairing, updates, timing, refresh, None).await
 }
 
-pub async fn run_with_video(
+#[derive(Default)]
+pub struct Extras {
+    pub files: Option<FileAccess>,
+    pub video: bool,
+}
+
+pub async fn run_with_extras(
     pairing: Pairing,
     updates: mpsc::Sender<Update>,
     timing: Timing,
     refresh: mpsc::Receiver<()>,
+    extras: Extras,
 ) -> Infallible {
-    drive(Kind::VideoPc, pairing, updates, timing, refresh).await
+    let kind = if extras.video {
+        Kind::VideoPc
+    } else {
+        Kind::Pc
+    };
+    drive(kind, pairing, updates, timing, refresh, extras.files).await
 }
 
 pub async fn run_service(
@@ -513,7 +534,8 @@ pub async fn run_service(
         pairing,
         updates,
         timing,
-        mpsc::channel(1).1,
+        closed(),
+        None,
     )
     .await
 }
@@ -524,7 +546,12 @@ async fn drive(
     updates: mpsc::Sender<Update>,
     timing: Timing,
     refresh: mpsc::Receiver<()>,
+    files: Option<FileAccess>,
 ) -> Infallible {
+    let (files, file_commands) = match files {
+        Some(FileAccess { folder, commands }) => (Some(Files::new(folder)), commands),
+        None => (None, closed()),
+    };
     let mut desktop = Desktop {
         kind,
         pairing,
@@ -532,12 +559,15 @@ async fn drive(
         timing,
         seen: Seen::default(),
         refresh,
+        files,
+        file_commands,
     };
     let mut wait = desktop.timing.first_retry;
     loop {
         desktop.tell(Update::Status(Status::Connecting)).await;
         let mut joined = false;
         let Err(error) = desktop.connection(&mut joined).await;
+        desktop.pause_files();
         if joined {
             wait = desktop.timing.first_retry;
         }
@@ -561,6 +591,45 @@ async fn drive(
 impl Desktop {
     async fn tell(&self, update: Update) {
         let _ = self.updates.send(update).await;
+    }
+
+    fn pause_files(&mut self) {
+        if let Some(files) = &mut self.files {
+            files.disconnected();
+        }
+    }
+
+    async fn take_turn(
+        &self,
+        socket: &mut Socket,
+        phone: &mut SecuredPhone,
+        turn: Turn,
+    ) -> Result<(), LinkError> {
+        for message in &turn.messages {
+            socket.send(phone.session.send(message)?).await?;
+        }
+        for update in turn.updates {
+            self.tell(Update::File(update)).await;
+        }
+        Ok(())
+    }
+
+    async fn file_message(
+        &mut self,
+        socket: &mut Socket,
+        phone: &mut SecuredPhone,
+        message: Message,
+    ) -> Result<(), LinkError> {
+        let Some(files) = self.files.as_mut().filter(|_| phone.can_files) else {
+            return Ok(());
+        };
+        let pace = if phone.screen_is_live() {
+            FILE_PACE_WHILE_WATCHING
+        } else {
+            FILE_PACE
+        };
+        let turn = files.receive(message, pace, Instant::now()).await?;
+        self.take_turn(socket, phone, turn).await
     }
 
     async fn connection(&mut self, joined: &mut bool) -> Result<Infallible, LinkError> {
@@ -664,6 +733,27 @@ impl Desktop {
                         }
                         continue;
                     }
+                    Some(command) = self.file_commands.recv() => {
+                        match self.files.as_mut().filter(|_| phone.can_files) {
+                            Some(files) => {
+                                let turn = files.command(command, Instant::now()).await?;
+                                self.take_turn(&mut socket, phone, turn).await?;
+                            }
+                            None => {
+                                if let Some(update) = Files::refuse(&command) {
+                                    self.tell(Update::File(update)).await;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    () = expiry(self.files.as_ref().and_then(Files::deadline)) => {
+                        if let Some(files) = &mut self.files {
+                            let turn = files.expire(Instant::now()).await?;
+                            self.take_turn(&mut socket, phone, turn).await?;
+                        }
+                        continue;
+                    }
                     () = expiry(phone.pull.as_ref().map(|pull| pull.deadline)) => {
                         phone.pull = None;
                         self.tell(Update::SyncTimedOut).await;
@@ -680,6 +770,7 @@ impl Desktop {
             match incoming {
                 Incoming::Event(RelayEvent::Peer { .. }) => {
                     phone = Phone::Absent;
+                    self.pause_files();
                     self.tell(Update::Status(Status::WaitingForPhone)).await;
                 }
                 Incoming::Event(_) => return Err(LinkError::Protocol),
@@ -704,7 +795,7 @@ impl Desktop {
     }
 
     async fn agree(
-        &self,
+        &mut self,
         socket: &mut Socket,
         phone: &mut SecuredPhone,
         offered: &[String],
@@ -716,6 +807,7 @@ impl Desktop {
             .copied()
             .filter(|feature| !self.kind.lacks(feature))
             .filter(|feature| offered.iter().any(|name| name == feature) && !phone.has(feature))
+            .filter(|feature| *feature != FILES || self.files.is_some())
             .collect();
         let mut welcome: Vec<String> = added.iter().copied().map(String::from).collect();
         if let Kind::Service(name) = &self.kind
@@ -745,6 +837,7 @@ impl Desktop {
         phone.can_control_screen = phone.can_screen && phone.has(SCREEN_CONTROL);
         phone.can_play_video = phone.can_screen && phone.has(SCREEN_VIDEO);
         phone.can_share_text = phone.has(SHARE_TEXT);
+        phone.can_files = phone.has(FILES);
 
         if adds(DISMISS) {
             let (sender, receiver) = mpsc::channel(1);
@@ -790,6 +883,12 @@ impl Desktop {
             let (sender, receiver) = mpsc::channel(8);
             phone.text_commands = receiver;
             self.tell(Update::TextSender(sender)).await;
+        }
+        if adds(FILES)
+            && let Some(files) = &mut self.files
+        {
+            let turn = files.connected(Instant::now()).await?;
+            self.take_turn(socket, phone, turn).await?;
         }
         Ok(())
     }
@@ -1119,6 +1218,15 @@ impl Desktop {
                         if let Some(update) = phone.photos.failed(&of) {
                             self.tell(Update::Photos(update)).await;
                         }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    message @ (Message::FileState { .. }
+                    | Message::FileOffer { .. }
+                    | Message::FileGet { .. }
+                    | Message::FileChunk { .. }
+                    | Message::FileDigest { .. }
+                    | Message::FileEnd { .. }) => {
+                        self.file_message(socket, &mut phone, message).await?;
                         return Ok(Phone::Secured(phone));
                     }
                     other => other,

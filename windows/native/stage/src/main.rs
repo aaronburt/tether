@@ -67,6 +67,7 @@ fn controls(cues: broadcast::Sender<Cue>, relay: Relay, certificate: String) -> 
                     "notify" => Cue::Notify,
                     "call" => Cue::Call,
                     "call-ends" => Cue::CallEnds,
+                    "file" => Cue::File,
                     _ => return StatusCode::NOT_FOUND,
                 };
                 match cues.send(cue) {

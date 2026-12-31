@@ -2,6 +2,7 @@ package dev.tether.app
 
 import android.Manifest
 import android.app.NotificationManager
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,6 +10,7 @@ import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -69,6 +71,7 @@ class EndToEndTest {
         app.choices.allowScreen = false
         app.choices.allowScreenControl = false
         app.choices.receiveText = false
+        app.choices.receiveFiles = false
         shell("cmd notification post -t Tether tether-e2e-before-link tether-e2e-before-link")
         shell("cmd notification allow_listener ${app.packageName}/${app.packageName}.NotificationForwarder")
         await("notification listener") {
@@ -101,6 +104,7 @@ class EndToEndTest {
             theDesktopsSeeScreenSharingToggle()
             theDesktopsSeeOptedInMedia()
             textTravelsBothWays()
+            filesTravelBothWaysAcrossADroppedConnection()
             theDesktopsFetchTheNewestPhoto()
         }
         eachDesktopWatchesTheScreenThroughARotation()
@@ -487,6 +491,75 @@ class EndToEndTest {
             app.choices.receiveText = false
             LinkService.refresh(app)
         }
+    }
+
+    private fun filesTravelBothWaysAcrossADroppedConnection() {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        fun noticed(what: String) = manager.activeNotifications.count {
+            it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)
+                ?.contains(what) == true
+        }
+        val content = buildString {
+            repeat(90_000) { append("tether-secret-phrase from the phone $it\n") }
+        }.toByteArray()
+        val fromPhone = save("tether-e2e-from-phone.txt", content)
+        logFile("sent", content)
+        try {
+            for (pairing in app.links.store.load().getOrThrow()) {
+                val started = CompletableFuture<Boolean>()
+                val opened = checkNotNull(OutgoingFile.open(app, fromPhone))
+                app.links.sendFiles(pairing.id, listOf(opened)) { started.complete(it) }
+                assertEquals(true, started.get(PATIENCE, TimeUnit.MILLISECONDS))
+            }
+            SystemClock.sleep(700)
+            app.links.reconnect()
+            await("both desktops to save the file") { noticed("Sent to") == 2 }
+
+            app.choices.receiveFiles = true
+            LinkService.refresh(app)
+            await("a file from a desktop") { noticed(" of ") > 0 }
+            SystemClock.sleep(700)
+            app.links.reconnect()
+            await("a file from both desktops") { noticed("saved in Downloads") == 2 }
+            val received = downloads("tether-e2e-from-desktop%")
+            assertEquals(2, received.size)
+            for (uri in received) {
+                logFile("received", app.contentResolver.openInputStream(uri)!!.use { it.readBytes() })
+                app.contentResolver.delete(uri, null, null)
+            }
+            SystemClock.sleep(SETTLE)
+        } finally {
+            app.choices.receiveFiles = false
+            LinkService.refresh(app)
+            app.contentResolver.delete(fromPhone, null, null)
+        }
+    }
+
+    private fun save(name: String, content: ByteArray): Uri {
+        val file = IncomingFile.create(app, name, content.size.toLong())
+        file.write(content)
+        file.finish()
+        return file.uri
+    }
+
+    private fun downloads(name: String): List<Uri> = app.contentResolver.query(
+        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+        arrayOf(MediaStore.MediaColumns._ID),
+        "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+        arrayOf(name),
+        null,
+    )!!.use { cursor ->
+        generateSequence { if (cursor.moveToNext()) cursor.getLong(0) else null }
+            .map { ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, it) }
+            .toList()
+    }
+
+    private fun logFile(what: String, content: ByteArray) {
+        val digest = MessageDigest.getInstance("SHA-256").digest(content)
+        Log.i(
+            "TetherE2EFile",
+            "file_hash $what ${content.size} " + digest.joinToString("") { "%02x".format(it) },
+        )
     }
 
     private fun theDesktopsFetchTheNewestPhoto() {

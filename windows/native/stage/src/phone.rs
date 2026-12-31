@@ -22,12 +22,14 @@ const PICTURE_EVERY: Duration = Duration::from_millis(33);
 const PICTURES_PER_JPEG: u32 = 3;
 const MINUTE: i64 = 60_000;
 const SCREEN: (u16, u16) = (720, 1560);
+const FILE_SIZE: u64 = 3_400_000;
 
 #[derive(Clone, Copy)]
 pub enum Cue {
     Notify,
     Call,
     CallEnds,
+    File,
 }
 
 pub struct Phone {
@@ -36,6 +38,7 @@ pub struct Phone {
     media: MediaState,
     find: FindState,
     streamed: Option<u32>,
+    sent: u64,
     fresh: bool,
 }
 
@@ -173,6 +176,7 @@ impl Phone {
                 location: true,
             },
             streamed: None,
+            sent: 0,
             fresh: false,
         };
         phone.prepare();
@@ -220,6 +224,7 @@ impl Phone {
             ..ScreenState::default()
         });
         channel.set_photos(true);
+        channel.allow_files(true);
     }
 
     pub async fn run(mut self, cues: broadcast::Sender<Cue>) {
@@ -286,6 +291,11 @@ impl Phone {
             }
             Cue::Call => self.call(Some(incoming())),
             Cue::CallEnds => self.call(None),
+            Cue::File => {
+                self.sent += 1;
+                self.channel
+                    .send_file(self.sent, "Garden plan.pdf".into(), FILE_SIZE)
+            }
         }
     }
 
@@ -400,6 +410,14 @@ impl Phone {
                 request,
                 Some(pictures::scene(1200, 900, (40 + 15 * photo) as u8)),
             ),
+            Step::ReadFile {
+                token,
+                offset,
+                length,
+            } => channel.file_read(token, offset, Some(vec![7; length as usize])),
+            Step::CreateFile { file, .. } => channel.file_created(file, None),
+            Step::WriteFile { file, .. } => channel.file_written(file, None),
+            Step::FinishFile { file } => channel.file_finished(file, None),
             _ => Vec::new(),
         }
     }

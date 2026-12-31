@@ -32,6 +32,7 @@ a small server that you run and that cannot read any of it.
 | **Privacy mode** | Hide message previews, caller details and the player on this PC | Preview |
 | **Media controls** | See artwork and control playback and volume from the sidebar when enabled on Android | Preview |
 | **Links and text** | Share a link or text from the phone to a PC, or send one from the PC to the phone | Preview |
+| **Files** | Share files from the phone to a PC's Downloads, or send them from the PC to the phone. A dropped connection carries on where it stopped | Preview |
 | **Find phone** | Ring the phone, even on silent, and see it on a map | Ready |
 | **Incoming calls** | See who is calling and silence or decline the call from the PC | Preview |
 | **Do not disturb** | Switch it on and off from the PC | Preview |
@@ -45,7 +46,8 @@ there. **Preview** features are in the current releases but have not had that
 check yet. The [to do list](docs/todo.md) has the details.
 
 Paired PCs receive basic phone status automatically. Pick which apps can send
-notifications. Replies and media controls have their own switches and are off by default.
+notifications. Replies, media controls and files from a PC have their own switches
+and are off by default.
 
 ### Find your phone
 
@@ -153,7 +155,7 @@ Tether has not had an independent security audit. The
 | [Android app](android/README.md) | Setup, permissions and updates |
 | [Home Assistant](agent/README.md) | Setup and entities |
 | [Design](docs/design.md) | Pairing, encryption and messages |
-| [Roadmap](docs/roadmap.md) | What comes next, starting with file transfer |
+| [Roadmap](docs/roadmap.md) | What gets built, and in what order |
 
 ## Development
 

@@ -57,6 +57,7 @@ class LinkService : Service() {
         links.allowFinding(choices.ringPhone, choices.shareLocation && hasLocationAccess(this))
         links.allowDnd(choices.allowDnd)
         links.allowText(choices.receiveText)
+        links.allowFiles(choices.receiveFiles)
         links.allowPhotos(choices.sharePhotos && hasPhotoAccess(this))
         links.allowCallControl(choices.allowCallControl)
         links.allowReplies(choices.allowReply)

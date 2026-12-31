@@ -54,6 +54,14 @@ try {
                         [void](Find-Part $window '=Copied 482913')
                         if ((Get-Clipboard) -ne '482913') { throw 'The code is not on the clipboard.' }
                     }
+                    'files' {
+                        Send-Cue 'file'
+                        [void](Find-Part $window '=Show in folder' 20)
+                        $saved = Get-ChildItem (Get-Downloads) -Filter 'Garden plan*.pdf' | Sort-Object LastWriteTime | Select-Object -Last 1
+                        if ($saved.Length -ne 3400000) { throw 'The file from the phone is not in Downloads.' }
+                        $mark = Get-Content $saved.FullName -Stream Zone.Identifier
+                        if ($mark -notcontains 'ZoneId=3') { throw 'The file from the phone is not marked as received.' }
+                    }
                     'calls-end' {
                         Assert-Loads-What-Shows $window 'calls' ([Windows.Automation.ControlType]::Text) 200
                         [void](Find-Part $window '=+1 555 0149')
@@ -73,6 +81,7 @@ try {
                 'calls' = @('privacy', 'nav-calls')
                 'calls-end' = @()
                 'links-and-text' = @('nav-shared')
+                'files' = @()
                 'photos' = @('nav-photos')
                 'photos-end' = @()
                 'find-phone' = @('nav-find')
@@ -149,6 +158,13 @@ try {
             Press-Part $window 'share-send'
             Start-Sleep -Seconds 1
             Save-Screen "$Out/wide-links-and-text.png"
+            'A file for the phone' | Set-Content "$Out/For the phone.txt"
+            Press-Part $window 'share-files'
+            Start-Sleep -Seconds 3
+            Save-Screen "$Out/wide-choose-files.png"
+            Choose-File "$Out\For the phone.txt"
+            [void](Find-Part $window '=Saved on your phone' 20)
+            Save-Screen "$Out/wide-file-sent.png"
             Press-Part $window 'nav-settings'
             Save-Screen "$Out/wide-settings.png"
             $sheet = 256 + 24 + 848

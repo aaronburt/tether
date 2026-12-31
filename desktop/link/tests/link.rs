@@ -1,8 +1,6 @@
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+mod network;
+
+use std::{sync::Arc, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
@@ -18,84 +16,15 @@ use tether_link::{
     FindCommand, LinkError, Pairing, PhotoCommand, PhotoUpdate, ReplyCommand, ScreenCommand,
     Status, TestPhone, Timing, Update, run, run_service,
 };
-use tether_relay::{Limits, Relay};
-use tokio::{
-    io::copy_bidirectional,
-    net::{TcpListener, TcpStream},
-    sync::mpsc,
-    task::{AbortHandle, JoinHandle},
-    time::timeout,
-};
+use tokio::{net::TcpStream, sync::mpsc, task::JoinHandle, time::timeout};
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream, connect_async, tungstenite::Message as Frame,
 };
 
+use network::Network;
+
 const WAIT: Duration = Duration::from_secs(10);
 const PATIENCE: Duration = Duration::from_secs(5);
-
-struct Network {
-    url: String,
-    relay: Relay,
-    live: Arc<Mutex<Vec<AbortHandle>>>,
-    data: PathBuf,
-}
-
-impl Network {
-    async fn start() -> Self {
-        let name: String = Secret::generate().unwrap().as_bytes()[..8]
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        let data = std::env::temp_dir().join(format!("tether-link-{name}"));
-        let hub = Relay::open(&data, Limits::default()).unwrap();
-        let router = hub.router(None);
-        let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let relay_address = relay.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(relay, router).await.unwrap() });
-
-        let front = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("ws://{}/", front.local_addr().unwrap());
-        let live: Arc<Mutex<Vec<AbortHandle>>> = Arc::default();
-        let connections = live.clone();
-        tokio::spawn(async move {
-            loop {
-                let (mut client, _) = front.accept().await.unwrap();
-                let pipe = tokio::spawn(async move {
-                    let mut server = TcpStream::connect(relay_address).await.unwrap();
-                    let _ = copy_bidirectional(&mut client, &mut server).await;
-                });
-                connections.lock().unwrap().push(pipe.abort_handle());
-            }
-        });
-        Self {
-            url,
-            relay: hub,
-            live,
-            data,
-        }
-    }
-
-    fn key(&self) -> SetupKey {
-        let (channel, token) = self.relay.add("").unwrap();
-        SetupKey {
-            relay: self.url.clone(),
-            channel,
-            token,
-        }
-    }
-
-    fn cut(&self) {
-        for pipe in self.live.lock().unwrap().drain(..) {
-            pipe.abort();
-        }
-    }
-}
-
-impl Drop for Network {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.data);
-    }
-}
 
 struct Running {
     updates: mpsc::Receiver<Update>,
@@ -386,6 +315,12 @@ impl Handset {
                 | Step::TextDelivered { .. }
                 | Step::PullPhotos { .. }
                 | Step::ReadPhoto { .. }
+                | Step::ReadFile { .. }
+                | Step::FileSent { .. }
+                | Step::CreateFile { .. }
+                | Step::WriteFile { .. }
+                | Step::FinishFile { .. }
+                | Step::DropFile { .. }
                 | Step::Named { .. } => {}
                 Step::Reconnect => panic!("asked to reconnect"),
             }
@@ -1732,11 +1667,15 @@ fn start_with_video(pairing: Pairing) -> Running {
     let (_, requests) = mpsc::channel(1);
     Running {
         updates,
-        task: tokio::spawn(tether_link::run_with_video(
+        task: tokio::spawn(tether_link::run_with_extras(
             pairing,
             sender,
             Timing::default(),
             requests,
+            tether_link::Extras {
+                files: None,
+                video: true,
+            },
         )),
     }
 }

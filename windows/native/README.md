@@ -45,6 +45,17 @@ Android 15 and later hides most of these codes from Tether until you turn on
 [Show sensitive notifications](../../android/README.md#sensitive-notifications)
 on the phone. The previous app does not have this button.
 
+## Send and receive files
+
+On **Links, text and files**, press **Send files** or drop files anywhere on the
+window. The phone saves them in its Downloads. Turn on **Receive files** in Tether
+on the phone first. Put a folder in a zip file to send it.
+
+Files shared from the phone are saved in your Downloads. Each one shows its
+progress, **Cancel** while it moves and **Show in folder** once it is there. If
+the connection drops, the file carries on where it stopped. Closing Tether from
+the tray ends it. The previous app cannot send or receive files.
+
 ## Update
 
 It looks for a new release when it starts and every six hours, tells you when

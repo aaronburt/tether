@@ -187,7 +187,7 @@ pairing code the app would show as a QR code from a test pairing:
 
 ```
 cargo run -p tether-link --bin tether-test -- pair <setup key> pairing.json
-cargo run -p tether-link --bin tether-test -- listen pairing.json
+cargo run -p tether-link --bin tether-test -- listen pairing.json received
 ```
 
 and in a second terminal:

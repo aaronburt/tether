@@ -173,7 +173,7 @@ impl Session {
     }
 
     pub fn send(&mut self, message: &Message) -> Result<Vec<u8>, Error> {
-        if message.sender() != self.role {
+        if !message.may_come_from(self.role) {
             return Err(Error::InvalidMessage);
         }
         let plaintext = message.encode()?;
@@ -204,7 +204,11 @@ impl Session {
             .read_message(frame, &mut plaintext)
             .map_err(|_| Error::Decrypt)?;
         let message = Message::decode(&plaintext[..len])?;
-        if message.sender() == self.role {
+        let peer = match self.role {
+            Role::Phone => Role::Desktop,
+            Role::Desktop => Role::Phone,
+        };
+        if !message.may_come_from(peer) {
             return Err(Error::InvalidMessage);
         }
         Ok(message)

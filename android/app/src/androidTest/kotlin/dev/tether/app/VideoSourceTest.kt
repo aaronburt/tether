@@ -85,6 +85,7 @@ class VideoSourceTest {
             source.seen(pictures.last().frame)
             await("the video to go on") { pictures.size > held + 1 }
             assertFalse(source.holding)
+            await("the capture to pause again") { source.holding }
         } finally {
             instrumentation.runOnMainSync { shown.dismiss() }
             display.release()
