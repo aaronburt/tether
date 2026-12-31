@@ -261,11 +261,12 @@ async fn command(arguments: &[String]) -> Outcome {
                             continue;
                         };
                         println!(
-                            "ringing number={} can_decline={} can_silence={} silenced={}",
+                            "ringing number={} can_decline={} can_silence={} silenced={} name={}",
                             incoming.number,
                             incoming.can_decline,
                             incoming.can_silence,
-                            incoming.silenced
+                            incoming.silenced,
+                            incoming.name
                         );
                         let Some(control) = &call_control else {
                             continue;

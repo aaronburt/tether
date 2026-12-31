@@ -122,8 +122,12 @@ all photos or only the ones you pick. A PC can then see previews of your latest
 
 **Allow call control** is off by default. Turning it on asks for the Phone
 permissions, and for call log and contacts access so the PC can show the number
-and name. Each paired PC can then silence or decline a ringing call. It covers
-cellular calls only.
+and name. Each paired PC can then silence or decline a ringing call.
+
+For a call from an app such as WhatsApp, the PC shows the name from the app's call
+notification if the app is picked under **Apps to mirror**, and "Unknown caller"
+otherwise. Android does not let Tether decline these calls, so the PC shows no
+**Decline** button for them.
 
 ## Ring the phone and find it
 

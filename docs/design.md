@@ -400,7 +400,8 @@ this feature.
   call is ringing and `available` is true. It holds a nonzero 32-bit `call`
   identifier, `number` (at most 64 bytes), `name` (at most 128 bytes),
   `can_decline`, `can_silence` and `silenced`. The number is empty without call
-  log access, and the name without contacts access.
+  log access, and the name without contacts access. For a call from another app
+  they follow the rules below.
 - `call.control` names the advertised `call` and one `action`. Both the phone
   and the desktop check that this call is still ringing and allows the action,
   so a late press cannot reach another call. Neither message is queued or
@@ -413,7 +414,11 @@ this feature.
   sounds and vibration (`HINT_HOST_DISABLE_CALL_EFFECTS`). The phone lifts this
   as soon as the call stops ringing, and Android lifts it if Tether's listener
   stops.
-- Only cellular calls are covered. Calls made by apps such as WhatsApp are not.
+- Android announces a ringing call from an app such as WhatsApp without saying
+  who it is, and does not let Tether end it. The phone then takes `name` from
+  that app's incoming call notification, only if the app is picked under **Apps
+  to mirror**. `number` is empty and `can_decline` is false. The phone waits up to
+  1.5 seconds for a caller before it announces a call without one.
 - A PC with **Privacy mode** on shows no name or number. **Do not disturb
   pop-ups** and pause hold back the Windows pop-up, not the banner in the window.
 

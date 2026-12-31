@@ -65,6 +65,7 @@ class Links(context: Context) {
         appContext,
         canSilence = { notificationForwarder != null },
         silenceRinger = { on -> notificationForwarder?.silenceCalls(on) == true },
+        appCall = { notificationForwarder?.ringingAppCall() },
     ) { shareCall(it) }
 
     val ringing: Boolean get() = ringer.ringing
@@ -72,6 +73,8 @@ class Links(context: Context) {
     fun dndState(): DndState = dnd.state()
 
     fun callState(): CallState = calling.state()
+
+    fun appCallShown() = calling.appCallShown()
 
     init {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)

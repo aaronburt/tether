@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application>
@@ -12,5 +13,17 @@
             android:name="dev.tether.app.SilentNotifier"
             android:exported="true"
             android:foregroundServiceType="shortService" />
+        <service
+            android:name="dev.tether.app.AppCaller"
+            android:exported="true"
+            android:foregroundServiceType="shortService" />
+        <service
+            android:name="dev.tether.app.AppCallConnections"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

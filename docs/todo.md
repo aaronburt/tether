@@ -100,6 +100,7 @@ What it needs before it can replace the current app is in
 | --- | --- | --- |
 | Decline or silence a ringing call from the PC, off until **Allow call control** is on | Partly | Built. CI rings the emulator and two test desktops silence one call and decline another |
 | On a real phone and Windows PC, the banner and pop-up name the caller, **Silence** stops the sound and vibration and **Decline** ends the call | Partly | The owner took a real call with the native app 0.1, 2026-12-30. **Silence** and **Decline** were not named one by one |
+| A call from an app such as WhatsApp shows the caller's name, if the app is picked under **Apps to mirror**, and no **Decline** | Partly | Built. CI rings the emulator with a call from a second app. Check with a real WhatsApp call |
 
 ## Replies from the PC
 
