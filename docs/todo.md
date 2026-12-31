@@ -35,6 +35,13 @@ Design is in [design.md](design.md#file-transfer).
 | Choose or drop files in the native Windows app, see progress, and open the folder of one that arrived | Partly | Built. CI receives a file and sends one through the file dialog on Windows. Dropping files is not tested |
 | Share one or several files from a real phone to a real PC, and send some back, over Wi-Fi and mobile data and with the phone's screen off | Open | Requires real hardware |
 
+## Typing on the phone from the PC
+
+| Item | State | Notes |
+| --- | --- | --- |
+| In the native Windows app, the keyboard types on the phone while screen control is on | Partly | Built. Core and link tests cover refusals, the emulator test types into other apps' text boxes, and CI presses real keys in the Windows app against a pretend phone |
+| Try it with a real phone and PC: a chat, a search, a password, emoji from **Win+.** and **Ctrl+V** | Open | Requires real hardware with Android 13 or later |
+
 ## Desktop sidebar
 
 | Item | State | Notes |

@@ -67,6 +67,19 @@ try {
                         [void](Find-Part $window '=+1 555 0149')
                     }
                     'photos-end' { Assert-Loads-What-Shows $window 'photo-grid' ([Windows.Automation.ControlType]::Button) 48 }
+                    'typing' {
+                        Send-Keys '^aHello thx{BACKSPACE}ere{ENTER}'
+                        Assert-Typed "Hello there`n"
+                        Click-Part $window 'screen-home'
+                        Send-Keys 'more {TAB}'
+                        Assert-Typed "Hello there`nmore <Tab>"
+                        Set-Clipboard "pasted`r`ntext"
+                        Click-Part $window 'screen-stage'
+                        Send-Keys '^a'
+                        Send-Keys '^v'
+                        Assert-Typed "pasted`ntext"
+                        [void](Find-Part $window '=Typing on')
+                    }
                     'startup' { Show-Part $window 'autostart' }
                 }
             }
@@ -87,6 +100,7 @@ try {
                 'find-phone' = @('nav-find')
                 'screen-idle' = @('nav-screen')
                 'screen' = @('screen-toggle')
+                'typing' = @()
                 'full-screen' = @('=Full screen')
                 'screen-stopped' = @('=Exit full screen', 'screen-toggle')
                 'settings' = @('nav-settings')

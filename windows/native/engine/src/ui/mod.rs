@@ -5,5 +5,6 @@ pub mod layout;
 pub mod map;
 pub mod replies;
 pub mod text;
+pub mod typing;
 pub mod video;
 pub mod zoom;

@@ -135,6 +135,15 @@ PC.
 - **Share location** sends the phone's position only when a PC asks. Android
   asks for location access and then for **Allow all the time**.
 
+## Screen control
+
+**Allow screen control** lets a PC that is watching the shared screen tap, swipe
+and use Back, Home and Recents. It is off by default and needs Tether's
+Accessibility access. On Android 13 and later, the
+[Windows app](../windows/native/README.md#type-on-the-phone) can also type into the
+text box that has the focus. Tether ignores all of it while one of its own screens
+is visible, and it never reads the screen or the text box.
+
 ## Links and text
 
 To send from the phone, choose **Share** in any app, then **Tether**, then the PC.

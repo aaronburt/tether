@@ -10,6 +10,9 @@ Starts by porting `aaronburt/phone-sync`'s ~14 fps JPEG screen share over
 Tether's existing WebSocket relay without changing `PROTOCOL_VERSION` or the
 relay server.
 
+Typing from the PC's keyboard was left out of this milestone and added later on
+the owner's request. See [design.md](design.md#typing-on-the-phone).
+
 On 2026-12-30 the owner asked for better performance, so the native Windows app
 now gets [H.264 video](design.md#screen-video) through the same relay, consent
 and control rules. Everything below about JPEG pictures still holds for desktops

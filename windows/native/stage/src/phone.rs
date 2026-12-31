@@ -1,17 +1,19 @@
 use std::{
-    sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
     CallEntry, CallKind, CallState, DndState, FindState, IncomingCall, LocationFix, MAX_CALLS,
     MAX_PHOTOS, MediaAction, MediaState, Notification, PhoneChannel, PhoneNetwork, PhoneStatus,
-    Photo, PowerState, ReplyResult, ScreenState, ScreenStatus, Step, generate_phone_keys,
+    Photo, PowerState, ReplyResult, ScreenControl, ScreenKey, ScreenState, ScreenStatus, Step,
+    generate_phone_keys,
 };
 use tether_link::Pairing;
 use tokio::{
     sync::broadcast,
+    task::{JoinHandle, spawn_blocking},
     time::{MissedTickBehavior, interval, sleep},
 };
 use tokio_tungstenite::{connect_async, tungstenite::Message as Frame};
@@ -19,7 +21,7 @@ use tokio_tungstenite::{connect_async, tungstenite::Message as Frame};
 use crate::{pictures, video};
 
 const PICTURE_EVERY: Duration = Duration::from_millis(33);
-const PICTURES_PER_JPEG: u32 = 3;
+const JPEG_EVERY: Duration = Duration::from_millis(100);
 const MINUTE: i64 = 60_000;
 const SCREEN: (u16, u16) = (720, 1560);
 const FILE_SIZE: u64 = 3_400_000;
@@ -38,8 +40,21 @@ pub struct Phone {
     media: MediaState,
     find: FindState,
     streamed: Option<u32>,
+    typed: Typed,
     sent: u64,
     fresh: bool,
+}
+
+pub type Typed = Arc<Mutex<String>>;
+
+fn draw(id: u32) -> JoinHandle<Vec<u8>> {
+    spawn_blocking(move || {
+        let started = Instant::now();
+        let (width, height) = SCREEN;
+        let picture = pictures::scene(width.into(), height.into(), 60 + (id % 60) as u8);
+        std::thread::sleep(JPEG_EVERY.saturating_sub(started.elapsed()));
+        picture
+    })
 }
 
 fn now() -> i64 {
@@ -147,7 +162,7 @@ fn incoming() -> IncomingCall {
 }
 
 impl Phone {
-    pub fn new(pairing: &Pairing) -> Self {
+    pub fn new(pairing: &Pairing, typed: Typed) -> Self {
         let keys = generate_phone_keys().expect("no phone keys");
         let channel = PhoneChannel::new(pairing.code().encode(), keys.private_key, keys.public_key)
             .expect("the pairing code was refused");
@@ -176,6 +191,7 @@ impl Phone {
                 location: true,
             },
             streamed: None,
+            typed,
             sent: 0,
             fresh: false,
         };
@@ -225,6 +241,25 @@ impl Phone {
         });
         channel.set_photos(true);
         channel.allow_files(true);
+        channel.offer_typing(true);
+    }
+
+    fn write(&self, control: ScreenControl) {
+        let mut typed = self.typed.lock().expect("typed text");
+        match control {
+            ScreenControl::Text { text } => typed.push_str(&text),
+            ScreenControl::Key { key, count } => {
+                for _ in 0..count {
+                    match key {
+                        ScreenKey::Backspace => drop(typed.pop()),
+                        ScreenKey::Enter => typed.push('\n'),
+                        ScreenKey::SelectAll => typed.clear(),
+                        key => typed.push_str(&format!("<{key:?}>")),
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     pub async fn run(mut self, cues: broadcast::Sender<Cue>) {
@@ -246,6 +281,7 @@ impl Phone {
             .await?;
         let mut beat = interval(PICTURE_EVERY);
         beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut drawing = draw(1);
         loop {
             let mut steps = tokio::select! {
                 frame = socket.next() => match frame.ok_or("the relay closed the link")?? {
@@ -254,7 +290,12 @@ impl Phone {
                     _ => Vec::new(),
                 },
                 cue = cues.recv() => self.follow(cue?),
-                _ = beat.tick(), if self.streamed.is_some() => self.frame(),
+                _ = beat.tick(), if self.sends_video() => self.video(),
+                picture = &mut drawing, if self.streamed.is_some() && !self.sends_video() => {
+                    let steps = self.frame(picture?);
+                    drawing = draw(self.streamed.unwrap_or_default() + 1);
+                    steps
+                }
             };
             while !steps.is_empty() {
                 let mut answers = Vec::new();
@@ -306,26 +347,30 @@ impl Phone {
         })
     }
 
-    fn frame(&mut self) -> Vec<Step> {
+    fn sends_video(&self) -> bool {
+        self.streamed.is_some() && self.channel.desktop_plays_video()
+    }
+
+    fn video(&mut self) -> Vec<Step> {
+        let Some(id) = &mut self.streamed else {
+            return Vec::new();
+        };
+        *id += 1;
+        if std::mem::take(&mut self.fresh) {
+            *id = id.next_multiple_of(video::LENGTH);
+        }
+        let (width, height) = SCREEN;
+        let (key, data) = video::picture(*id);
+        self.channel
+            .send_screen_video(*id, width, height, key, data.to_vec())
+    }
+
+    fn frame(&mut self, picture: Vec<u8>) -> Vec<Step> {
         let Some(id) = &mut self.streamed else {
             return Vec::new();
         };
         *id += 1;
         let (width, height) = SCREEN;
-        if self.channel.desktop_plays_video() {
-            if std::mem::take(&mut self.fresh) {
-                *id = id.next_multiple_of(video::LENGTH);
-            }
-            let (key, data) = video::picture(*id);
-            return self
-                .channel
-                .send_screen_video(*id, width, height, key, data.to_vec());
-        }
-        if !id.is_multiple_of(PICTURES_PER_JPEG) {
-            return Vec::new();
-        }
-        let hue = 60 + (*id / PICTURES_PER_JPEG % 60) as u8;
-        let picture = pictures::scene(width.into(), height.into(), hue);
         self.channel.send_screen_frame(*id, width, height, picture)
     }
 
@@ -381,6 +426,10 @@ impl Phone {
                     width,
                     height,
                 })
+            }
+            Step::ScreenControl { control } => {
+                self.write(control);
+                Vec::new()
             }
             Step::RefreshScreen => {
                 self.fresh = true;

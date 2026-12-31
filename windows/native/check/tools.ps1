@@ -1,4 +1,4 @@
-Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System;
 using System.Collections.Generic;
@@ -14,6 +14,8 @@ public static class Desktop {
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint what, int x, int y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
@@ -122,6 +124,31 @@ function Write-Part($Window, $Id, $Text) {
     $part = Find-Part $Window $Id
     $part.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Text)
     Start-Sleep -Milliseconds 400
+}
+
+function Click-Part($Window, $Id) {
+    $box = Get-Box $Window $Id
+    [void][Desktop]::SetForegroundWindow($Window)
+    [void][Desktop]::SetCursorPos([int]($box.Left + $box.Width / 2), [int]($box.Top + $box.Height / 2))
+    Start-Sleep -Milliseconds 200
+    [Desktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+    [Desktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 400
+}
+
+function Send-Keys($Keys) {
+    [Windows.Forms.SendKeys]::SendWait($Keys)
+    Start-Sleep -Milliseconds 400
+}
+
+function Assert-Typed($Expected) {
+    $until = (Get-Date).AddSeconds(5)
+    do {
+        $typed = Send-Cue 'typed'
+        if ($typed -ceq $Expected) { return }
+    } while ((Get-Date) -lt $until)
+    throw "the phone was sent '$typed', not '$Expected'"
 }
 
 function Get-Box($Window, $Id) { (Find-Part $Window $Id).Current.BoundingRectangle }

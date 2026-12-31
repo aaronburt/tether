@@ -149,7 +149,7 @@ types except `file.state` are the only ones that both sides may send.
 | `screen.video` | Phone to desktop | `frame_id`, `chunk`, `total`, `width`, `height`, `key`, `data` (base64 H.264, at most 45 KiB decoded) |
 | `screen.seen` | Desktop to phone | `frame_id` |
 | `screen.refresh` | Desktop to phone | |
-| `screen.control` | Desktop to phone | `control` (`tap`, `swipe`, `back`, `home` or `recents`) |
+| `screen.control` | Desktop to phone | `control` (`tap`, `swipe`, `back`, `home`, `recents`, `text` or `key`) |
 | `photos.state` | Phone to desktop | `available` |
 | `photos.pull` | Desktop to phone | |
 | `photos.item` | Phone to desktop | `of`, `photo` (number), `time`, `thumbnail` (base64 JPEG, at most 32 KiB decoded) |
@@ -441,14 +441,16 @@ separate pictures.
   with the JPEG SOI marker (`0xFF 0xD8`). All `screen.*` messages skip the
   unacknowledged queue and are never acknowledged with `ack`.
 - `screen.control` is Desktop-to-Phone and accepts `tap`, `swipe`, `back`,
-  `home` and `recents` only (no text typing). Coordinates must be finite numbers
-  in `0.0..=1.0`, and `duration_ms` must be in `1..=2000`.
+  `home` and `recents`, and the two [typing](#typing-on-the-phone) actions.
+  Coordinates must be finite numbers in `0.0..=1.0`, and `duration_ms` must be in
+  `1..=2000`.
 - Screen control uses a strict dual gate: `can_control` is true only while
   **Allow screen sharing** is on, `MediaProjection` is live, **Allow screen
   control** is on, and Tether's minimal `AccessibilityService`
-  (`canPerformGestures="true"`, no `canRetrieveWindowContent`) is enabled.
+  (`canPerformGestures="true"`, `flagInputMethodEditor`, no
+  `canRetrieveWindowContent`) is enabled.
 - A PC cannot use control to change what Tether lets it do from inside Tether.
-  The phone drops every `tap` and `swipe` while any Tether screen is visible,
+  The phone drops every `tap`, `swipe`, `text` and `key` while any Tether screen is visible,
   including behind a system dialog or in split screen. `back`, `home` and
   `recents` still work, so the PC can leave.
   Android's own settings pages are not covered.
@@ -459,6 +461,36 @@ separate pictures.
   negotiated, or `screen.control` without `"screen"` and `"screen-control"`
   negotiated, ends the session. A command arriving while `!can_control` or
   `status != "live"` is dropped without ending the session.
+
+### Typing on the phone
+
+The PC's keyboard types on the phone through `screen.control`, negotiated as
+`"screen-typing"`. It is part of **Allow screen control** and has no switch of its
+own, because a PC that can tap can already use the phone's keyboard. Every rule
+for screen control above applies to it.
+
+| `action` | Fields | Bounds |
+| --- | --- | --- |
+| `text` | `text` | 1 to 4,096 UTF-8 bytes, no control characters except line feed and tab |
+| `key` | `key`, `count` | `enter`, `backspace`, `delete`, `tab`, `left`, `right`, `up`, `down`, `home`, `end` or `select_all`, pressed 1 to 32 times |
+
+- The phone announces `"screen-typing"` only on Android 13 or later, where an
+  accessibility service can enter text as an input method (`InputMethod`). Older
+  versions would need `canRetrieveWindowContent`, which would let Tether read the
+  screen.
+- A `text` or `key` action without `"screen-typing"`, `"screen"` and
+  `"screen-control"` negotiated ends the session. The PC never sends one to a
+  phone that did not announce it.
+- Input goes to the text box that has the focus on the phone, passwords
+  included, and is dropped when there is none. Tether does not read the box, and
+  neither side stores or logs what was typed.
+- **Enter** does what the box's own keyboard would do: search, send, go to the
+  next box or start a new line.
+- The PC joins quick keystrokes and sends at most one typing action every 70 ms,
+  so typing and gestures stay far below the relay's limit. What still waits is
+  bounded, and dropped when control or the connection ends.
+- **Ctrl+V** types the PC's clipboard text, at most 8,192 bytes. The phone's
+  clipboard is not touched.
 
 ### Screen video
 
@@ -633,7 +665,8 @@ too, also with no relay changes.
 - Screen capture is approved by the user for each session using
   `FOREGROUND_SERVICE_MEDIA_PROJECTION` and single-use `MediaProjection` tokens
   (milestone 5). Optional screen control uses `BIND_ACCESSIBILITY_SERVICE` with
-  `canPerformGestures="true"` and never reads window contents.
+  `canPerformGestures="true"` and never reads window contents. Typing from the PC
+  needs Android 13.
 - Google's [developer verification](https://www.heise.de/en/news/Starting-January-2027-Google-expands-Android-developer-verification-worldwide-11534186.html)
   starts rolling out worldwide in January 2027. A limited distribution account
   covers small hobby sharing, and installs over ADB still work.

@@ -309,6 +309,7 @@ async fn command(arguments: &[String]) -> Outcome {
                         FileUpdate::Sending { .. } | FileUpdate::Receiving { .. } => {}
                     },
                     Update::ScreenCommands(_) => {}
+                    Update::ScreenTyping => println!("screen_typing"),
                     Update::ScreenVideo(video) => println!(
                         "screen_video {} {}x{} key={} {} bytes",
                         video.frame_id,
