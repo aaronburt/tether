@@ -1,8 +1,12 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
-use tether_core::{CallKind, PhoneNetwork, PowerState, ScreenStatus};
+use tether_core::{CallKind, FileResult, PhoneNetwork, PowerState, ScreenStatus};
 
 use crate::{
-    CallView, FindView, SyncStatus, View, photos::PhotoStatus, sharing::TextStatus, ui::clock::when,
+    CallView, FindView, SyncStatus, View,
+    files::{FileStatus, FileView},
+    photos::PhotoStatus,
+    sharing::TextStatus,
+    ui::clock::when,
 };
 
 pub fn status(link: &str) -> &'static str {
@@ -237,14 +241,69 @@ pub fn shared(status: TextStatus) -> &'static str {
 }
 
 pub fn share_hint(view: &View) -> &'static str {
-    if view.link != "secured" {
-        "Connect your phone to send to it."
-    } else if !view.sharing.available {
-        "Update Tether on your phone to send to it."
-    } else if !view.sharing.receive {
-        "Turn on Receive links and text on your phone."
+    let known = view.sharing.available || view.files.available;
+    match (can_share(view), can_send_files(view)) {
+        _ if view.link != "secured" => "Connect your phone to send to it.",
+        _ if !known => "Update Tether on your phone to send to it.",
+        (true, true) => "Ctrl+Enter sends. You can also drop files here.",
+        (true, false) if !view.files.available => {
+            "Ctrl+Enter sends. Update Tether on your phone to send files."
+        }
+        (true, false) => "Ctrl+Enter sends. Turn on Receive files on your phone to send files.",
+        (false, true) => "Drop files here, or turn on Receive links and text on your phone.",
+        (false, false) => "Turn on Receive links and text or Receive files on your phone.",
+    }
+}
+
+pub fn can_send_files(view: &View) -> bool {
+    view.link == "secured" && view.files.available && view.files.receive
+}
+
+pub fn bytes(count: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if count < 1000 {
+        return format!("{count} bytes");
+    }
+    let mut amount = count as f64;
+    let mut unit = "";
+    for next in UNITS {
+        if amount < 999.5 {
+            break;
+        }
+        amount /= 1000.0;
+        unit = next;
+    }
+    if amount < 9.95 {
+        format!("{amount:.1} {unit}")
     } else {
-        "Ctrl+Enter sends."
+        format!("{amount:.0} {unit}")
+    }
+}
+
+pub fn file_progress(file: &FileView) -> String {
+    if file.status == FileStatus::Moving && file.done < file.size {
+        format!("{} of {}", bytes(file.done), bytes(file.size))
+    } else if file.size > 0 {
+        bytes(file.size)
+    } else {
+        String::new()
+    }
+}
+
+pub fn file(file: &FileView, linked: bool) -> &'static str {
+    match (file.status, file.incoming) {
+        (FileStatus::Waiting, _) => "Waiting",
+        (FileStatus::Moving, _) if !linked => "Waiting for your phone",
+        (FileStatus::Moving, true) => "Receiving",
+        (FileStatus::Moving, false) => "Sending",
+        (FileStatus::Ended(FileResult::Saved), true) => "Saved in Downloads",
+        (FileStatus::Ended(FileResult::Saved), false) => "Saved on your phone",
+        (FileStatus::Ended(FileResult::Off), _) => "Receive files is off on your phone",
+        (FileStatus::Ended(FileResult::NoSpace), true) => "This PC is out of space",
+        (FileStatus::Ended(FileResult::NoSpace), false) => "Your phone is out of space",
+        (FileStatus::Ended(FileResult::Cancelled), _) => "Cancelled",
+        (FileStatus::Ended(FileResult::Failed), true) => "Could not be received",
+        (FileStatus::Ended(FileResult::Failed), false) => "Could not be sent",
     }
 }
 
@@ -354,6 +413,58 @@ mod tests {
         assert!(can_refresh(&view));
         assert_eq!(sync(&view, 0), ("Sync timed out".into(), true));
         assert!(unavailable(&view).starts_with("Off or unavailable on your phone — location, "));
+    }
+
+    #[test]
+    fn sizes_are_short() {
+        for (count, text) in [
+            (0, "0 bytes"),
+            (999, "999 bytes"),
+            (1000, "1.0 KB"),
+            (45_300, "45 KB"),
+            (999_600, "1.0 MB"),
+            (2_640_000, "2.6 MB"),
+            (68_719_476_736, "69 GB"),
+        ] {
+            assert_eq!(bytes(count), text);
+        }
+    }
+
+    #[test]
+    fn the_hint_names_the_switch_that_is_missing() {
+        let mut view = View::empty();
+        view.link = "secured";
+        assert!(share_hint(&view).starts_with("Update Tether"));
+        view.sharing.available = true;
+        view.files.available = true;
+        assert!(share_hint(&view).contains("Receive links and text or Receive files"));
+        view.sharing.receive = true;
+        assert!(share_hint(&view).ends_with("Turn on Receive files on your phone to send files."));
+        view.files.receive = true;
+        assert!(share_hint(&view).ends_with("drop files here."));
+        view.sharing.receive = false;
+        assert!(share_hint(&view).ends_with("Receive links and text on your phone."));
+        view.files.available = false;
+        assert!(!can_send_files(&view));
+    }
+
+    #[test]
+    fn a_file_says_how_far_it_is_and_waits_for_the_phone() {
+        let mut view = FileView {
+            id: 1,
+            incoming: true,
+            name: "film.mkv".into(),
+            time: 0,
+            done: 1_000_000,
+            size: 4_000_000,
+            status: FileStatus::Moving,
+        };
+        assert_eq!(file_progress(&view), "1.0 MB of 4.0 MB");
+        assert_eq!(file(&view, true), "Receiving");
+        assert_eq!(file(&view, false), "Waiting for your phone");
+        view.status = FileStatus::Ended(FileResult::Saved);
+        assert_eq!(file_progress(&view), "4.0 MB");
+        assert_eq!(file(&view, false), "Saved in Downloads");
     }
 
     #[test]

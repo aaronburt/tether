@@ -24,6 +24,17 @@ several items on an emulator and with test clients, which does not replace one.
 | Send a link or text from the phone's Share menu to a PC, and from the PC to a notification on the phone | Partly | Core, link and app tests cover refusals; the emulator test covers both directions |
 | Try it with a real phone and Windows PC: Share from a browser, Open and Copy on the phone, Open in browser and Copy on the PC | Open | Requires real hardware |
 
+## Milestone 6 checklist
+
+Design is in [design.md](design.md#file-transfer).
+
+| Item | State | Notes |
+| --- | --- | --- |
+| A large file survives a dropped connection, both ways | Partly | Core and link tests cut a real relay connection twice in each direction. The emulator test does it with the Android app and two desktop test clients |
+| **Receive files** off, no space, cancelling, a wrong digest and chunks out of order leave no file behind | Partly | Core, link and Android tests |
+| Choose or drop files in the native Windows app, see progress, and open the folder of one that arrived | Partly | Built. CI receives a file and sends one through the file dialog on Windows. Dropping files is not tested |
+| Share one or several files from a real phone to a real PC, and send some back, over Wi-Fi and mobile data and with the phone's screen off | Open | Requires real hardware |
+
 ## Typing on the phone from the PC
 
 | Item | State | Notes |

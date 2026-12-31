@@ -151,6 +151,18 @@ To receive from your PCs, turn on **Receive links and text**. It is off by
 default. What arrives is a notification with **Copy**, and **Open** for a web
 address.
 
+## Files
+
+To send from the phone, choose **Share** on one or more files in any app, then
+**Tether**, then the PC. They land in the PC's Downloads. The PC needs the
+[native Windows app](../windows/native/README.md).
+
+To receive from your PCs, turn on **Receive files**. It is off by default. Files
+are saved in Downloads and a notification opens each one.
+
+A notification shows the progress and has **Cancel**. If the connection drops,
+the file carries on where it stopped. Stopping Tether on either side ends it.
+
 ## Test notifications
 
 **Debug**, near the end of the main screen, sends test notifications to your

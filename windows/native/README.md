@@ -58,6 +58,17 @@ It needs **Allow screen control** on the phone and Android 13 or later. You cann
 type into Tether itself. For languages that build characters in a pop-up, such as
 Chinese or Japanese, paste the text instead. The previous app cannot type.
 
+## Send and receive files
+
+On **Links, text and files**, press **Send files** or drop files anywhere on the
+window. The phone saves them in its Downloads. Turn on **Receive files** in Tether
+on the phone first. Put a folder in a zip file to send it.
+
+Files shared from the phone are saved in your Downloads. Each one shows its
+progress, **Cancel** while it moves and **Show in folder** once it is there. If
+the connection drops, the file carries on where it stopped. Closing Tether from
+the tray ends it. The previous app cannot send or receive files.
+
 ## Update
 
 It looks for a new release when it starts and every six hours, tells you when

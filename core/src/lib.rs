@@ -1,27 +1,33 @@
 #![forbid(unsafe_op_in_unsafe_fn)]
 
 mod error;
+mod files;
 mod handshake;
 mod keys;
 mod message;
 mod pairing;
 mod phone;
+mod phone_files;
 mod photo;
 mod relay;
 
 pub use error::Error;
+pub use files::{
+    FILE_CHUNK, FILE_WINDOW, FILES, Incoming, MAX_FILE_BYTES, MAX_FILE_CHUNKS, MAX_FILE_NAME,
+    Outgoing, Received, Span, file_name_fits, plain_file_name,
+};
 pub use handshake::{Initiator, MAX_FRAME, MAX_PLAINTEXT, PendingPeer, Responder, Role, Session};
 pub use keys::{ChannelId, KeyPair, PublicKey, Secret};
 pub use message::{
     CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallKind, CallState, DISMISS, DND,
-    DndState, FindState, ICONS, IncomingCall, LOCATION, LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS,
-    MAX_COLORS, MAX_DISMISS, MAX_ICON, MAX_KEY_PRESSES, MAX_NOTIFICATIONS, MAX_REPLY,
-    MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES,
-    MAX_SCREEN_SWIPE_MS, MAX_SHARED_TEXT, MAX_TYPED_TEXT, MEDIA, MediaAction, MediaState, Message,
-    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS,
-    PhoneNetwork, PhoneStatus, PowerState, REPLY, RING, ReplyResult, SCREEN, SCREEN_CONTROL,
-    SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenKey,
-    ScreenState, ScreenStatus, ScreenVideoChunk, shareable, typeable,
+    DndState, FileResult, FindState, ICONS, IncomingCall, LOCATION, LocationFix,
+    MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_DISMISS, MAX_ICON, MAX_KEY_PRESSES,
+    MAX_NOTIFICATIONS, MAX_REPLY, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION,
+    MAX_SCREEN_FRAME_BYTES, MAX_SCREEN_SWIPE_MS, MAX_SHARED_TEXT, MAX_TYPED_TEXT, MEDIA,
+    MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification,
+    NotificationRef, PHONE_STATUS, PhoneNetwork, PhoneStatus, PowerState, REPLY, RING, ReplyResult,
+    SCREEN, SCREEN_CONTROL, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl,
+    ScreenFrameChunk, ScreenKey, ScreenState, ScreenStatus, ScreenVideoChunk, shareable, typeable,
 };
 pub use pairing::{PairingCode, SetupKey};
 pub use phone::{

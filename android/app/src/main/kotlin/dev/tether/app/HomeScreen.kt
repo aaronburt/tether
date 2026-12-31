@@ -139,6 +139,7 @@ fun HomeScreen(
     var allowReply by remember { mutableStateOf(app.choices.allowReply) }
     var allowMedia by remember { mutableStateOf(app.choices.allowMedia) }
     var receiveText by remember { mutableStateOf(app.choices.receiveText) }
+    var receiveFiles by remember { mutableStateOf(app.choices.receiveFiles) }
     var allowScreen by remember { mutableStateOf(app.choices.allowScreen) }
     var sharingLive by remember { mutableStateOf(ScreenShareService.active) }
     LaunchedEffect(resumed) {
@@ -441,12 +442,27 @@ fun HomeScreen(
                 summary = if (receiveText) {
                     "Arrives as a notification. Nothing opens by itself"
                 } else {
-                    "Off. A PC cannot send anything to this phone"
+                    "Off. A PC cannot send links or text to this phone"
                 },
                 enabled = receiveText,
                 onToggle = { enabled ->
                     app.choices.receiveText = enabled
                     receiveText = enabled
+                    if (enabled) access.askNotifications()
+                    LinkService.refresh(context)
+                },
+            )
+            SwitchRow(
+                title = "Receive files",
+                summary = if (receiveFiles) {
+                    "Saved in Downloads. Nothing opens by itself"
+                } else {
+                    "Off. A PC cannot send files to this phone"
+                },
+                enabled = receiveFiles,
+                onToggle = { enabled ->
+                    app.choices.receiveFiles = enabled
+                    receiveFiles = enabled
                     if (enabled) access.askNotifications()
                     LinkService.refresh(context)
                 },

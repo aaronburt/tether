@@ -108,7 +108,8 @@ the latest notification refresh result.
 
 JSON inside the encrypted frame, one message per frame, within Noise's
 65,535-byte limit. Every message has a random `id`. Unknown types and unknown
-fields are rejected, and each side may send only its own types.
+fields are rejected, and each side may send only its own types. The `file.*`
+types except `file.state` are the only ones that both sides may send.
 
 | `type` | Direction | Other fields |
 | --- | --- | --- |
@@ -156,6 +157,12 @@ fields are rejected, and each side may send only its own types.
 | `photos.get` | Desktop to phone | `photo`, `from` (chunk number), `count` (1–8) |
 | `photos.chunk` | Phone to desktop | `of`, `chunk`, `total`, `data` (base64, at most 45 KiB decoded) |
 | `photos.failed` | Phone to desktop | `of` |
+| `file.state` | Phone to desktop | `receive` (boolean) |
+| `file.offer` | Both ways | `file` (32 hex digits), `name` (at most 255 bytes, no path), `size` (at most 64 GiB) |
+| `file.get` | Receiver to sender | `file`, `from` (chunk number), `count` (1–12) |
+| `file.chunk` | Sender to receiver | `file`, `chunk`, `data` (base64, at most 45 KiB decoded) |
+| `file.digest` | Sender to receiver | `file`, `sha256` of the whole file |
+| `file.end` | Both ways | `file`, `result` (`saved`, `off`, `no_space`, `failed` or `cancelled`) |
 | `ack` | Desktop to phone | `of` |
 
 Long text is cut to fit. For `call.logged`, `key` is at most 512 bytes,
@@ -544,6 +551,52 @@ Longer text is refused, never cut.
 Android does not let an app read the clipboard in the background, so there is no
 clipboard sync.
 
+## File transfer
+
+Any file goes from the phone to a paired PC or back, over the same connection and
+negotiated as `"file-transfer"`. Home Assistant and the previous Windows app never
+ask for it.
+
+- From the phone, the user picks **Tether** in Android's Share menu, then the PC.
+  From the PC, the user chooses or drops files.
+- To the phone, **Receive files** must be on in the Android app. It is off until
+  switched on and applies to every paired PC. `file.state` tells each PC whether
+  it is on, after `welcome` and on every change. With it off, an offer is
+  answered with `file.end` and `off`, and nothing is written.
+- The sender offers a file under a random ID. The receiver asks for up to 12
+  chunks at a time and asks for the next ones only after those are written, so
+  neither side holds more than one such window in memory and the relay queues
+  none of it for long. With the last window comes the SHA-256 of the whole file.
+- The receiver writes to an unfinished file that is not shown under its real name.
+  It compares size and digest, gives the file its name, and only then answers
+  `saved`. Anything else deletes the unfinished file.
+- After a dropped connection, the sender offers the same ID again and the
+  receiver asks from the first chunk it does not have. Both keep this in memory
+  only, so closing either app ends the transfer. Chunks out of order, repeated,
+  too long or past the end fail the file.
+- The receiver remembers how the latest 64 files ended. If the link dropped just
+  as a file was saved, the repeated offer gets that answer and no second copy is
+  made.
+- One file moves at a time in each direction and the rest wait. Either side can
+  cancel. A side that hears nothing about a file for 30 seconds (45 on the phone)
+  while connected gives up on it. There is no limit while the link is down.
+- Received files go to Downloads and never replace one that is there: a second
+  `a.txt` becomes `a (2).txt`. Path separators, characters and names that
+  Windows reserves, and marks that reverse the reading direction are taken out
+  of names. Windows marks the file as coming from another computer, so it warns
+  before running a program. Nothing opens by itself.
+- Android gives Tether the content of a shared file only as another app's
+  `content://` address. Direct file paths are refused, so another app cannot
+  have Tether send its own private files.
+- A phone that receives a `file.*` message without `"file-transfer"` negotiated
+  ends the session.
+
+The PC sets the pace in both directions: one window of 12 chunks every 200 ms,
+which is at most 60 frames and about 2.6 MB a second. That leaves room for
+everything else under the relay's limit of 100. While the phone's screen is being
+watched, files slow down to one window a second in both directions, because video
+and its `screen.seen` answers share that limit.
+
 ## Feature limit
 
 Optional behaviour is negotiated through `features`, so an older app on one side
@@ -578,7 +631,8 @@ otherwise ignore it, so they keep the features they had. An older phone sends on
 Screen sharing (milestone 5) uses this same WebSocket layer with no relay
 changes. Pictures are throttled to 80 chunks per second (120 burst) and dropped
 whole when behind. Video is paced by what the desktop has seen, and takes 30 to 40
-of the 100 frames a second. File transfer (milestone 6) waits until its milestone.
+of the 100 frames a second. [File transfer](#file-transfer) (milestone 6) uses it
+too, also with no relay changes.
 
 ## Android limits
 

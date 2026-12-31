@@ -248,7 +248,7 @@ impl Window {
         self.handle.get() != 0 && unsafe { GetForegroundWindow() } as usize == self.handle.get()
     }
 
-    fn go(&mut self, section: Section) {
+    pub fn go(&mut self, section: Section) {
         let mut kept = self.session.kept.borrow_mut();
         if kept.section != Section::Settings {
             kept.before_settings = kept.section;
@@ -373,7 +373,7 @@ impl Window {
         if self.short() { 48.0 } else { 56.0 }
     }
 
-    fn count(&mut self) {
+    pub fn count(&mut self) {
         let focused = self.focused();
         let layout = self.session.layout.borrow();
         let mut kept = self.session.kept.borrow_mut();
@@ -435,6 +435,13 @@ impl Window {
             .filter(|item| item.status == engine::sharing::TextStatus::Received)
             .map(|item| (item.id.to_string(), item.time as i64))
             .collect();
+        let arrived = state
+            .files
+            .items
+            .iter()
+            .filter(|file| file.arrived())
+            .map(|file| (format!("file-{}", file.id), file.time as i64));
+        let received: Vec<_> = received.into_iter().chain(arrived).collect();
         let pairs = || received.iter().map(|(id, time)| (id.as_str(), *time));
         let looking = focused && *section == Section::Shared;
         self.badges.shared = seen_shared.unread(pairs(), pairs().filter(|_| looking));
@@ -876,7 +883,7 @@ impl Component for Window {
                     self.setup_key.clear();
                 }
             }
-            Message::Sharing(act) => self.share(act),
+            Message::Sharing(act) => self.share(act, context),
             Message::Find(act) => self.find(act, context),
             Message::Photos(act) => self.browse(act),
             Message::Screen(act) => self.view_screen(act, context),
@@ -1019,7 +1026,7 @@ impl Component for Window {
                 Border::new().grid_row(1).content(self.banner(ctx)),
                 content,
             ));
-        Border::new()
+        self.takes_files(ctx, Border::new())
             .on_preview_key_down(self.keys(ctx))
             .content(
                 Grid::new()

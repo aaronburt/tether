@@ -1,6 +1,7 @@
 pub mod alerts;
 mod autostart;
 pub mod clipboard;
+pub mod files;
 mod host;
 mod icons;
 pub mod photos;
@@ -17,10 +18,12 @@ mod updates;
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet, VecDeque},
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use files::{Files, FilesView};
 use host::JoinHandle;
 pub use host::{
     AppHandle, Edition, Event, Folders, Identity, encryption_library, runtime, settled, spawn,
@@ -35,8 +38,8 @@ use tether_core::{
     PhoneStatus, ReplyResult, ScreenControl, ScreenState, ScreenStatus, SetupKey,
 };
 use tether_link::{
-    FindCommand, Pairing, ReplyCommand, ScreenCommand, Status, Timing, Update, describe,
-    run_with_notification_refresh, run_with_video,
+    Extras, FileAccess, FindCommand, Pairing, ReplyCommand, ScreenCommand, Status, Timing, Update,
+    describe, run_with_extras,
 };
 use tokio::sync::mpsc;
 pub use updates::{Release, check_for_updates, install_update};
@@ -412,6 +415,7 @@ struct Inner {
     photos: photos::Library,
     phone_status: Option<PhoneStatus>,
     sharing: Sharing,
+    files: Files,
     colors: Vec<u32>,
     icons: HashMap<String, icons::Icon>,
     preferences: Preferences,
@@ -453,6 +457,7 @@ pub struct View {
     pub incoming: CallState,
     pub screen: ScreenView,
     pub sharing: SharingView,
+    pub files: FilesView,
     pub phone_status: Option<PhoneStatus>,
     pub colors: Vec<u32>,
     pub icons: HashMap<String, Arc<[u8]>>,
@@ -540,6 +545,7 @@ fn compose(inner: &Inner, autostart: bool) -> View {
         incoming: inner.call_controls.view(inner.preferences.privacy),
         screen: inner.screen.view(),
         sharing: inner.sharing.view(inner.preferences.privacy),
+        files: inner.files.view(inner.preferences.privacy),
         phone_status: inner.phone_status.clone(),
         colors: inner.colors.clone(),
         icons: inner
@@ -599,6 +605,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     inner.call_controls.disconnected();
                     inner.screen.disconnected();
                     inner.sharing.disconnected();
+                    inner.files.disconnected();
                     inner.photos.disconnected();
                     photos_changed = true;
                 }
@@ -758,6 +765,17 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 }
                 inner.sharing.received(text);
             }
+            Update::File(update) => {
+                let arrived = inner.files.apply(update);
+                if let Some(name) = arrived.filter(|_| inner.phone_alerts_enabled()) {
+                    let body = if inner.preferences.privacy {
+                        "Saved in Downloads".into()
+                    } else {
+                        format!("{name} is in Downloads")
+                    };
+                    toast = Some(("File from your phone".into(), body, None));
+                }
+            }
             Update::PhotoCommands(sender) => {
                 inner.photos.connected(sender);
                 photos_changed = true;
@@ -813,18 +831,22 @@ fn connect(app: &AppHandle, inner: &mut Inner, pairing: Pairing) {
     let (updates, mut received) = mpsc::channel(64);
     let (refresh, requests) = mpsc::channel(1);
     inner.notification_refresh = Some(refresh);
+    let files = app.identity().folders.downloads.clone().map(|folder| {
+        let (sender, commands) = mpsc::channel(2 * files::MOST_WAITING);
+        inner.files.commands = Some(sender);
+        FileAccess { folder, commands }
+    });
+    let video = app.player().is_some() && !inner.unplayable;
+    let link = StopOnDrop(spawn(run_with_extras(
+        pairing,
+        updates,
+        Timing::default(),
+        requests,
+        Extras { files, video },
+    )));
     let app = app.clone();
-    let plays_video = app.player().is_some() && !inner.unplayable;
     inner.link = Some(spawn(async move {
-        let timing = Timing::default();
-        let link = if plays_video {
-            spawn(run_with_video(pairing, updates, timing, requests))
-        } else {
-            spawn(run_with_notification_refresh(
-                pairing, updates, timing, requests,
-            ))
-        };
-        let _stop = StopOnDrop(link);
+        let _stop = link;
         while let Some(update) = received.recv().await {
             apply(&app, generation, update);
         }
@@ -1058,6 +1080,28 @@ pub fn open_shared_link(app: AppHandle, id: u64) -> Result<(), String> {
     };
     let link = link.ok_or("That link is no longer available.")?;
     open::that_detached(link).map_err(|error| format!("Could not open the link: {error}"))
+}
+
+pub fn send_files(app: AppHandle, paths: Vec<PathBuf>) -> Result<(), String> {
+    let result = app.state().0.lock().expect("state lock").files.send(paths);
+    publish(&app);
+    result
+}
+
+pub fn cancel_file(app: AppHandle, id: u64) -> Result<(), String> {
+    app.state().0.lock().expect("state lock").files.cancel(id)
+}
+
+pub fn show_file(app: AppHandle, id: u64) -> Result<(), String> {
+    let path = {
+        let shared = app.state();
+        let inner = shared.0.lock().expect("state lock");
+        inner.files.path(id).map(std::path::Path::to_owned)
+    };
+    let path = path
+        .filter(|path| path.exists())
+        .ok_or("That file has been moved or deleted.")?;
+    files::reveal(&path)
 }
 
 pub fn view(app: AppHandle) -> View {

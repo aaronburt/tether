@@ -8,6 +8,7 @@ publish = false
 tether-core = { path = "../../../core" }
 tether-native-engine = { path = "../engine" }
 windows-canvas = { path = "../.reactor/crates/libs/canvas", features = ["reactor"] }
+windows-pickers = { path = "../.reactor/crates/libs/pickers", default-features = false, features = ["reactor"] }
 windows-reactor = { path = "../.reactor/crates/libs/reactor" }
 windows = { version = "0.62", features = [
     "Win32_Media_MediaFoundation",

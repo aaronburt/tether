@@ -2195,6 +2195,7 @@ dependencies = [
  "getrandom 0.4.4",
  "serde",
  "serde_json",
+ "sha2",
  "snow",
  "thiserror",
  "uniffi",
@@ -2226,6 +2227,7 @@ dependencies = [
  "tether-native-engine",
  "windows",
  "windows-canvas",
+ "windows-pickers",
  "windows-reactor",
  "windows-reactor-setup",
  "windows-sys 0.61.2",
@@ -3034,6 +3036,15 @@ name = "windows-numerics"
 version = "0.101.0"
 dependencies = [
  "windows-core 0.101.0",
+]
+
+[[package]]
+name = "windows-pickers"
+version = "0.101.0"
+dependencies = [
+ "windows-core 0.101.0",
+ "windows-reactor",
+ "windows-window",
 ]
 
 [[package]]

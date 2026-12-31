@@ -76,6 +76,7 @@ fn controls(
                     "notify" => Cue::Notify,
                     "call" => Cue::Call,
                     "call-ends" => Cue::CallEnds,
+                    "file" => Cue::File,
                     _ => return StatusCode::NOT_FOUND,
                 };
                 match cues.send(cue) {

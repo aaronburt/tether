@@ -41,6 +41,8 @@ class Links(context: Context) {
     private var ringAllowed = false
     private var locationAllowed = false
     private var textAllowed = false
+    private var filesAllowed = false
+    private val fileWorker = Executors.newSingleThreadExecutor()
     private var photosAllowed = false
     private val photos = PhotoLibrary(appContext, choices)
     private var screenAllowed = false
@@ -79,7 +81,7 @@ class Links(context: Context) {
 
                 override fun onAvailable(network: Network) {
                     active = network
-                    each { it.networkChanged() }
+                    reconnect()
                 }
 
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -95,6 +97,7 @@ class Links(context: Context) {
                 }
             },
         )
+        fileWorker.execute { clearUnfinishedFiles(appContext) }
         ScreenControlService.onAvailabilityChanged = {
             main.execute { shareScreen() }
         }
@@ -179,6 +182,11 @@ class Links(context: Context) {
                 },
                 recentPhotos = photos::recent,
                 readPhoto = photos::read,
+                files = PcFiles(
+                    appContext,
+                    fileWorker,
+                    FileNotices(appContext, id) { pcLabel(choices, pairing) },
+                ),
             ) { status ->
                 statuses.update { it + (id to status) }
                 if (status != Status.Connected) {
@@ -193,6 +201,7 @@ class Links(context: Context) {
             client.setFind(find())
             client.setDnd(dnd.state())
             client.setTextReceive(textAllowed)
+            client.allowFiles(filesAllowed)
             client.setCall(calling.state())
             media.current?.let(client::setMedia)
             client.setScreen(screenStateFor(id))
@@ -239,6 +248,28 @@ class Links(context: Context) {
             return
         }
         client.shareText(text) { sent -> main.execute { delivered(sent) } }
+    }
+
+    @Synchronized
+    fun allowFiles(allow: Boolean) {
+        filesAllowed = allow
+        clients.values.forEach { it.second.allowFiles(allow) }
+    }
+
+    @Synchronized
+    fun sendFiles(pcId: String, sources: List<OutgoingFile>, started: (Boolean) -> Unit) {
+        val client = clients[pcId]?.second
+        if (client == null) {
+            sources.forEach(OutgoingFile::close)
+            started(false)
+            return
+        }
+        client.sendFiles(sources) { taken -> main.execute { started(taken) } }
+    }
+
+    @Synchronized
+    fun cancelFile(pcId: String, transfer: String) {
+        clients[pcId]?.second?.cancelFile(transfer)
     }
 
     @Synchronized
@@ -474,6 +505,8 @@ class Links(context: Context) {
     }
 
     private fun find() = FindState(ringAllowed, ringer.ringing, locationAllowed)
+
+    internal fun reconnect() = each { it.networkChanged() }
 
     fun icon(app: String, png: ByteArray) = each { it.icon(app, png) }
 
