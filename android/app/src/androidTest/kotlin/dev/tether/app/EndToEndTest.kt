@@ -280,6 +280,8 @@ class EndToEndTest {
             await("call control to be offered") { app.links.callState().available }
             SystemClock.sleep(SETTLE)
 
+            anAppCallIsNamedOnlyWhenTheAppIsChosen()
+
             host("call $SILENCED_CALLER")
             await("a desktop to silence the call") {
                 app.links.callState().incoming?.silenced == true
@@ -311,6 +313,32 @@ class EndToEndTest {
             app.choices.allowCallControl = false
             LinkService.refresh(app)
         }
+    }
+
+    private fun anAppCallIsNamedOnlyWhenTheAppIsChosen() {
+        val caller = InstrumentationRegistry.getInstrumentation().context.packageName
+        try {
+            app.choices.chosen = emptySet()
+            assertEquals("", nameShownForAnAppCall(caller, "tether-e2e-unchosen-caller"))
+            app.choices.chosen = setOf(caller)
+            assertEquals(APP_CALLER, nameShownForAnAppCall(caller, APP_CALLER))
+        } finally {
+            app.choices.chosen = emptySet()
+        }
+    }
+
+    private fun nameShownForAnAppCall(packageName: String, name: String): String {
+        shell(
+            "am start-foreground-service -n $packageName/${AppCaller::class.java.name} --es caller $name",
+        )
+        await("an app call that the PC cannot decline") {
+            app.links.callState().incoming?.canDecline == false
+        }
+        val incoming = checkNotNull(app.links.callState().incoming)
+        assertEquals("", incoming.number)
+        await("the app call to end") { app.links.callState().incoming == null }
+        SystemClock.sleep(SETTLE)
+        return incoming.name
     }
 
     private fun host(request: String) {
@@ -651,6 +679,7 @@ class EndToEndTest {
 
     private companion object {
         const val SETTLE = 4_000L
+        const val APP_CALLER = "tether-e2e-caller"
         const val SILENCED_CALLER = "5550101"
         const val DECLINED_CALLER = "5550102"
         const val PATIENCE = 30_000L

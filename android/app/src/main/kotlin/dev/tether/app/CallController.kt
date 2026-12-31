@@ -24,6 +24,7 @@ class CallController(
     private val context: Context,
     private val canSilence: () -> Boolean,
     private val silenceRinger: (Boolean) -> Boolean,
+    private val appCall: () -> AppCall?,
     private val changed: (CallState) -> Unit,
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -54,6 +55,21 @@ class CallController(
         if (ringing.call != call || ringing.silenced || !silenceRinger(true)) return
         incoming = ringing.copy(silenced = true)
         changed(state())
+    }
+
+    fun appCallShown() {
+        val ringing = incoming ?: return
+        val named = withAppCall(ringing)
+        if (named == ringing) return
+        incoming = named
+        handler.removeCallbacks(announce)
+        announce.run()
+    }
+
+    private fun withAppCall(ringing: IncomingCall): IncomingCall {
+        if (ringing.number.isNotEmpty()) return ringing
+        val call = appCall() ?: return ringing
+        return ringing.copy(name = call.caller, canDecline = false)
     }
 
     private fun watch() {
@@ -95,13 +111,15 @@ class CallController(
         val updated = when {
             known == null -> {
                 lastId += 1u
-                IncomingCall(
-                    call = lastId,
-                    number = number,
-                    name = nameOf(number),
-                    canDecline = previous == TelephonyManager.EXTRA_STATE_IDLE,
-                    canSilence = canSilence(),
-                    silenced = false,
+                withAppCall(
+                    IncomingCall(
+                        call = lastId,
+                        number = number,
+                        name = nameOf(number),
+                        canDecline = previous == TelephonyManager.EXTRA_STATE_IDLE,
+                        canSilence = canSilence(),
+                        silenced = false,
+                    ),
                 )
             }
 
@@ -112,16 +130,12 @@ class CallController(
         }
         incoming = updated
         handler.removeCallbacks(announce)
-        if (updated.number.isEmpty() && mayReadNumbers()) {
-            handler.postDelayed(announce, NUMBER_WAIT_MS)
+        if (updated.number.isEmpty() && updated.name.isEmpty()) {
+            handler.postDelayed(announce, CALLER_WAIT_MS)
         } else {
             announce.run()
         }
     }
-
-    private fun mayReadNumbers() =
-        context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) ==
-            PackageManager.PERMISSION_GRANTED
 
     private fun forget() {
         handler.removeCallbacks(announce)
@@ -147,6 +161,6 @@ class CallController(
     private fun stillRinging() = currentState() == TelephonyManager.EXTRA_STATE_RINGING
 
     private companion object {
-        const val NUMBER_WAIT_MS = 500L
+        const val CALLER_WAIT_MS = 1_500L
     }
 }

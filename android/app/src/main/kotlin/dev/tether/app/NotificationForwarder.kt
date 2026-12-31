@@ -82,6 +82,21 @@ class NotificationForwarder : NotificationListenerService() {
         requestListenerHints(if (on) HINT_HOST_DISABLE_CALL_EFFECTS else 0)
     }.isSuccess
 
+    fun ringingAppCall(): AppCall? {
+        val active = try {
+            activeNotifications.orEmpty()
+        } catch (_: SecurityException) {
+            return null
+        }
+        return active.sortedByDescending { it.postTime }.firstNotNullOfOrNull(::appCall)
+    }
+
+    private fun appCall(posted: StatusBarNotification): AppCall? {
+        val call = incomingAppCall(posted.notification) ?: return null
+        if (!makesOwnCalls(this, posted.packageName)) return null
+        return if (app.choices.forwards(posted.packageName)) call else AppCall("")
+    }
+
     private fun eligible(posted: StatusBarNotification): Boolean {
         return posted.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 &&
             !isBackgroundWork(posted.notification, !alerts(posted.key)) &&
@@ -110,6 +125,7 @@ class NotificationForwarder : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(posted: StatusBarNotification) {
+        if (appCall(posted) != null) app.links.appCallShown()
         if (isBackgroundWork(posted.notification, !alerts(posted.key))) {
             working[posted.key] = content(posted.notification)
             hold.drop(posted.key)

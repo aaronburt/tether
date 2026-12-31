@@ -93,7 +93,9 @@ for name in rustCoreEncryptsAndDecryptsOnDevice \
     theVideoStartsWithAKeyPictureAndShowsWhatWasDrawn \
     nothingPilesUpWhenTheDesktopFallsBehindAndItThenSeesTheCurrentScreen \
     videoUsesLessDataThanPictures \
-    tetherIsBlankInCapturesWhileHidden; do
+    tetherIsBlankInCapturesWhileHidden \
+    aRingingCallStyleNamesItsCaller \
+    onlyAnAppThatMayMakeItsOwnCallsCounts; do
     grep -q "test=$name" "$work/instrumentation.log"
 done
 grep -q '^OK (' "$work/instrumentation.log"
@@ -147,9 +149,10 @@ for desktop in a b; do
     grep -q '^dnd available=true on=true can_turn_off=true$' "$log"
     grep -q '^dnd available=true on=false can_turn_off=false$' "$log"
     grep -q '^dnd available=true on=true can_turn_off=false$' "$log"
-    grep -q '^ringing number=5550101 can_decline=true can_silence=true silenced=false$' "$log"
-    grep -q '^ringing number=5550101 can_decline=true can_silence=true silenced=true$' "$log"
-    grep -q '^ringing number=5550102 can_decline=true can_silence=true silenced=false$' "$log"
+    grep -q '^ringing number=5550101 can_decline=true can_silence=true silenced=false name=$' "$log"
+    grep -q '^ringing number=5550101 can_decline=true can_silence=true silenced=true name=$' "$log"
+    grep -q '^ringing number=5550102 can_decline=true can_silence=true silenced=false name=$' "$log"
+    grep -q '^ringing number= can_decline=false can_silence=true silenced=false name=tether-e2e-caller$' "$log"
     grep -q '^screen allowed=true status=Idle can_control=false size=0x0$' "$log"
     grep -q '^screen allowed=false status=Idle can_control=false size=0x0$' "$log"
     grep -q '^text receive=true$' "$log"
