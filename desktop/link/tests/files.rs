@@ -203,6 +203,7 @@ impl Pc {
                     commands: commanded,
                 }),
                 video: false,
+                sound: false,
             },
         ));
         Self {

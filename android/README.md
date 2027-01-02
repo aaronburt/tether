@@ -148,6 +148,17 @@ Accessibility access. On Android 13 and later, the
 text box that has the focus. Tether ignores all of it while one of its own screens
 is visible, and it never reads the screen or the text box.
 
+## Phone sound
+
+**Share phone sound** plays the phone's music, videos and games on the PC too,
+while its screen is shared. It is off by default and needs the
+[native Windows app](../windows/native/README.md#hear-the-phone). Android asks for
+permission to record audio, because that covers the sound of other apps. Tether
+never uses the microphone.
+
+The phone keeps playing the sound as well. Calls, alarms and notification sounds
+are left out. Apps can refuse to be captured, and those stay silent on the PC.
+
 ## Links and text
 
 To send from the phone, choose **Share** in any app, then **Tether**, then the PC.

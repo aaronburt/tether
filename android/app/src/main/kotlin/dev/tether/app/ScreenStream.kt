@@ -12,6 +12,7 @@ object ScreenStream {
     const val MAX_CHUNKS = 8
     const val MAX_FRAME_BYTES = CHUNK_BYTES * MAX_CHUNKS
     const val MAX_WS_QUEUE_BYTES = 512L * 1024L
+    const val MAX_QUEUE_BEFORE_SOUND_BYTES = 128L * 1024L
     const val CHUNKS_PER_SECOND = 80.0
     const val CHUNK_BURST = 120.0
     val QUALITY_LADDER = intArrayOf(78, 65, 52, 40)

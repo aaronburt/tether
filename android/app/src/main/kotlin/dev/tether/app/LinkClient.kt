@@ -232,6 +232,15 @@ class LinkClient(
         return true
     }
 
+    fun allowSound(allow: Boolean) = run { perform(channel.allowSound(allow)) }
+
+    fun playsSound(): Boolean = channel.desktopPlaysSound()
+
+    fun sendSound(packets: List<ByteArray>) = run {
+        val waiting = socket?.queueSize() ?: return@run
+        if (waiting <= ScreenStream.MAX_QUEUE_BEFORE_SOUND_BYTES) perform(channel.sendSound(packets))
+    }
+
     fun networkChanged() = run {
         wait = FIRST_RETRY
         reconnect(0)

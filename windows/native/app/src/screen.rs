@@ -7,7 +7,7 @@ use std::{
 
 use tether_core::{MAX_SHARED_TEXT, ScreenControl, ScreenKey, ScreenStatus};
 use tether_native_engine::{
-    self as engine, ScreenFrameEvent,
+    self as engine, ScreenFrameEvent, SoundView,
     ui::{
         text,
         typing::Typing,
@@ -54,6 +54,7 @@ pub enum Viewing {
     Focus(bool),
     FullScreen(bool),
     Pin,
+    Mute,
 }
 
 struct Press {
@@ -488,6 +489,11 @@ impl Window {
                     self.viewer.pinned = pinned;
                 }
             }
+            Viewing::Mute => {
+                let muted = self.state.screen.sound != SoundView::Muted;
+                let done = engine::mute_sound(self.app(), muted);
+                self.run(done);
+            }
         }
     }
 
@@ -747,6 +753,29 @@ impl Window {
                 Viewing::FullScreen(true),
             )
         };
+        let sound = self.state.screen.sound;
+        let (speaker, name, explained) = match sound {
+            SoundView::On => (glyphs::VOLUME_UP, "Mute phone sound", "Mute on this PC"),
+            SoundView::Muted => (
+                glyphs::VOLUME_OFF,
+                "Unmute phone sound",
+                "Unmute on this PC",
+            ),
+            SoundView::Off | SoundView::Unavailable => (
+                glyphs::VOLUME_OFF,
+                "Phone sound is off",
+                "Turn on Share phone sound on your phone",
+            ),
+        };
+        let mute = (sound != SoundView::Unavailable).then(|| {
+            toggle(
+                speaker,
+                name,
+                explained,
+                sound == SoundView::Muted,
+                Viewing::Mute,
+            )
+        });
         let right = parts::across(4.0).grid_column(2).children(parts::shown([
             pan,
             Some(step(
@@ -765,6 +794,7 @@ impl Window {
                 1,
             )),
             Some(parts::upright(p).into()),
+            mute,
             Some(toggle(
                 glyphs::TACK,
                 "Always on top",

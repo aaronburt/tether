@@ -40,7 +40,7 @@ data. The pairing code is a placeholder.
 | Calls | Recent calls from the phone, newest first, searchable by name or number and filterable by type |
 | Photos | A grid of previews of the phone's latest pictures. One opens in the same view with Back and Save |
 | Find phone | Ring the phone, and ask for its position on an OpenStreetMap map |
-| Screen | View the phone screen after approval on the phone. Pin the window, enter full screen, zoom or pan locally. The mode indicator shows when phone control is active, and the bar under the picture says whether typing goes to the phone. |
+| Screen | View the phone screen after approval on the phone. Mute the phone's sound, pin the window, enter full screen, zoom or pan locally. The mode indicator shows when phone control is active, and the bar under the picture says whether typing goes to the phone. |
 | Settings | Check connection diagnostics and notification access, choose phone alerts, check for updates, mute pop-ups, restore hidden or muted apps, control Do not disturb, toggle Start with Windows, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from the foot of the sidebar or the phone avatar) |
 | Credits | Opened from About, at the end of Settings. The projects whose code the app uses, each with its licence and a link |
 

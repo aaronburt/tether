@@ -49,6 +49,7 @@ class LinkService : Service() {
             links.allowCallControl(false)
             links.media.stop()
             links.allowScreen(false, false)
+            links.allowSound(false)
             links.allowPhotos(false)
             stopSelf()
             return START_NOT_STICKY
@@ -63,6 +64,7 @@ class LinkService : Service() {
         links.allowReplies(choices.allowReply)
         links.refreshMedia()
         links.allowScreen(choices.allowScreen, choices.allowScreenControl)
+        links.allowSound(choices.allowScreen && choices.shareSound && hasSoundAccess(this))
         watchDnd()
         watchColors()
         links.phoneStatus.start()
@@ -76,6 +78,7 @@ class LinkService : Service() {
         stopWatchingDnd()
         links.allowCallControl(false)
         links.allowScreen(false, false)
+        links.allowSound(false)
         links.allowPhotos(false)
         links.media.stop()
         worker.shutdown()

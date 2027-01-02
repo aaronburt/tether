@@ -52,6 +52,7 @@ pub const TACK: &str = "\u{e718}";
 pub const TEXT: &str = "\u{e8bd}";
 pub const UNLINKED: &str = "\u{e871}";
 pub const VOLUME_DOWN: &str = "\u{e993}";
+pub const VOLUME_OFF: &str = "\u{e74f}";
 pub const VOLUME_UP: &str = "\u{e995}";
 pub const WARNING: &str = "\u{e7ba}";
 pub const WIFI: &str = "\u{e701}";

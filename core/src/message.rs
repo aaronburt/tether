@@ -43,6 +43,9 @@ pub const SCREEN_TYPING: &str = "screen-typing";
 pub const MAX_TYPED_TEXT: usize = 4096;
 pub const MAX_KEY_PRESSES: u8 = 32;
 pub const SCREEN_VIDEO: &str = "screen-video";
+pub const SCREEN_SOUND: &str = "screen-sound";
+pub const MAX_SOUND_PACKET: usize = 1536;
+pub const MAX_SOUND_PACKETS: usize = 4;
 pub const MAX_SCREEN_CHUNK: usize = 45 * 1024;
 pub const MAX_SCREEN_CHUNKS: u16 = 8;
 pub const MAX_SCREEN_FRAME_BYTES: usize = MAX_SCREEN_CHUNK * MAX_SCREEN_CHUNKS as usize;
@@ -74,6 +77,11 @@ fn video_chunk_of(encoded: &str, chunk: u16) -> Option<Vec<u8>> {
 
 pub(crate) fn starts_video(bytes: &[u8]) -> bool {
     VIDEO_STARTS.iter().any(|start| bytes.starts_with(start))
+}
+
+fn sound_packet_of(encoded: &str) -> Option<Vec<u8>> {
+    let bytes = STANDARD.decode(encoded).ok()?;
+    (!bytes.is_empty() && bytes.len() <= MAX_SOUND_PACKET).then_some(bytes)
 }
 
 fn screen_part_fits(chunk: u16, total: u16, width: u16, height: u16) -> bool {
@@ -768,6 +776,10 @@ pub enum Message {
     ScreenSeen { id: MessageId, frame_id: u32 },
     #[serde(rename = "screen.refresh")]
     ScreenRefresh { id: MessageId },
+    #[serde(rename = "sound.state")]
+    SoundState { id: MessageId, allowed: bool },
+    #[serde(rename = "sound.packets")]
+    SoundPackets { id: MessageId, packets: Vec<String> },
     #[serde(rename = "screen.control")]
     ScreenControl {
         id: MessageId,
@@ -1212,6 +1224,25 @@ impl Message {
         })
     }
 
+    pub fn sound_state(allowed: bool) -> Result<Self, Error> {
+        Ok(Self::SoundState {
+            id: MessageId::generate()?,
+            allowed,
+        })
+    }
+
+    pub fn sound_packets(packets: &[Vec<u8>]) -> Result<Self, Error> {
+        let message = Self::SoundPackets {
+            id: MessageId::generate()?,
+            packets: packets
+                .iter()
+                .map(|packet| STANDARD.encode(packet))
+                .collect(),
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
     pub fn screen_control(control: ScreenControl) -> Result<Self, Error> {
         let message = Self::ScreenControl {
             id: MessageId::generate()?,
@@ -1358,6 +1389,10 @@ impl Message {
         video_chunk_of(encoded, chunk)
     }
 
+    pub fn sound_packet_bytes(encoded: &str) -> Option<Vec<u8>> {
+        sound_packet_of(encoded)
+    }
+
     pub fn icon_bytes(png: &str) -> Option<Vec<u8>> {
         png_of(png)
     }
@@ -1405,6 +1440,8 @@ impl Message {
             | Self::ScreenVideo { id, .. }
             | Self::ScreenSeen { id, .. }
             | Self::ScreenRefresh { id }
+            | Self::SoundState { id, .. }
+            | Self::SoundPackets { id, .. }
             | Self::ScreenControl { id, .. }
             | Self::PhotosState { id, .. }
             | Self::PhotosPull { id }
@@ -1515,7 +1552,8 @@ impl Message {
             | Self::ScreenStart { .. }
             | Self::ScreenStop { .. }
             | Self::ScreenSeen { .. }
-            | Self::ScreenRefresh { .. } => true,
+            | Self::ScreenRefresh { .. }
+            | Self::SoundState { .. } => true,
             Self::TextSend { text, .. } | Self::TextShared { text, .. } => shareable(text),
             Self::TextReceived { of, .. } => of.is_valid(),
             Self::CallState { state, .. } => state.is_valid(),
@@ -1559,6 +1597,12 @@ impl Message {
             } => {
                 screen_part_fits(*chunk, *total, *width, *height)
                     && video_chunk_of(data, *chunk).is_some()
+            }
+            Self::SoundPackets { packets, .. } => {
+                (1..=MAX_SOUND_PACKETS).contains(&packets.len())
+                    && packets
+                        .iter()
+                        .all(|packet| sound_packet_of(packet).is_some())
             }
             Self::ScreenControl { control, .. } => control.is_valid(),
             Self::PhotosState { .. } | Self::PhotosPull { .. } => true,

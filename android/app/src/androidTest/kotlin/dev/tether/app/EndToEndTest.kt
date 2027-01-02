@@ -7,6 +7,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -47,6 +48,7 @@ import java.security.MessageDigest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
@@ -70,6 +72,7 @@ class EndToEndTest {
         app.choices.allowCallControl = false
         app.choices.allowScreen = false
         app.choices.allowScreenControl = false
+        app.choices.shareSound = false
         app.choices.receiveText = false
         app.choices.receiveFiles = false
         shell("cmd notification post -t Tether tether-e2e-before-link tether-e2e-before-link")
@@ -401,10 +404,13 @@ class EndToEndTest {
     private fun eachDesktopWatchesTheScreenThroughARotation() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         shell("appops set ${app.packageName} PROJECT_MEDIA allow")
+        shell("pm grant ${app.packageName} ${Manifest.permission.RECORD_AUDIO}")
         app.choices.allowScreen = true
+        app.choices.shareSound = true
         try {
             LinkService.refresh(app)
             SystemClock.sleep(SETTLE)
+            TonePlayer.start(::shell)
             for (desktop in app.links.store.load().getOrThrow()) {
                 app.startActivity(
                     Intent(app, MainActivity::class.java)
@@ -422,12 +428,15 @@ class EndToEndTest {
                 await("the screen to turn back") { device.isNaturalOrientation }
                 SystemClock.sleep(SETTLE)
                 assertTrue("sharing survives a rotation", ScreenShareService.active)
+                if (!app.links.screenPlaysSound(desktop.id)) soundOfAnotherAppIsCapturedUntilItStops()
                 ScreenShareService.stop(app)
                 await("sharing to stop") { !ScreenShareService.active }
                 SystemClock.sleep(SETTLE)
             }
         } finally {
+            TonePlayer.stop(::shell)
             ScreenShareService.stop(app)
+            app.choices.shareSound = false
             device.unfreezeRotation()
             device.pressHome()
             app.choices.allowScreen = false
@@ -435,6 +444,53 @@ class EndToEndTest {
             shell("appops set ${app.packageName} PROJECT_MEDIA default")
         }
     }
+
+    private fun soundOfAnotherAppIsCapturedUntilItStops() {
+        val packets = LinkedBlockingQueue<ByteArray>()
+        var failures = 0
+        var sends = true
+        val source = checkNotNull(
+            SoundSource.open(
+                checkNotNull(ScreenShareService.currentProjection),
+                wanted = { sends },
+                send = { packets += it },
+                failed = { failures++ },
+            ),
+        )
+        try {
+            SystemClock.sleep(SETTLE)
+            val heard = HeardSound.decode(packets.drain())
+            Log.i(HeardSound.LOG, "sound played aloud: $heard")
+            heard.assertIsTheTone()
+
+            val volume = app.getSystemService(AudioManager::class.java)
+            val before = volume.getStreamVolume(AudioManager.STREAM_MUSIC)
+            volume.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+            SystemClock.sleep(SETTLE)
+            Log.i(HeardSound.LOG, "sound at volume 0: ${HeardSound.decode(packets.drain())}")
+            volume.setStreamVolume(AudioManager.STREAM_MUSIC, before, 0)
+
+            sends = false
+            SystemClock.sleep(SETTLE / 4)
+            packets.clear()
+            SystemClock.sleep(SETTLE / 4)
+            assertEquals("sound is left out while pictures wait", 0, packets.size)
+            sends = true
+            SystemClock.sleep(SETTLE / 4)
+            assertTrue("sound goes on after a wait", packets.isNotEmpty())
+
+            TonePlayer.stop(::shell)
+            SystemClock.sleep(SETTLE)
+            packets.clear()
+            SystemClock.sleep(SETTLE / 2)
+            assertEquals("nothing is sent in silence", 0, packets.size)
+            assertEquals(0, failures)
+        } finally {
+            source.close()
+        }
+    }
+
+    private fun LinkedBlockingQueue<ByteArray>.drain() = mutableListOf<ByteArray>().also { drainTo(it) }
 
     private fun theDesktopsSeeOptedInMedia() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

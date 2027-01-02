@@ -8,6 +8,14 @@ use tether_link::ScreenVideo;
 use crate::AppHandle;
 
 pub type Player = fn(AppHandle) -> SyncSender<VideoPacket>;
+pub type Speaker = fn() -> SyncSender<SoundPackets>;
+pub type SoundPackets = Vec<Vec<u8>>;
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Players {
+    pub video: Option<Player>,
+    pub sound: Option<Speaker>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoPacket {
@@ -57,6 +65,24 @@ impl Playing {
                 self.behind = true;
                 false
             }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Speaking {
+    packets: Option<SyncSender<SoundPackets>>,
+}
+
+impl Speaking {
+    pub fn speak(
+        &mut self,
+        packets: SoundPackets,
+        open: impl FnOnce() -> SyncSender<SoundPackets>,
+    ) {
+        let speaker = self.packets.get_or_insert_with(open);
+        if let Err(TrySendError::Disconnected(_)) = speaker.try_send(packets) {
+            self.packets = None;
         }
     }
 }
@@ -122,6 +148,23 @@ mod tests {
         let (sender, packets) = sync_channel(4);
         assert!(playing.play(packet(4, true), || sender));
         assert_eq!(marks(&packets), [4]);
+    }
+
+    #[test]
+    fn sound_that_does_not_fit_is_left_out_and_a_speaker_that_stopped_is_opened_again() {
+        let (sender, heard) = sync_channel(2);
+        let mut speaking = Speaking::default();
+        speaking.speak(vec![vec![1]], || sender);
+        for mark in 2..5 {
+            speaking.speak(vec![vec![mark]], || unreachable!());
+        }
+        assert_eq!(heard.try_iter().collect::<Vec<_>>(), [[[1]], [[2]]]);
+        drop(heard);
+        speaking.speak(vec![vec![5]], || unreachable!());
+        let (sender, heard) = sync_channel(2);
+        speaking.speak(vec![vec![6]], || sender);
+        drop(speaking);
+        assert_eq!(heard.iter().collect::<Vec<_>>(), [[[6]]]);
     }
 
     #[test]

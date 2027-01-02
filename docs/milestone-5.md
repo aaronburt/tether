@@ -15,7 +15,9 @@ the owner's request. See [design.md](design.md#typing-on-the-phone).
 
 On 2026-12-30 the owner asked for better performance, so the native Windows app
 now gets [H.264 video](design.md#screen-video) through the same relay, consent
-and control rules. Everything below about JPEG pictures still holds for desktops
+and control rules. On 2027-01-02 the owner asked for the phone's sound too, which was out of scope
+here. It is described in [design.md](design.md#phone-sound).
+Everything below about JPEG pictures still holds for desktops
 that do not play video.
 
 ## Scope

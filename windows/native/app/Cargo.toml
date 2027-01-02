@@ -11,8 +11,10 @@ windows-canvas = { path = "../.reactor/crates/libs/canvas", features = ["reactor
 windows-pickers = { path = "../.reactor/crates/libs/pickers", default-features = false, features = ["reactor"] }
 windows-reactor = { path = "../.reactor/crates/libs/reactor" }
 windows = { version = "0.62", features = [
+    "Win32_Media_Audio",
     "Win32_Media_MediaFoundation",
-    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
     "Win32_UI_Shell",
 ] }
 windows-sys = { version = "0.61", features = [

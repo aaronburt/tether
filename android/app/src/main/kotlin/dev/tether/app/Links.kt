@@ -47,6 +47,7 @@ class Links(context: Context) {
     private val photos = PhotoLibrary(appContext, choices)
     private var screenAllowed = false
     private var screenControlAllowed = false
+    private var soundAllowed = false
     private var screenStatus = ScreenStatus.IDLE
     private var screenWidth = 0
     private var screenHeight = 0
@@ -208,6 +209,7 @@ class Links(context: Context) {
             client.setCall(calling.state())
             media.current?.let(client::setMedia)
             client.setScreen(screenStateFor(id))
+            client.allowSound(soundAllowed)
             client.setPhotos(photosAllowed)
             client.start()
         }
@@ -434,6 +436,25 @@ class Links(context: Context) {
             return false
         }
         return clients[target]?.second?.sendScreenVideo(picture) == true
+    }
+
+    @Synchronized
+    fun allowSound(allow: Boolean) {
+        if (soundAllowed == allow) return
+        soundAllowed = allow
+        clients.values.forEach { it.second.allowSound(allow) }
+        ScreenShareService.soundChanged()
+    }
+
+    @Synchronized
+    fun screenPlaysSound(pcId: String?): Boolean =
+        soundAllowed && clients[pcId ?: activeScreenPcId]?.second?.playsSound() == true
+
+    @Synchronized
+    fun sendSound(pcId: String?, packets: List<ByteArray>) {
+        val target = pcId ?: activeScreenPcId
+        val live = screenAllowed && screenStatus == ScreenStatus.LIVE && target == activeScreenPcId
+        if (live && soundAllowed) clients[target]?.second?.sendSound(packets)
     }
 
     private fun clearScreenSession() {
