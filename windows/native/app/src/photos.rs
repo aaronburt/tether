@@ -13,9 +13,10 @@ use crate::{
     window::{Message, Section, Window},
 };
 
-const GAP: f64 = 16.0;
-const SMALLEST: f64 = 120.0;
-const WIDEST: f64 = 1072.0;
+const GAP: f64 = 8.0;
+const SMALLEST: f64 = 144.0;
+
+type PhotoRow = (Option<String>, Vec<(PhotoView, Callback<()>)>);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Browsing {
@@ -124,31 +125,36 @@ impl Window {
 
     fn grid(&self, ctx: &ViewContext<Self>) -> View {
         let p = self.p;
-        let side = self.side();
-        let width = (self.stage(0.0).0 - 2.0 * side - 14.0).clamp(SMALLEST, WIDEST);
+        let width = self.sheet_width().max(SMALLEST);
         let columns = ((width + GAP) / (SMALLEST + GAP)).floor().max(1.0);
         let size = ((width + GAP) / columns - GAP).floor();
         let now = clock::now();
-        let photos: Rc<Vec<_>> = Rc::new(
-            self.album
-                .items
-                .iter()
-                .map(|photo| {
-                    let open = ctx.message(Message::Photos(Browsing::Open(photo.id)));
-                    (photo.clone(), open)
-                })
-                .collect(),
-        );
-        let columns = columns as usize;
-        let keys = Rc::clone(&photos);
-        let row = move |index: usize| {
-            let from = index * columns;
-            let until = (from + columns).min(photos.len());
-            parts::across(GAP)
+        let mut rows: Vec<PhotoRow> = Vec::new();
+        let mut shown = String::new();
+        for photo in &self.album.items {
+            let day = clock::day(photo.time, now);
+            let open = ctx.message(Message::Photos(Browsing::Open(photo.id)));
+            let entry = (photo.clone(), open);
+            if day != shown {
+                shown.clone_from(&day);
+                rows.push((Some(day), vec![entry]));
+            } else if let Some((_, row)) = rows.last_mut()
+                && row.len() < columns as usize
+            {
+                row.push(entry);
+            } else {
+                rows.push((None, vec![entry]));
+            }
+        }
+        let rows = Rc::new(rows);
+        let keys = Rc::clone(&rows);
+        let row = move |index: usize| -> View {
+            let (day, photos) = &rows[index];
+            let tiles = parts::across(GAP)
                 .margin(Thickness::new(0.0, 0.0, 0.0, GAP))
-                .keyed_children(photos[from..until].iter().map(|(photo, open)| {
+                .keyed_children(photos.iter().map(|(photo, open)| {
                     let taken = clock::when(photo.time, now);
-                    let tile = parts::bare_button(&p, Kind::Quiet, true)
+                    let tile = parts::plain_button(Kind::Standard, true)
                         .width(size)
                         .height(size)
                         .padding(0.0)
@@ -163,42 +169,50 @@ impl Window {
                         )
                         .tooltip(taken);
                     keyed(photo.id.to_string(), tile)
-                }))
+                }));
+            match day {
+                Some(day) => {
+                    let above = if index == 0 { 0.0 } else { 12.0 };
+                    parts::down(0.0)
+                        .children((
+                            parts::section(day, &p).margin(Thickness::new(0.0, above, 0.0, 8.0)),
+                            tiles,
+                        ))
+                        .into()
+                }
+                None => tiles.into(),
+            }
         };
-        ScrollViewer::new()
-            .content(
-                Border::new()
-                    .margin(Thickness::new(side, 16.0, side, 24.0))
-                    .horizontal_alignment(HorizontalAlignment::Left)
-                    .automation_id("photo-grid")
-                    .automation_name("Recent photos")
-                    .content(ItemsRepeater::new().virtual_source(VirtualSource::new(
-                        parts::revision(keys.iter().step_by(columns).map(|(photo, _)| photo.id)),
-                        keys.len().div_ceil(columns),
-                        move |index| Key::from(keys[index * columns].0.id),
-                        row,
-                    ))),
-            )
-            .into()
+        self.scroll(
+            Border::new()
+                .automation_id("photo-grid")
+                .automation_name("Recent photos")
+                .content(ItemsRepeater::new().virtual_source(VirtualSource::new(
+                    parts::revision(keys.iter().map(|(day, row)| (day, row[0].0.id, row.len()))),
+                    keys.len(),
+                    move |index| Key::from(keys[index].1[0].0.id),
+                    row,
+                )))
+                .into(),
+        )
     }
 
     pub fn photos(&self, ctx: &ViewContext<Self>) -> View {
         let p = &self.p;
         let status = &self.album.status;
         let tell = |act| ctx.message(Message::Photos(act));
-        let refresh = "Refresh photos";
         let (tools, page) = if let Some(photo) = self.opened() {
             let ready = self.album.shown.is_some();
             (
                 vec![
-                    parts::small(self.photo_note(photo), p.soft)
+                    parts::caption(self.photo_note(photo), p.soft)
                         .text_trimming(TextTrimming::CharacterEllipsis)
                         .max_width(320.0)
                         .vertical_alignment(VerticalAlignment::Center)
                         .automation_id("photo-note")
                         .automation_live_setting(AutomationLiveSetting::Polite)
                         .into(),
-                    parts::button(p, Kind::Primary, "Save", ready)
+                    parts::button(Kind::Accent, "Save", ready)
                         .automation_id("photo-save")
                         .on_click(tell(Browsing::Save))
                         .into(),
@@ -210,7 +224,7 @@ impl Window {
                         Image::new()
                             .source_data(EncodedImage::new(jpeg.clone()))
                             .stretch(Stretch::Uniform)
-                            .margin(16.0)
+                            .margin(Thickness::new(self.side(), 4.0, self.side(), 24.0))
                             .automation_id("photo-image")
                             .automation_name("Photo from your phone")
                             .into()
@@ -224,25 +238,23 @@ impl Window {
             let ready = status.available && !status.loading && !self.private();
             (
                 vec![
-                    parts::icon_button(p, glyphs::REFRESH, 36.0, refresh, ready)
+                    parts::labelled_button(Kind::Standard, glyphs::REFRESH, "Refresh", ready)
                         .on_click(tell(Browsing::Refresh))
-                        .tooltip(refresh),
+                        .into(),
                 ],
                 page,
             )
         };
         let back = self.opened().is_some().then(|| {
-            parts::button(p, Kind::Quiet, "Back", true)
+            parts::icon_button(glyphs::ARROW_BACK, "Back to photos", true)
                 .automation_id("photo-back")
                 .on_click(tell(Browsing::Close))
-                .into()
+                .tooltip("Back")
         });
-        Grid::new()
-            .rows([GridLength::Auto, GridLength::STAR])
-            .children((
-                self.header_after(back, glyphs::PHOTOS, "Photos", tools),
-                Border::new().grid_row(1).content(page),
-            ))
-            .into()
+        self.sheet(
+            self.header_after(back, "Photos", tools),
+            parts::nothing(),
+            page,
+        )
     }
 }

@@ -31,6 +31,8 @@ function Assert-Loads-What-Shows($Window, $Id, $Kind, $All) {
     if ($loaded -eq 0 -or $loaded -ge $All) { throw "$Id has $loaded parts loaded at its end, of $All in the whole list" }
 }
 
+Set-DisplayResolution -Width 1920 -Height 1080 -Force
+Start-Sleep -Seconds 3
 $stage = Start-Stage "$target/debug/tether-native-stage.exe" $Out
 try {
     foreach ($look in @('dark', 'light') | Where-Object { $_ -in $Sections }) {
@@ -80,6 +82,10 @@ try {
                         Assert-Typed "pasted`ntext"
                         [void](Find-Part $window '=Typing on')
                     }
+                    'small' {
+                        [void][Desktop]::SetWindowPos($window, [IntPtr]::Zero, 0, 0, 780, 540, 0x0006)
+                        Start-Sleep -Seconds 1
+                    }
                     'startup' { Show-Part $window 'autostart' }
                     'licence' {
                         [void](Find-Part $window '=Hide the licence of Snow')
@@ -92,8 +98,8 @@ try {
             $steps = [ordered]@{
                 'notifications' = @()
                 'code-copied' = @('=Copy 482913')
-                'collapsed' = @('collapse')
-                'call' = @('collapse')
+                'collapsed' = @('PART_PaneToggleButton')
+                'call' = @('PART_PaneToggleButton')
                 'reply' = @()
                 'reply-sent' = @()
                 'privacy' = @('privacy')
@@ -115,6 +121,8 @@ try {
                 'credits' = @('open-credits')
                 'licence' = @('=Licence of Snow')
                 'unpair' = @('credits-back', 'unpair')
+                'small' = @('CloseButton', 'nav-home')
+                'small-sidebar' = @('PART_PaneToggleButton')
             }
             foreach ($name in $steps.Keys) {
                 try {
@@ -140,7 +148,6 @@ try {
                     Save-Screen "$Out/$name-$look-failed.png"
                 }
             }
-            Press-Part $window 'CloseButton'
             $results += Measure-App 'native' "every screen seen, $look" $process
             [void][Desktop]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
             Start-Sleep -Seconds 5
@@ -164,8 +171,6 @@ try {
 
     if ('wide-and-setup' -in $Sections) {
         Set-Dark $false
-        Set-DisplayResolution -Width 1920 -Height 1080 -Force
-        Start-Sleep -Seconds 3
         $process = Start-Native $App $Out 'wide'
         try {
             $window = Wait-Window $process
@@ -191,7 +196,7 @@ try {
             Save-Screen "$Out/wide-file-sent.png"
             Press-Part $window 'nav-settings'
             Save-Screen "$Out/wide-settings.png"
-            $sheet = 256 + 24 + 848
+            $sheet = 280 + 1 + 24 + 1000
             $right = (Get-Box $window 'unpair').Right
             if ($right -gt $sheet -or $right -lt $sheet - 40) { $failures += "wide: settings end at $right, not near $sheet" }
             Press-Part $window 'nav-screen'

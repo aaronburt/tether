@@ -12,9 +12,8 @@ The logo is two dots joined by a hanging cord: white dots, a `#FF7A45` cord, on 
 | Android launcher | Adaptive icon: `icon_foreground.xml` on `#17324D`, also used as the themed icon |
 | Android status bar | `status.xml`, the same shape in one colour |
 
-The Windows interface uses Material Symbols (Outlined, filled for the selected
-section), copied into `index.html` as SVG symbols at 18 to 22px in the colour of
-their text. The app loads no icon font.
+The Windows interface uses the symbol font that comes with Windows, in the colour
+of the text beside it. The app bundles no fonts.
 
 ## The cord
 
@@ -26,32 +25,37 @@ their text. The app loads no icon font.
 
 The Windows app shows the same state with the dot on the phone avatar.
 
-Once the phone has sent its wallpaper colours, the avatar is filled with a
-gradient of them and the phone glyph turns light or dark to stay readable. Until
-then it keeps the action colour.
+Once the phone has sent its wallpaper colours, the avatar takes the middle one and
+the phone glyph turns light or dark to stay readable. Until then it keeps the
+accent colour.
 
 ## Windows
 
+Buttons, switches, checkboxes, lists, expanders, menus, tooltips, the title bar
+and the dialog are WinUI's own, with its hover, pressed, focus and disabled looks.
+
 | Component | Look | States |
 | --- | --- | --- |
-| Primary button | Accent fill, 36px, 4px corners | Disabled at half opacity, with the label saying what is happening, such as "Connecting" or "Checking" |
-| Secondary button | Raised fill with an edge | Hover fill |
-| Danger button | Danger container | As above, "Unpairing" |
-| Navigation item | Icon and label in a list below the phone; privacy, Settings and collapse as icons at the foot. Each has a tooltip and an accessible name | Selected: fill, accent bar, filled icon. Pills count unread notifications, missed calls and unread shared items, and mark a live screen. Collapsed, only icons show |
-| Focus | 2px accent outline on buttons and switches; an accent bottom edge on fields | |
-| Connection block | 40px round avatar with a status dot, phone name and connection detail, then battery, power and network in one bordered row | Without live status, show connection state and detail. Clicking the avatar opens or leaves Settings, and it gains a ring while Settings is open |
+| Accent button | The one main action of a page, such as Ring phone, Start, Send to phone or Continue | When disabled, the label says what is happening, such as "Connecting" |
+| Standard button | Every other action with a label, such as Clear all, Refresh, Stop or Unpair | "Unpairing", "Checking" |
+| Symbol button | 32px, no edge until hover. Each has a tooltip and an accessible name | A fill and the accent colour mark one that is on |
+| Title bar | Sidebar button, logo, name, search on Notifications and Calls, privacy | Ctrl+F goes to the search |
+| Navigation item | Symbol and label in a list below the phone, Settings at the foot | Selected: fill and accent bar. Badges count unread notifications, missed calls and unread shared items, and mark a live screen. With icons only, a badge sits on the icon |
+| Phone | 40px round avatar with a status dot, phone name and "Connected", then battery, power and network | Without live status, show connection state and detail. Clicking it opens or leaves Settings |
 | Battery | The fill follows the percentage. A dash indicates an unavailable reading | Charging and full colour the icon green. Otherwise 20% or less uses the warning colour |
-| Media player | Card with artwork or a music icon, track and artist, volume and transport buttons | Unsupported actions are disabled. Collapsing leaves play or pause. Privacy mode hides it |
-| Privacy mode | Sidebar button with a crossed eye and an On badge | Masks notification content and callers on this PC, clears and pauses search |
-| Notification card | 36px app icon or initial (24px when compact), title, app chip, time and selectable text. Without a title, the app name is the title. Cards from one app group under a header with count, expander, options and Clear group | Hover or focus reveals reply, options and dismiss over the top right corner |
-| View menu | Three dots beside Group, holding Compact notifications | A tick marks it on |
-| Call card | 40px direction badge (danger container for missed), name or number, direction chip, time, optional duration | Duration omitted when `0` |
-| Screen viewer | In-memory JPEG with fit, zoom, mute, full screen and always-on-top controls. The header shows mode, FPS, resolution and Stop while live | **View only** and **Pan only** move the zoomed image locally. **Control on** enables phone gestures and Back, Home and Recents. **Typing on** or **Click to type** beside them says whether the keyboard goes to the phone |
-| Map | OpenStreetMap tiles, darkened by a filter in dark mode, with a card of actions, zoom buttons and attribution | |
-| Settings card | Leading icon, title and detail, control at the right. Relay, diagnostics and notification access share one card | Relay warns on `ws://`. Do not disturb is disabled when offline, unavailable or turned on on the phone |
-| Toggle switch | 40px by 20px pill checkbox (`switch` attribute with `role="switch"` fallback) | Disabled at half opacity while saving; no motion when reduced motion is requested |
-| Confirm dialog | Title, one sentence, actions at the right below a divider | Cancel has focus |
-| Banner | Full width, centred | Incoming call and update use the blue container, with Decline in the danger container; problem uses the danger container with a close button |
+| Media player | Card with artwork or a music symbol, track and artist, volume and transport buttons | Unsupported actions are disabled. With icons only, it leaves play or pause. Privacy mode hides it |
+| Privacy mode | Title bar button with a crossed eye | Masks notification content and callers on this PC, clears and pauses search |
+| App group | 20px logo or initial, name, count and a chevron above its cards | Hover or focus reveals options and "Clear on PC and phone" |
+| Notification card | Title and time, then the selectable text. Without a title, the text starts the card. Ungrouped cards show the app above | Hover or focus puts reply, options and dismiss where the time is |
+| View menu | Group by app, Compact rows | A tick marks each that is on |
+| Call row | 36px initial or person symbol, name or number, kind with its symbol, time, optional duration. A heading starts each day | A missed caller's name is red. Duration omitted when `0` |
+| Call filter | Tabs: All, Missed, Incoming, Outgoing, Rejected | |
+| Shared row | Symbol for link, text or file, then the text or name and its state | Moving files show a progress bar. Actions are symbols at the right |
+| Screen viewer | The picture over a bar: Back, Home and Recents, the typing hint, zoom, pan, mute, always on top and full screen. The page title's row shows the mode, frames per second, size and Stop | **View only** and **Pan only** move the zoomed image locally. **Control on** enables phone gestures and Back, Home and Recents. **Typing on** or **Click to type** says whether the keyboard goes to the phone |
+| Map | OpenStreetMap tiles, darkened in dark mode, with the place at the bottom left, zoom and centre at the top right and the attribution at the bottom right | |
+| Settings row | Symbol, title and detail, control at the right. Switches have On or Off written beside them | Relay, battery alerts, and muted and hidden apps unfold. The relay warns on `ws://`. Do not disturb is disabled when offline, unavailable or turned on on the phone |
+| Confirm dialog | Title, one sentence, two buttons | Cancel is the default |
+| Banner | Symbol, heading, text and actions in one 48px row above the page title | Incoming call, ringing and update are grey. A problem is red, with a close button. An update can be put off until the next start and stays in Settings |
 
 The window lists the newest 200 notifications and the newest 50 calls and keeps
 them only while the app runs.

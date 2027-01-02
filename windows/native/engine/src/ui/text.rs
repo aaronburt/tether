@@ -166,11 +166,11 @@ pub fn dnd(view: &View) -> &'static str {
     } else if !dnd.available {
         "Turn on Do not disturb access on your phone"
     } else if dnd.on && !dnd.can_turn_off {
-        "On (turned on on your phone — can't be turned off from here)"
+        "Turned on on your phone. It can't be turned off from here."
     } else if dnd.on {
-        "On"
+        "Your phone is in Do not disturb."
     } else {
-        "Off"
+        "Turns on Do not disturb on your phone."
     }
 }
 
