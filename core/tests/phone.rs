@@ -4,8 +4,8 @@ use tether_core::{
     LocationFix, MAX_CALLS, MAX_CLIPBOARD_TEXT, MAX_PHOTO_BYTES, MAX_SCREEN_CHUNK,
     MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_STATUS, PHOTO_CHUNK, PHOTOS, PairingCode,
     PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY, RING, ReplyResult, Responder,
-    SCREEN, SCREEN_CONTROL, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenKey,
-    ScreenState, ScreenStatus, Secret, Step, generate_phone_keys,
+    SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl,
+    ScreenKey, ScreenState, ScreenStatus, Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -1076,11 +1076,15 @@ fn live_with_control() -> ScreenState {
     }
 }
 
-fn agree(session: &mut tether_core::Session, channel: &PhoneChannel, features: &[&str]) {
+fn agree(
+    session: &mut tether_core::Session,
+    channel: &PhoneChannel,
+    features: &[&str],
+) -> Vec<Message> {
     let features = features.iter().map(ToString::to_string).collect();
     let welcome = Message::welcome(features).unwrap();
     let steps = channel.received_frame(session.send(&welcome).unwrap());
-    received(session, &steps);
+    received(session, &steps)
 }
 
 fn control(
@@ -1915,6 +1919,72 @@ fn screen_video_is_split_in_order_and_never_waits_for_an_ack() {
     }
     let last = channel.send_screen_video(3, 720, 1600, false, video(MAX_SCREEN_FRAME_BYTES));
     assert_eq!(received(&mut session, &last).len(), 8);
+}
+
+#[test]
+fn sound_goes_only_to_a_desktop_that_plays_it_with_video_while_it_is_allowed_and_live() {
+    let (desktop, code, channel) = setup();
+    channel.set_screen(LIVE);
+    assert!(channel.allow_sound(true).is_empty());
+    let send = || channel.send_sound(vec![vec![1, 2, 3], vec![4]]);
+
+    for missing in [
+        &[SCREEN, SCREEN_VIDEO][..],
+        &[SCREEN, SCREEN_SOUND],
+        &[SCREEN_VIDEO, SCREEN_SOUND],
+        &[SCREEN_SOUND],
+    ] {
+        let mut session = secured(&desktop, &code, &channel);
+        assert!(send().is_empty());
+        let told = agree(&mut session, &channel, missing);
+        assert!(!channel.desktop_plays_sound(), "{missing:?}");
+        assert!(!told.iter().any(|m| matches!(m, Message::SoundState { .. })));
+        assert!(send().is_empty());
+        assert!(channel.allow_sound(false).is_empty());
+        assert!(channel.allow_sound(true).is_empty());
+    }
+
+    let mut session = secured(&desktop, &code, &channel);
+    agree(&mut session, &channel, &[SCREEN]);
+    let told = agree(&mut session, &channel, &[SCREEN_VIDEO, SCREEN_SOUND]);
+    assert!(matches!(
+        told.as_slice(),
+        [Message::SoundState { allowed: true, .. }]
+    ));
+    assert!(channel.desktop_plays_sound());
+    let sent = received(&mut session, &send());
+    let [Message::SoundPackets { packets, .. }] = sent.as_slice() else {
+        panic!("unexpected {sent:?}");
+    };
+    let packets: Vec<_> = packets
+        .iter()
+        .map(|packet| Message::sound_packet_bytes(packet).unwrap())
+        .collect();
+    assert_eq!(packets, [vec![1, 2, 3], vec![4]]);
+    assert_eq!(channel.unacknowledged(), 0);
+
+    assert!(matches!(
+        received(&mut session, &channel.allow_sound(false)).as_slice(),
+        [Message::SoundState { allowed: false, .. }]
+    ));
+    assert!(channel.allow_sound(false).is_empty());
+    assert!(send().is_empty());
+    received(&mut session, &channel.allow_sound(true));
+    assert_eq!(received(&mut session, &send()).len(), 1);
+
+    received(
+        &mut session,
+        &channel.set_screen(ScreenState {
+            allowed: true,
+            ..ScreenState::default()
+        }),
+    );
+    assert!(send().is_empty());
+
+    channel.set_screen(LIVE);
+    secured(&desktop, &code, &channel);
+    assert!(!channel.desktop_plays_sound());
+    assert!(send().is_empty());
 }
 
 #[test]

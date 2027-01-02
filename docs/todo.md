@@ -52,6 +52,13 @@ Design is in [design.md](design.md#file-transfer).
 | In the native Windows app, the keyboard types on the phone while screen control is on | Partly | Built. Core and link tests cover refusals, the emulator test types into other apps' text boxes, and CI presses real keys in the Windows app against a pretend phone |
 | Try it with a real phone and PC: a chat, a search, a password, emoji from **Win+.** and **Ctrl+V** | Open | Requires real hardware with Android 13 or later |
 
+## Phone sound on the PC
+
+| Item | State | Notes |
+| --- | --- | --- |
+| While the screen is shared, the native Windows app plays the phone's sound, with **Share phone sound** on the phone and a mute button on the PC | Partly | Built. Core and link tests cover refusals. The emulator test captures a tone from another app and sends it to a desktop test client. CI decodes a recording on Windows and presses the mute button, but has no speaker to play on |
+| Try it with a real phone and PC: music, a video and a game, whether sound fits the picture, changing headphones, mute, a slow link and a turned phone | Open | Requires real hardware |
+
 ## Desktop sidebar
 
 | Item | State | Notes |

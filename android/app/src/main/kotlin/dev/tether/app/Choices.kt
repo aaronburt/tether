@@ -70,6 +70,10 @@ class Choices(context: Context) {
         get() = preferences.getBoolean("allow_screen", false)
         set(value) = preferences.edit().putBoolean("allow_screen", value).apply()
 
+    var shareSound: Boolean
+        get() = preferences.getBoolean("share_sound", false)
+        set(value) = preferences.edit().putBoolean("share_sound", value).apply()
+
     var allowScreenControl: Boolean
         get() = preferences.getBoolean("allow_screen_control", false)
         set(value) = preferences.edit().putBoolean("allow_screen_control", value).apply()

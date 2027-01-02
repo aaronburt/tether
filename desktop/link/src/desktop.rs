@@ -10,8 +10,8 @@ use tether_core::{
     MAX_NOTIFICATIONS, MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX,
     NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PHOTOS, PROTOCOL_VERSION,
     PendingPeer, PhoneStatus, Photo, REPLY, RING, Refusal, RelayEvent, ReplyResult, Responder,
-    Role, SCREEN, SCREEN_CONTROL, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenState,
-    ScreenStatus, Session,
+    Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT,
+    ScreenState, ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
@@ -89,6 +89,8 @@ pub enum Update {
     ScreenState(ScreenState),
     ScreenFrame(ScreenFrame),
     ScreenVideo(ScreenVideo),
+    SoundAllowed(bool),
+    Sound(Vec<Vec<u8>>),
     TextSender(mpsc::Sender<(u64, String)>),
     TextReceive(bool),
     TextShared(String),
@@ -201,6 +203,7 @@ struct SecuredPhone {
     can_control_screen: bool,
     can_type: bool,
     can_play_video: bool,
+    can_play_sound: bool,
     video: VideoJoiner,
     screen: ScreenState,
     reassembler: Reassembler,
@@ -252,6 +255,7 @@ impl SecuredPhone {
             can_control_screen: false,
             can_type: false,
             can_play_video: false,
+            can_play_sound: false,
             video: VideoJoiner::default(),
             screen: ScreenState::default(),
             reassembler: Reassembler::default(),
@@ -418,19 +422,22 @@ impl SecuredPhone {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Kind {
-    Pc,
-    VideoPc,
+    Pc { video: bool, sound: bool },
     Service(String),
 }
 
 impl Kind {
     fn lacks(&self, feature: &str) -> bool {
-        *self == Self::Pc && feature == SCREEN_VIDEO
+        match (self, feature) {
+            (Self::Pc { video, .. }, SCREEN_VIDEO) => !video,
+            (Self::Pc { video, sound }, SCREEN_SOUND) => !(*video && *sound),
+            _ => false,
+        }
     }
 
     fn wants(&self) -> &'static [&'static str] {
         match self {
-            Self::Pc | Self::VideoPc => &[
+            Self::Pc { .. } => &[
                 ICONS,
                 CALLS,
                 COLORS,
@@ -450,6 +457,7 @@ impl Kind {
                 SCREEN_VIDEO,
                 FILES,
                 SCREEN_TYPING,
+                SCREEN_SOUND,
                 CLIPBOARD,
             ],
             Self::Service(_) => &[CALLS, PHONE_STATUS, RING, LOCATION, DND],
@@ -523,6 +531,7 @@ pub async fn run_with_notification_refresh(
 pub struct Extras {
     pub files: Option<FileAccess>,
     pub video: bool,
+    pub sound: bool,
     pub clipboard: bool,
 }
 
@@ -533,10 +542,9 @@ pub async fn run_with_extras(
     refresh: mpsc::Receiver<()>,
     extras: Extras,
 ) -> Infallible {
-    let kind = if extras.video {
-        Kind::VideoPc
-    } else {
-        Kind::Pc
+    let kind = Kind::Pc {
+        video: extras.video,
+        sound: extras.sound,
     };
     drive(kind, pairing, updates, timing, refresh, extras).await
 }
@@ -666,7 +674,7 @@ impl Desktop {
         self.tell(Update::Status(Status::WaitingForPhone)).await;
 
         let mut probe = RelayProbe::default();
-        if self.kind == Kind::Pc
+        if matches!(self.kind, Kind::Pc { .. })
             && let Some(id) = probe.start(Instant::now())
         {
             socket.ping(id).await?;
@@ -800,7 +808,7 @@ impl Desktop {
                 }
                 Incoming::Event(_) => return Err(LinkError::Protocol),
                 Incoming::Ping => {
-                    if self.kind == Kind::Pc
+                    if matches!(self.kind, Kind::Pc { .. })
                         && let Some(id) = probe.start(Instant::now())
                     {
                         socket.ping(id).await?;
@@ -863,6 +871,7 @@ impl Desktop {
         phone.can_control_screen = phone.can_screen && phone.has(SCREEN_CONTROL);
         phone.can_type = phone.can_control_screen && phone.has(SCREEN_TYPING);
         phone.can_play_video = phone.can_screen && phone.has(SCREEN_VIDEO);
+        phone.can_play_sound = phone.can_play_video && phone.has(SCREEN_SOUND);
         phone.can_share_text = phone.has(SHARE_TEXT);
         phone.can_files = phone.has(FILES);
         phone.can_clipboard = phone.has(CLIPBOARD);
@@ -1185,6 +1194,22 @@ impl Desktop {
                         }
                         if let Some(video) = joined {
                             self.tell(Update::ScreenVideo(video)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::SoundState { allowed, .. } => {
+                        if phone.can_play_sound {
+                            self.tell(Update::SoundAllowed(allowed)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::SoundPackets { packets, .. } => {
+                        if phone.can_play_sound && phone.screen_is_live() {
+                            let sound = packets
+                                .iter()
+                                .filter_map(|packet| Message::sound_packet_bytes(packet))
+                                .collect();
+                            self.tell(Update::Sound(sound)).await;
                         }
                         return Ok(Phone::Secured(phone));
                     }

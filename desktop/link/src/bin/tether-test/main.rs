@@ -116,6 +116,7 @@ async fn command(arguments: &[String]) -> Outcome {
                         commands,
                     }),
                     video: !options.is_empty(),
+                    sound: !options.is_empty(),
                     clipboard: true,
                 },
             ));
@@ -344,6 +345,8 @@ async fn command(arguments: &[String]) -> Outcome {
                         video.key,
                         video.data.len()
                     ),
+                    Update::SoundAllowed(allowed) => println!("sound allowed={allowed}"),
+                    Update::Sound(packets) => println!("sound {} packets", packets.len()),
                     Update::TextSender(sender) => texts = Some(sender),
                     Update::TextReceive(receive) => {
                         println!("text receive={receive}");

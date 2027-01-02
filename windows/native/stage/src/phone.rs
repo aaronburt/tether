@@ -18,7 +18,7 @@ use tokio::{
 };
 use tokio_tungstenite::{connect_async, tungstenite::Message as Frame};
 
-use crate::{pictures, video};
+use crate::{pictures, sound, video};
 
 const PICTURE_EVERY: Duration = Duration::from_millis(33);
 const JPEG_EVERY: Duration = Duration::from_millis(100);
@@ -41,6 +41,7 @@ pub struct Phone {
     media: MediaState,
     find: FindState,
     streamed: Option<u32>,
+    played: usize,
     typed: Words,
     copied: Words,
     sent: u64,
@@ -193,6 +194,7 @@ impl Phone {
                 location: true,
             },
             streamed: None,
+            played: 0,
             typed,
             copied,
             sent: 0,
@@ -245,6 +247,7 @@ impl Phone {
         channel.set_photos(true);
         channel.allow_files(true);
         channel.offer_typing(true);
+        channel.allow_sound(true);
         channel.set_clipboard(ClipboardState {
             send: true,
             receive: true,
@@ -288,6 +291,8 @@ impl Phone {
             .await?;
         let mut beat = interval(PICTURE_EVERY);
         beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut tune = interval(sound::MESSAGE_EVERY);
+        tune.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut drawing = draw(1);
         loop {
             let mut steps = tokio::select! {
@@ -298,6 +303,7 @@ impl Phone {
                 },
                 cue = cues.recv() => self.follow(cue?),
                 _ = beat.tick(), if self.sends_video() => self.video(),
+                _ = tune.tick(), if self.sends_sound() => self.sound(),
                 picture = &mut drawing, if self.streamed.is_some() && !self.sends_video() => {
                     let steps = self.frame(picture?);
                     drawing = draw(self.streamed.unwrap_or_default() + 1);
@@ -359,6 +365,15 @@ impl Phone {
 
     fn sends_video(&self) -> bool {
         self.streamed.is_some() && self.channel.desktop_plays_video()
+    }
+
+    fn sends_sound(&self) -> bool {
+        self.streamed.is_some() && self.channel.desktop_plays_sound()
+    }
+
+    fn sound(&mut self) -> Vec<Step> {
+        self.played += 1;
+        self.channel.send_sound(sound::message(self.played))
     }
 
     fn video(&mut self) -> Vec<Step> {

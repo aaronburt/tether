@@ -679,7 +679,9 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 }
                 inner.screen.state = state;
             }
-            Update::ScreenVideo(_) => publish_view = false,
+            Update::ScreenVideo(_) | Update::SoundAllowed(_) | Update::Sound(_) => {
+                publish_view = false
+            }
             Update::ScreenFrame(frame) => {
                 if inner.screen.state.allowed && inner.screen.state.status == ScreenStatus::Live {
                     let fps = inner.screen.record_frame();

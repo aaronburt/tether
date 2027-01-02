@@ -25,11 +25,11 @@ pub use message::{
     LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_CLIPBOARD_TEXT, MAX_COLORS, MAX_DISMISS,
     MAX_ICON, MAX_KEY_PRESSES, MAX_NOTIFICATIONS, MAX_REPLY, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS,
     MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, MAX_SCREEN_SWIPE_MS, MAX_SHARED_TEXT,
-    MAX_TYPED_TEXT, MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX,
-    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PhoneNetwork, PhoneStatus,
-    PowerState, REPLY, RING, ReplyResult, SCREEN, SCREEN_CONTROL, SCREEN_TYPING, SCREEN_VIDEO,
-    SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenKey, ScreenState, ScreenStatus,
-    ScreenVideoChunk, copyable, shareable, typeable,
+    MAX_SOUND_PACKET, MAX_SOUND_PACKETS, MAX_TYPED_TEXT, MEDIA, MediaAction, MediaState, Message,
+    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS,
+    PhoneNetwork, PhoneStatus, PowerState, REPLY, RING, ReplyResult, SCREEN, SCREEN_CONTROL,
+    SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenFrameChunk,
+    ScreenKey, ScreenState, ScreenStatus, ScreenVideoChunk, copyable, shareable, typeable,
 };
 pub use pairing::{PairingCode, SetupKey};
 pub use phone::{

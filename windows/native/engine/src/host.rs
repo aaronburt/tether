@@ -7,7 +7,7 @@ use rustls::crypto::CryptoProvider;
 use tokio::runtime::Runtime;
 pub use tokio::task::JoinHandle;
 
-use crate::{Player, Release, ReplyEvent, ScreenFrameEvent, Shared};
+use crate::{Players, Release, ReplyEvent, ScreenFrameEvent, Shared};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -95,7 +95,7 @@ struct Host {
     shared: Shared,
     identity: Identity,
     release: Release,
-    player: Option<Player>,
+    players: Players,
     events: Box<dyn Fn(Event) + Send + Sync>,
 }
 
@@ -106,14 +106,14 @@ impl AppHandle {
     pub(crate) fn new(
         identity: Identity,
         release: Release,
-        player: Option<Player>,
+        players: Players,
         events: impl Fn(Event) + Send + Sync + 'static,
     ) -> Self {
         Self(Arc::new(Host {
             shared: Shared::default(),
             identity,
             release,
-            player,
+            players,
             events: Box::new(events),
         }))
     }
@@ -130,8 +130,8 @@ impl AppHandle {
         &self.0.release
     }
 
-    pub(crate) fn player(&self) -> Option<Player> {
-        self.0.player
+    pub(crate) fn players(&self) -> Players {
+        self.0.players
     }
 
     pub(crate) fn emit(&self, event: Event) {

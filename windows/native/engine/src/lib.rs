@@ -33,7 +33,7 @@ use host::JoinHandle;
 pub use host::{
     AppHandle, Edition, Event, Folders, Identity, encryption_library, runtime, settled, spawn,
 };
-pub use player::{Player, VideoPacket};
+pub use player::{Player, Players, SoundPackets, Speaker, VideoPacket};
 use preferences::{AppRule, Preferences};
 use qrcode::{QrCode, types::Color};
 use sharing::{Sharing, SharingView};
@@ -278,6 +278,16 @@ fn caller(incoming: &IncomingCall) -> String {
 pub const CANNOT_TYPE: &str =
     "Typing needs Android 13 or later and the newest Tether on your phone.";
 
+const SOUND_IS_OFF: &str = "Turn on Share phone sound on your phone.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoundView {
+    Unavailable,
+    Off,
+    On,
+    Muted,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScreenView {
     pub available: bool,
@@ -285,6 +295,7 @@ pub struct ScreenView {
     pub status: ScreenStatus,
     pub can_control: bool,
     pub can_type: bool,
+    pub sound: SoundView,
     pub width: u16,
     pub height: u16,
     pub fps: u32,
@@ -304,6 +315,9 @@ struct ScreenSession {
     commands: Option<mpsc::Sender<ScreenCommand>>,
     can_type: bool,
     playing: player::Playing,
+    speaking: player::Speaking,
+    sound_allowed: Option<bool>,
+    muted: bool,
     state: ScreenState,
     fps: u32,
     window_start: Option<Instant>,
@@ -313,6 +327,7 @@ struct ScreenSession {
 impl ScreenSession {
     fn ended(&mut self) {
         self.playing = player::Playing::default();
+        self.speaking = player::Speaking::default();
         self.fps = 0;
         self.window_start = None;
         self.window_frames = 0;
@@ -321,12 +336,33 @@ impl ScreenSession {
     fn disconnected(&mut self) {
         self.commands = None;
         self.can_type = false;
+        self.sound_allowed = None;
         self.state = ScreenState::default();
         self.ended();
     }
 
     fn live(&self) -> bool {
         self.state.allowed && self.state.status == ScreenStatus::Live
+    }
+
+    fn sound(&self) -> SoundView {
+        match self.sound_allowed {
+            None => SoundView::Unavailable,
+            Some(false) => SoundView::Off,
+            Some(true) if self.muted => SoundView::Muted,
+            Some(true) => SoundView::On,
+        }
+    }
+
+    fn mute(&mut self, muted: bool) -> Result<(), String> {
+        if self.sound_allowed != Some(true) {
+            return Err(SOUND_IS_OFF.to_string());
+        }
+        self.muted = muted;
+        if muted {
+            self.speaking = player::Speaking::default();
+        }
+        Ok(())
     }
 
     fn record_frame(&mut self) -> u32 {
@@ -379,6 +415,7 @@ impl ScreenSession {
             status: self.state.status,
             can_control: self.state.can_control,
             can_type: self.can_type && self.state.can_control,
+            sound: self.sound(),
             width: self.state.width,
             height: self.state.height,
             fps: self.fps,
@@ -748,7 +785,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             }
             Update::ScreenVideo(video) => {
                 if inner.screen.live()
-                    && let Some(player) = app.player()
+                    && let Some(player) = app.players().video
                 {
                     let fps = inner.screen.record_frame();
                     let kept = inner
@@ -758,6 +795,16 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     if !kept {
                         let _ = inner.screen.send(ScreenCommand::Refresh);
                     }
+                }
+                publish_view = false;
+            }
+            Update::SoundAllowed(allowed) => inner.screen.sound_allowed = Some(allowed),
+            Update::Sound(packets) => {
+                if inner.screen.live()
+                    && inner.screen.sound() == SoundView::On
+                    && let Some(speaker) = app.players().sound
+                {
+                    inner.screen.speaking.speak(packets, speaker);
                 }
                 publish_view = false;
             }
@@ -858,17 +905,19 @@ fn connect(app: &AppHandle, inner: &mut Inner, pairing: Pairing) {
         inner.files.commands = Some(sender);
         FileAccess { folder, commands }
     });
-    let video = app.player().is_some() && !inner.unplayable;
+    let players = app.players();
+    let extras = Extras {
+        files,
+        video: players.video.is_some() && !inner.unplayable,
+        sound: players.sound.is_some(),
+        clipboard: true,
+    };
     let link = StopOnDrop(spawn(run_with_extras(
         pairing,
         updates,
         Timing::default(),
         requests,
-        Extras {
-            files,
-            video,
-            clipboard: true,
-        },
+        extras,
     )));
     let app = app.clone();
     inner.link = Some(spawn(async move {
@@ -986,6 +1035,16 @@ pub fn screen_refresh(app: AppHandle) -> Result<(), String> {
     let shared = app.state();
     let inner = shared.0.lock().expect("state lock");
     inner.screen.send(ScreenCommand::Refresh)
+}
+
+pub fn mute_sound(app: AppHandle, muted: bool) -> Result<(), String> {
+    {
+        let shared = app.state();
+        let mut inner = shared.0.lock().expect("state lock");
+        inner.screen.mute(muted)?;
+    }
+    publish(&app);
+    Ok(())
 }
 
 pub fn give_up_on_video(app: AppHandle) {
@@ -1337,10 +1396,10 @@ pub fn start(
     identity: Identity,
     release: Release,
     icon: Option<&std::path::Path>,
-    player: Option<Player>,
+    players: Players,
     events: impl Fn(Event) + Send + Sync + 'static,
 ) -> AppHandle {
-    let app = AppHandle::new(identity, release, player, events);
+    let app = AppHandle::new(identity, release, players, events);
     #[cfg(windows)]
     toast::register(app.identity(), icon);
     #[cfg(not(windows))]
@@ -1434,6 +1493,29 @@ mod tests {
         assert_eq!(inner.relay_latency_ms, Some(123));
         inner.track_diagnostics(&Status::Offline { why: "test".into() });
         assert_eq!(inner.relay_latency_ms, None);
+    }
+
+    #[test]
+    fn sound_can_be_muted_only_while_the_phone_shares_it() {
+        let mut screen = ScreenSession::default();
+        assert_eq!(screen.sound(), SoundView::Unavailable);
+        assert!(screen.mute(true).is_err());
+        screen.sound_allowed = Some(false);
+        assert_eq!(screen.sound(), SoundView::Off);
+        assert_eq!(screen.mute(true), Err(SOUND_IS_OFF.into()));
+        screen.sound_allowed = Some(true);
+        assert_eq!(screen.sound(), SoundView::On);
+        let (sender, heard) = std::sync::mpsc::sync_channel(1);
+        screen.speaking.speak(vec![vec![1]], || sender);
+        assert!(screen.mute(true).is_ok());
+        assert_eq!(heard.iter().count(), 1);
+        assert_eq!(screen.sound(), SoundView::Muted);
+        screen.disconnected();
+        assert_eq!(screen.sound(), SoundView::Unavailable);
+        screen.sound_allowed = Some(true);
+        assert_eq!(screen.sound(), SoundView::Muted);
+        assert!(screen.mute(false).is_ok());
+        assert_eq!(screen.sound(), SoundView::On);
     }
 
     #[test]

@@ -21,6 +21,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import androidx.annotation.VisibleForTesting
 import uniffi.tether_core.ScreenStatus
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -36,6 +37,8 @@ class ScreenShareService : Service() {
 
     @Volatile
     private var source: ScreenSource? = null
+
+    private var sound: SoundSource? = null
 
     @Volatile
     private var sendsVideo = false
@@ -184,6 +187,28 @@ class ScreenShareService : Service() {
     private fun showScreen() {
         if (stopping.get()) return
         runCatching { attachNextSource() }.onFailure { stopCleanly(ScreenStatus.IDLE) }
+        reviewSound()
+    }
+
+    private fun reviewSound() {
+        val mediaProjection = projection
+        val wanted = mediaProjection != null && !stopping.get() && sendsVideo &&
+            links.screenPlaysSound(targetPcId)
+        if (!wanted) {
+            closeSound()
+        } else if (sound == null) {
+            sound = SoundSource.open(
+                mediaProjection,
+                wanted = { (source as? VideoSource)?.holding == false },
+                send = { if (choices.shareSound) links.sendSound(targetPcId, it) },
+                failed = { broken -> captureHandler?.post { if (sound === broken) closeSound() } },
+            )
+        }
+    }
+
+    private fun closeSound() {
+        sound?.close()
+        sound = null
     }
 
     private fun attachNextSource() {
@@ -284,6 +309,7 @@ class ScreenShareService : Service() {
             projection = null
             OwnScreens.hideFromCapture(false)
             captureHandler?.post {
+                closeSound()
                 source?.close()
                 source = null
             }
@@ -352,6 +378,13 @@ class ScreenShareService : Service() {
         fun seen(pcId: String, frame: UInt) {
             running?.takeIf { it.targetPcId == pcId }?.source?.seen(frame)
         }
+
+        fun soundChanged() {
+            running?.run { captureHandler?.post(::reviewSound) }
+        }
+
+        @get:VisibleForTesting
+        val currentProjection: MediaProjection? get() = running?.projection
 
         fun refresh(pcId: String) {
             running?.takeIf { it.targetPcId == pcId }?.run { showScreenAgain(source) }

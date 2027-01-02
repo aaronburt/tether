@@ -57,3 +57,4 @@ pub const APPS: &str = "\u{e037}";
 pub const DND: &str = "\u{e038}";
 pub const POWER: &str = "\u{e039}";
 pub const INFO: &str = "\u{e03a}";
+pub const VOLUME_OFF: &str = "\u{e03b}";

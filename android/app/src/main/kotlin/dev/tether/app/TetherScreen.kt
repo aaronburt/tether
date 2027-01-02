@@ -38,6 +38,8 @@ data class Access(
     val photoAccess: Boolean,
     val selectedPhotosOnly: Boolean,
     val askPhotos: () -> Unit,
+    val soundAccess: Boolean,
+    val askSound: () -> Unit,
 )
 
 private enum class Page { Home, Apps, Credits, Debug, Dangerous }
