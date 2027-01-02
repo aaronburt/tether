@@ -309,37 +309,5 @@
         "packages": ["com.journeyapps:zxing-android-embedded"]
       }
     ]
-  },
-  {
-    "name": "Fonts and icons",
-    "credits": [
-      {
-        "name": "Inter",
-        "by": "The Inter project authors",
-        "purpose": "The font for text",
-        "link": "https://github.com/rsms/inter",
-        "licence": "OFL 1.1",
-        "text": "inter",
-        "apps": ["windows"]
-      },
-      {
-        "name": "Material Symbols",
-        "by": "Google",
-        "purpose": "The icons",
-        "link": "https://github.com/google/material-design-icons",
-        "licence": "Apache 2.0",
-        "text": "apache-2.0",
-        "apps": ["windows"]
-      },
-      {
-        "name": "Red Hat Mono",
-        "by": "The Red Hat project authors",
-        "purpose": "The font for times and numbers",
-        "link": "https://github.com/RedHatOfficial/RedHatFont",
-        "licence": "OFL 1.1",
-        "text": "red-hat-mono",
-        "apps": ["windows"]
-      }
-    ]
   }
 ]

@@ -11,17 +11,38 @@ use windows_sys::{
         Graphics::Gdi::{
             GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
         },
+        UI::HiDpi::GetDpiForSystem,
         UI::WindowsAndMessaging::{
             GWL_STYLE, GetWindowLongPtrW, GetWindowPlacement, HWND_NOTOPMOST, HWND_TOPMOST,
-            RemovePropW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
-            SWP_NOSIZE, SWP_NOZORDER, SetPropW, SetWindowLongPtrW, SetWindowPlacement,
-            SetWindowPos, WINDOWPLACEMENT, WS_OVERLAPPEDWINDOW,
+            RemovePropW, SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetPropW, SetWindowLongPtrW,
+            SetWindowPlacement, SetWindowPos, SystemParametersInfoW, WINDOWPLACEMENT,
+            WS_OVERLAPPEDWINDOW,
         },
     },
     w,
 };
 
 const KEEP_TASKBAR: *const u16 = w!("NonRudeHWND");
+
+const WINDOW_FRAME: (f64, f64) = (16.0, 8.0);
+
+pub fn fitting(wanted: (f64, f64)) -> (f64, f64) {
+    let mut free = RECT::default();
+    let (known, density) = unsafe {
+        (
+            SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut free).cast(), 0) != 0,
+            GetDpiForSystem(),
+        )
+    };
+    if !known || density == 0 {
+        return wanted;
+    }
+    let scale = f64::from(density) / 96.0;
+    let width = f64::from(free.right - free.left) / scale - WINDOW_FRAME.0;
+    let height = f64::from(free.bottom - free.top) / scale - WINDOW_FRAME.1;
+    (wanted.0.min(width.max(1.0)), wanted.1.min(height.max(1.0)))
+}
 
 pub fn pin(window: usize, pinned: bool) -> Result<(), String> {
     let place = if pinned { HWND_TOPMOST } else { HWND_NOTOPMOST };

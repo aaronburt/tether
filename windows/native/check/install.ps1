@@ -119,7 +119,7 @@ try {
     Save-Window $window "$Out/upgraded.png"
 
     $files = (Get-ChildItem $folder -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Path) $($_.Hash)" }) -join "`n"
-    $locked = [IO.File]::Open((Get-ChildItem "$folder\fonts\*.txt" | Select-Object -First 1).FullName, 'Open', 'Read', 'None')
+    $locked = [IO.File]::Open("$folder\uninstall.exe", 'Open', 'Read', 'None')
     $stopped = Start-Process $installer '/S', '/R' -PassThru
     $handle = $stopped.Handle
     Assert ($stopped.WaitForExit(120000)) 'The stopped installer did not end.'

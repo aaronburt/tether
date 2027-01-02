@@ -78,6 +78,7 @@ What it needs before it can replace the current app is in
 | Item | State | Notes |
 | --- | --- | --- |
 | Every screen of the Windows app 0.33, in WinUI 3 | Partly | CI pictures each screen in dark and light. Tried on the owner's PC with a real phone on 2026-12-30: search, refresh, menus, calls, ring, locate, live screen, control, zoom, photos, text, privacy and the tray. The owner runs the released 0.1 and says it works as expected, 2026-12-30 |
+| The WinUI look from the approved mockup on every screen | Partly | Built. CI pictures each screen in dark and light. Not tried on a real PC, and Windows 10 has not been tried |
 | Incoming calls and replies in the native app on a real phone and PC | Done | Verified by owner on real hardware with 0.1, 2026-12-30 |
 | Pop-ups, saving a photo, unpairing, **Clear all** and **Start with Windows** in the native app on a real phone and PC | Not checked | The owner's general word on 0.1 did not name these |
 | Installs, upgrades with its pairing kept and uninstalls without touching the current app | Partly | CI does this on Windows beside the released app. The owner installed 0.1 beside the current app. Upgrading and uninstalling not tried on a real PC |

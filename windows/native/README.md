@@ -62,7 +62,7 @@ Chinese or Japanese, paste the text instead. The previous app cannot type.
 
 Turn on [Share phone sound](../../android/README.md#phone-sound) on the phone, and
 its music, videos and games play on this PC while you watch its screen. The
-speaker button above the picture mutes and unmutes them on this PC only. A
+speaker button under the picture mutes and unmutes them on this PC only. A
 crossed-out speaker that says **Phone sound is off** means the switch on the phone
 is off. The sound uses the default output of Windows and has its own slider in the
 volume mixer, under Tether. The previous app plays no sound.
@@ -86,7 +86,7 @@ receive files.
 
 ## Sync the clipboard
 
-Turn on **Settings → Clipboard → Sync clipboard** to paste on one device what you
+Turn on **Settings → Sync clipboard** to paste on one device what you
 copied on the other. It is off by default, and the row says what the phone still
 needs:
 
@@ -103,14 +103,14 @@ sync the clipboard.
 
 ## Credits
 
-**Settings → Credits**, at the end of the page, lists the projects whose code, fonts
-and icons the app uses, each with its licence and a link. The previous app does not
-have this list.
+**Settings → Credits**, at the end of the page, lists the projects whose code
+the app uses, each with its licence and a link. The previous app does not have this
+list.
 
 ## Update
 
 It looks for a new release when it starts and every six hours, tells you when
-there is one and installs it when you press **Update and restart**. It accepts
+there is one and installs it when you press **Install**. It accepts
 only an installer of this app, signed with the project's
 [update key](../../desktop/README.md#update-signing), as the version that was
 signed. Your pairing and settings stay.
@@ -230,8 +230,8 @@ git fetch origin main
 ```
 
 The script merges changes in `desktop/app/src` into `engine/src` and lists
-changed screen files, which have to be repeated by hand. After a change to the
-fonts or symbols, run `app/build-fonts.py`.
+changed screen files, which have to be repeated by hand. The app uses the fonts
+and symbols that come with Windows, so there are none to build.
 
 ## Checks and releases
 

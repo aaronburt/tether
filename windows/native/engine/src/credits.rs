@@ -70,7 +70,7 @@ mod tests {
                 .any(|credit| credit.name == name)
         };
         assert!(named("Snow"));
-        assert!(named("Inter"));
+        assert!(named("windows-rs"));
         assert!(!named("OkHttp"));
     }
 

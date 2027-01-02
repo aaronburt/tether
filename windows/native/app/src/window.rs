@@ -23,19 +23,24 @@ use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use crate::{
     bridge::Signal,
     credits::{Crediting, Credits},
+    desktop,
     find::{Finder, Finding},
     glyphs,
     parts::{self, Kind},
     photos::{Album, Browsing},
     screen::{Viewer, Viewing},
-    settings::{Leaving, Setting, Updating},
+    settings::{Folds, Leaving, Setting, Updating},
     shared::Sharing,
-    theme::{DARK, LIGHT, Palette},
+    theme::{CLEAR, DARK, LIGHT, Palette},
 };
 
-const WIDEST_SHEET: f64 = 848.0;
-const TITLE_BAR: f64 = 32.0;
-const BANNER: f64 = 41.0;
+const TITLE_BAR: f64 = 48.0;
+const PAGE_HEADER: f64 = 68.0;
+const BANNER: f64 = 60.0;
+const ABOVE_CONTENT: f64 = 4.0;
+const BELOW_CONTENT: f64 = 24.0;
+const EDGE: f64 = 1.0;
+const INLINE_PANE_FROM: f64 = 1008.0;
 const KEY_0: u32 = 0x30;
 const KEY_NUMPAD0: u32 = 0x60;
 const KEY_ADD: u32 = 0x6b;
@@ -43,6 +48,8 @@ const KEY_SUBTRACT: u32 = 0x6d;
 const KEY_F11: u32 = 0x7a;
 const KEY_PLUS: u32 = 0xbb;
 const KEY_MINUS: u32 = 0xbd;
+
+const FIRST_SIZE: (f64, f64) = (1120.0, 630.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -165,6 +172,7 @@ pub enum Message {
     Media(MediaAction),
     Call(CallAction),
     HideProblem,
+    PutOffUpdate,
 }
 
 pub struct Window {
@@ -178,6 +186,7 @@ pub struct Window {
     pub call_filter: Option<CallKind>,
     pub badges: Badges,
     pub search_box: ElementRef<TextBox>,
+    pane_open_over: bool,
     pub handle: Rc<Cell<usize>>,
     pub read_at: Instant,
     pub setup_key: String,
@@ -188,12 +197,14 @@ pub struct Window {
     pub finder: Finder,
     pub album: Album,
     pub viewer: Viewer,
+    pub folds: Folds,
     pub leaving: Leaving,
     pub updating: Updating,
     pub ticking: Option<ComponentTimer>,
     pub credits: Option<Credits>,
     failure: String,
     dismissed: String,
+    update_put_off: Option<String>,
     placing: Option<ComponentTimer>,
     sent: Vec<ComponentTimer>,
 }
@@ -215,12 +226,20 @@ impl Window {
         self.size.0 < 900.0
     }
 
-    pub fn short(&self) -> bool {
-        self.size.1 <= 640.0
+    pub fn side(&self) -> f64 {
+        24.0
     }
 
-    pub fn side(&self) -> f64 {
-        if self.narrow() { 16.0 } else { 24.0 }
+    fn wide(&self) -> bool {
+        self.size.0 >= INLINE_PANE_FROM
+    }
+
+    pub fn pane_inline(&self) -> bool {
+        self.wide() && !self.session.layout.borrow().collapsed
+    }
+
+    pub fn pane_over(&self) -> bool {
+        self.pane_open_over && !self.wide()
     }
 
     pub fn section(&self) -> Section {
@@ -312,20 +331,34 @@ impl Window {
     }
 
     fn banners(&self) -> usize {
-        let ringing = self.secured() && self.state.incoming.incoming.is_some();
-        usize::from(ringing)
-            + usize::from(self.state.update.is_some())
+        let calling = self.secured() && self.state.incoming.incoming.is_some();
+        usize::from(calling)
+            + usize::from(self.shows_ringing())
+            + usize::from(self.shows_update())
             + usize::from(self.problem().is_some())
     }
 
+    fn shows_ringing(&self) -> bool {
+        self.section() == Section::Find && self.state.find.ringing
+    }
+
+    fn shows_update(&self) -> bool {
+        self.state.update.is_some() && self.state.update != self.update_put_off
+    }
+
+    fn content_width(&self) -> f64 {
+        (self.size.0 - self.sidebar_width() - EDGE - 2.0 * self.side()).max(0.0)
+    }
+
     pub fn stage(&self, bar: f64) -> (f64, f64) {
-        let full = self.viewer.full.is_some();
-        let side = if full { 0.0 } else { self.sidebar_width() };
-        let title = if full { 0.0 } else { TITLE_BAR };
-        let above = title + self.header_height() + BANNER * self.banners() as f64;
+        let banners = BANNER * self.banners() as f64;
+        if self.viewer.full.is_some() {
+            return (self.size.0, (self.size.1 - banners - bar).max(0.0));
+        }
+        let above = TITLE_BAR + EDGE + banners + PAGE_HEADER + ABOVE_CONTENT;
         (
-            (self.size.0 - side).max(0.0),
-            (self.size.1 - above - bar).max(0.0),
+            (self.content_width() - 2.0 * EDGE).max(0.0),
+            (self.size.1 - above - bar - BELOW_CONTENT - 2.0 * EDGE).max(0.0),
         )
     }
 
@@ -338,7 +371,7 @@ impl Window {
     }
 
     pub fn sheet_width(&self) -> f64 {
-        (self.stage(0.0).0 - 2.0 * self.side()).clamp(0.0, WIDEST_SHEET)
+        self.content_width()
     }
 
     pub fn scroll(&self, content: View) -> View {
@@ -346,20 +379,28 @@ impl Window {
             .content(
                 Border::new()
                     .width(self.sheet_width())
-                    .margin(Thickness::new(self.side(), 4.0, self.side(), 24.0))
+                    .margin(Thickness::new(
+                        self.side(),
+                        ABOVE_CONTENT,
+                        self.side(),
+                        BELOW_CONTENT,
+                    ))
                     .horizontal_alignment(HorizontalAlignment::Left)
                     .content(content),
             )
             .into()
     }
 
-    pub fn tools_margin(&self) -> Thickness {
-        let (top, bottom) = if self.short() {
-            (12.0, 8.0)
-        } else {
-            (16.0, 12.0)
-        };
-        Thickness::new(self.side(), top, self.side(), bottom)
+    pub fn frame(&self) -> Border {
+        parts::card(&self.p)
+            .background(self.p.bg)
+            .corner_radius(8.0)
+            .margin(Thickness::new(
+                self.side(),
+                ABOVE_CONTENT,
+                self.side(),
+                BELOW_CONTENT,
+            ))
     }
 
     pub fn sheet(&self, header: View, tools: impl Into<View>, list: View) -> View {
@@ -371,10 +412,6 @@ impl Window {
                 Border::new().grid_row(2).content(list),
             ))
             .into()
-    }
-
-    fn header_height(&self) -> f64 {
-        if self.short() { 48.0 } else { 56.0 }
     }
 
     pub fn count(&mut self) {
@@ -454,15 +491,18 @@ impl Window {
     fn banner(&self, ctx: &ViewContext<Self>) -> View {
         let p = &self.p;
         let mut rows = Vec::new();
-        let bar = |back: Color, content: View| -> View {
+        let place = |bar: View| {
             Border::new()
-                .background(back)
-                .border_brush(p.line)
-                .border_thickness(Thickness::new(0.0, 0.0, 0.0, 1.0))
-                .padding(Thickness::xy(12.0, 6.0))
-                .content(content)
-                .into()
+                .margin(Thickness::new(self.side(), 12.0, self.side(), 0.0))
+                .content(bar)
         };
+        let told = |heading: &str, body: &str| {
+            parts::across(8.0).children((
+                parts::strong(heading, p.ink),
+                parts::line(body, p.ink).max_width(self.content_width() * 0.5),
+            ))
+        };
+        let information = || (glyphs::INFO, Brush::from(ThemeBrush::Accent));
         if let Some(call) = self
             .state
             .incoming
@@ -481,150 +521,122 @@ impl Window {
             } else {
                 "Incoming call"
             };
+            let caller = if caller.is_empty() {
+                "Unknown caller"
+            } else {
+                &caller
+            };
             let action = |kind, caption, action| -> View {
-                parts::button(p, kind, caption, true)
-                    .height(28.0)
+                parts::button(kind, caption, true)
                     .on_click(ctx.message(Message::Call(action)))
                     .into()
             };
+            let silence = call.can_silence && !call.silenced;
             rows.push(keyed(
                 "call",
-                bar(
-                    p.blue,
-                    parts::across(12.0)
-                        .horizontal_alignment(HorizontalAlignment::Center)
-                        .children(parts::shown([
-                            Some(parts::middle(parts::strong(heading, p.on_blue))),
-                            Some(parts::middle(parts::text(
-                                if caller.is_empty() {
-                                    "Unknown caller"
-                                } else {
-                                    &caller
-                                },
-                                p.on_blue,
-                            ))),
-                            (call.can_silence && !call.silenced)
-                                .then(|| action(Kind::Primary, "Silence", CallAction::Silence)),
-                            call.can_decline
-                                .then(|| action(Kind::Danger, "Decline", CallAction::Decline)),
-                        ]))
-                        .into(),
-                ),
+                place(parts::info_bar(
+                    p,
+                    p.notice,
+                    (glyphs::CALL, ThemeBrush::Accent.into()),
+                    told(heading, caller),
+                    parts::shown([
+                        silence.then(|| action(Kind::Accent, "Silence", CallAction::Silence)),
+                        call.can_decline
+                            .then(|| action(Kind::Standard, "Decline", CallAction::Decline)),
+                    ]),
+                )),
             ));
         }
-        if let Some(version) = &self.state.update {
+        if self.shows_ringing() {
+            rows.push(keyed(
+                "ringing",
+                place(parts::info_bar(
+                    p,
+                    p.notice,
+                    information(),
+                    told("Ringing", "It stops by itself after a minute."),
+                    Vec::new(),
+                )),
+            ));
+        }
+        if let Some(version) = self.state.update.as_ref().filter(|_| self.shows_update()) {
             let installing = self.updating == Updating::Installing;
             let offer = format!(
-                "{} {version} is available.",
+                "{} {version} is ready to install.",
                 self.session.app.identity().name
             );
             rows.push(keyed(
                 "update",
-                bar(
-                    p.blue,
-                    parts::across(12.0)
-                        .horizontal_alignment(HorizontalAlignment::Center)
-                        .children(vec![
-                            parts::middle(parts::text(offer, p.on_blue)),
-                            parts::button(
-                                p,
-                                Kind::Primary,
-                                if installing {
-                                    "Updating"
-                                } else {
-                                    "Update and restart"
-                                },
-                                !installing,
-                            )
-                            .height(28.0)
-                            .automation_id("update-install")
-                            .on_click(ctx.message(Message::Setting(Setting::InstallUpdate)))
-                            .into(),
-                        ])
+                place(parts::info_bar(
+                    p,
+                    p.notice,
+                    information(),
+                    told("Update available", &offer),
+                    vec![
+                        parts::button(
+                            Kind::Standard,
+                            if installing { "Installing" } else { "Install" },
+                            !installing,
+                        )
+                        .automation_id("update-install")
+                        .on_click(ctx.message(Message::Setting(Setting::InstallUpdate)))
                         .into(),
-                ),
+                        parts::icon_button(glyphs::CLOSE, "Not now", !installing)
+                            .on_click(ctx.message(Message::PutOffUpdate))
+                            .tooltip("Not now. Settings keeps offering it"),
+                    ],
+                )),
             ));
         }
         if let Some(problem) = self.problem() {
             rows.push(keyed(
                 "problem",
-                bar(
+                place(parts::info_bar(
+                    p,
                     p.danger,
-                    Grid::new()
-                        .columns([GridLength::STAR, GridLength::Auto])
-                        .column_spacing(12.0)
-                        .children((
-                            parts::text(problem, p.on_danger)
-                                .is_text_selection_enabled(true)
-                                .horizontal_alignment(HorizontalAlignment::Center)
-                                .vertical_alignment(VerticalAlignment::Center)
-                                .automation_id("problem")
-                                .automation_live_setting(AutomationLiveSetting::Assertive),
-                            parts::bare_button(p, Kind::Bare, true)
-                                .width(28.0)
-                                .height(28.0)
-                                .padding(0.0)
-                                .automation_name("Dismiss")
-                                .grid_column(1)
-                                .on_click(ctx.message(Message::HideProblem))
-                                .content(parts::icon(glyphs::CLOSE, 14.0, p.on_danger)),
-                        ))
-                        .into(),
-                ),
+                    (glyphs::WARNING, p.on_danger.into()),
+                    parts::text(problem, p.ink)
+                        .is_text_selection_enabled(true)
+                        .automation_id("problem")
+                        .automation_live_setting(AutomationLiveSetting::Assertive),
+                    vec![
+                        parts::icon_button(glyphs::CLOSE, "Dismiss", true)
+                            .on_click(ctx.message(Message::HideProblem))
+                            .into(),
+                    ],
+                )),
             ));
         }
         StackPanel::new().keyed_children(rows).into()
     }
 
-    pub fn header(&self, glyph: &str, name: &str, more: Vec<View>) -> View {
-        self.header_after(None, glyph, name, more)
+    pub fn header(&self, name: &str, more: Vec<View>) -> View {
+        self.header_after(None, name, more)
     }
 
-    pub fn header_after(
-        &self,
-        before: Option<View>,
-        glyph: &str,
-        name: &str,
-        more: Vec<View>,
-    ) -> View {
-        self.header_with(before, glyph, name, None, more)
-    }
-
-    pub fn header_with(
-        &self,
-        before: Option<View>,
-        glyph: &str,
-        name: &str,
-        after: Option<View>,
-        more: Vec<View>,
-    ) -> View {
-        let p = &self.p;
+    pub fn header_after(&self, before: Option<View>, name: &str, more: Vec<View>) -> View {
+        let title = parts::title(name, self.p.ink)
+            .grid_column(1)
+            .vertical_alignment(VerticalAlignment::Center)
+            .automation_heading_level(AutomationHeadingLevel::Level1);
+        let before = before.map_or_else(parts::nothing, |before| {
+            Border::new()
+                .margin(Thickness::new(0.0, 0.0, 8.0, 0.0))
+                .content(before)
+                .into()
+        });
         Border::new()
-            .height(self.header_height())
-            .border_brush(p.line)
-            .border_thickness(Thickness::new(0.0, 0.0, 0.0, 1.0))
-            .padding(Thickness::xy(self.side(), 0.0))
+            .height(PAGE_HEADER)
+            .padding(Thickness::new(self.side(), 20.0, self.side(), 12.0))
             .content(
                 Grid::new()
-                    .columns([GridLength::Auto, GridLength::STAR])
-                    .column_spacing(12.0)
+                    .columns([GridLength::Auto, GridLength::STAR, GridLength::Auto])
                     .children((
-                        parts::across(12.0)
-                            .vertical_alignment(VerticalAlignment::Center)
-                            .children(parts::shown([
-                                before,
-                                Some(parts::icon(glyph, 22.0, p.soft).into()),
-                                Some(
-                                    parts::title(name, p.ink)
-                                        .vertical_alignment(VerticalAlignment::Center)
-                                        .automation_heading_level(AutomationHeadingLevel::Level1)
-                                        .into(),
-                                ),
-                                after,
-                            ])),
-                        parts::across(12.0)
-                            .grid_column(1)
-                            .horizontal_alignment(HorizontalAlignment::Right)
+                        before,
+                        title,
+                        parts::across(8.0)
+                            .grid_column(2)
+                            .margin(Thickness::new(12.0, 0.0, 0.0, 0.0))
                             .vertical_alignment(VerticalAlignment::Center)
                             .children(more),
                     )),
@@ -632,10 +644,95 @@ impl Window {
             .into()
     }
 
+    fn title_bar(&self, ctx: &ViewContext<Self>) -> View {
+        let name = &self.session.app.identity().name;
+        let ready = self.state.set_up;
+        let private = self.private();
+        let hint = if private {
+            "Privacy mode is on. Show message previews, caller details and media"
+        } else {
+            "Privacy mode. Hide message previews, caller details and media"
+        };
+        let privacy = parts::when(ready, || {
+            parts::icon_button(glyphs::PRIVACY, hint, true)
+                .width(40.0)
+                .height(36.0)
+                .margin(Thickness::new(0.0, 0.0, 8.0, 0.0))
+                .background(if private { self.p.sel } else { CLEAR })
+                .automation_id("privacy")
+                .on_click(ctx.message(Message::TogglePrivacy))
+                .content(if private {
+                    parts::icon(glyphs::PRIVACY, 16.0, ThemeBrush::Accent)
+                } else {
+                    parts::glyph(glyphs::PRIVACY, 16.0)
+                })
+                .tooltip(hint)
+        });
+        let bar = TitleBar::new()
+            .title(name.as_str())
+            .preferred_height(WindowTitleBarHeight::Tall)
+            .is_pane_toggle_button_visible(ready)
+            .on_pane_toggle_requested(ctx.message(Message::ToggleSidebar))
+            .content(Grid::new().keyed_children(self.search(ctx)))
+            .right_header(privacy);
+        match Icon::image_uri("ms-appx:///icons/icon.png") {
+            Ok(icon) => bar.icon(icon).into(),
+            Err(_) => bar.into(),
+        }
+    }
+
+    fn search(&self, ctx: &ViewContext<Self>) -> Option<KeyedView> {
+        if !self.state.set_up || self.state.qr.is_some() {
+            return None;
+        }
+        let (key, value, hint, on): (_, _, _, fn(String) -> Message) = match self.section() {
+            Section::Home => (
+                "home",
+                &self.search,
+                "Search notifications",
+                Message::Search,
+            ),
+            Section::Calls => (
+                "calls",
+                &self.call_search,
+                "Search name or number",
+                Message::CallSearch,
+            ),
+            _ => return None,
+        };
+        let private = self.private();
+        let field = TextBox::new()
+            .text(value)
+            .placeholder_text(if private { "Privacy mode on" } else { hint })
+            .is_enabled(!private)
+            .padding(Thickness::new(11.0, 5.0, 36.0, 6.0))
+            .automation_id("search")
+            .automation_name(hint)
+            .element_ref(&self.search_box)
+            .on_text_changed(ctx.callback(move |text: Rc<str>| on(text.to_string())));
+        Some(keyed(
+            key,
+            Grid::new()
+                .width(if self.narrow() { 280.0 } else { 360.0 })
+                .children((
+                    field,
+                    parts::icon(glyphs::SEARCH, 12.0, self.p.soft)
+                        .horizontal_alignment(HorizontalAlignment::Right)
+                        .margin(Thickness::new(0.0, 0.0, 12.0, 0.0)),
+                ))
+                .tooltip(if private {
+                    "Search is paused in privacy mode".into()
+                } else {
+                    format!("{hint} (Ctrl+F)")
+                }),
+        ))
+    }
+
     fn keys(&self, ctx: &ViewContext<Self>) -> RoutedCallback<KeyEventInfo> {
         let forward = ctx.forward();
         let watching = self.watching();
         let full = self.viewer.full.is_some();
+        let pane_over = self.pane_over();
         RoutedCallback::new(move |event: KeyEventInfo| {
             let control = event.modifiers.contains(InputModifiers::CONTROL);
             let act = match event.key.0 {
@@ -646,6 +743,7 @@ impl Window {
                 key if full && key == VirtualKey::ESCAPE.0 => {
                     Message::Screen(Viewing::FullScreen(false))
                 }
+                key if pane_over && key == VirtualKey::ESCAPE.0 => Message::ToggleSidebar,
                 KEY_PLUS | KEY_ADD if watching && control => {
                     Message::Screen(Viewing::Zoom(1, None))
                 }
@@ -703,13 +801,14 @@ impl Component for Window {
             state: Rc::new(engine::view(session.app.clone())),
             session,
             p: LIGHT,
-            size: (960.0, 540.0),
+            size: FIRST_SIZE,
             search: String::new(),
             app_filter: None,
             call_search: String::new(),
             call_filter: None,
             badges: Badges::default(),
             search_box: ElementRef::new(),
+            pane_open_over: false,
             handle: Rc::default(),
             read_at: Instant::now(),
             setup_key: String::new(),
@@ -720,12 +819,14 @@ impl Component for Window {
             finder: Finder::default(),
             album: Album::default(),
             viewer: Viewer::default(),
+            folds: Folds::default(),
             leaving: Leaving::default(),
             updating: Updating::default(),
             ticking: None,
             credits: None,
             failure: String::new(),
             dismissed: String::new(),
+            update_put_off: None,
             placing: None,
             sent: Vec::new(),
         };
@@ -775,6 +876,7 @@ impl Component for Window {
             }
             Message::Size(size) => {
                 self.size = (size.width, size.height);
+                self.pane_open_over = self.pane_over();
                 if self.section() == Section::Find {
                     self.lay_tiles(context);
                 }
@@ -800,6 +902,7 @@ impl Component for Window {
                 self.count();
             }
             Message::Go(section) => {
+                self.pane_open_over = false;
                 self.go(section);
                 self.count();
                 let find = &self.state.find;
@@ -812,6 +915,7 @@ impl Component for Window {
                 self.arrive(context);
             }
             Message::ToggleSettings => {
+                self.pane_open_over = false;
                 let next = {
                     let kept = self.session.kept.borrow();
                     if kept.section == Section::Settings {
@@ -824,6 +928,7 @@ impl Component for Window {
                 self.count();
                 self.arrive(context);
             }
+            Message::ToggleSidebar if !self.wide() => self.pane_open_over = !self.pane_open_over,
             Message::ToggleSidebar | Message::ToggleGroup | Message::ToggleCompact => {
                 {
                     let mut layout = self.session.layout.borrow_mut();
@@ -963,6 +1068,7 @@ impl Component for Window {
                     self.run(done);
                 }
             }
+            Message::PutOffUpdate => self.update_put_off = self.state.update.clone(),
             Message::HideProblem => {
                 self.dismissed = self.problem().unwrap_or_default().to_owned();
                 self.failure.clear();
@@ -975,8 +1081,10 @@ impl Component for Window {
         ctx.on_window_size(ctx.callback(Message::Size));
         ctx.on_window_placement(ctx.callback(Message::Placement));
         let name = &self.session.app.identity().name;
+        let (width, height) = desktop::fitting(FIRST_SIZE);
         let mut visuals = WindowVisuals::new()
-            .client_size(960.0, 572.0)
+            .backdrop(SystemBackdrop::Mica)
+            .client_size(width, height)
             .constraints(WindowConstraints {
                 min_width: Some(760.0),
                 min_height: Some(512.0),
@@ -1001,14 +1109,6 @@ impl Component for Window {
         }
         ctx.window_visuals(visuals);
         ctx.window_title(name.as_str());
-        let bar = || -> View {
-            let bar = TitleBar::new().title(name.as_str());
-            match Icon::image_uri("ms-appx:///icons/icon.png") {
-                Ok(icon) => bar.icon(icon).into(),
-                Err(_) => bar.into(),
-            }
-        };
-
         let typing = self.typing();
         let stage = self.stage_border();
         ctx.use_effect("typing", typing, move || {
@@ -1019,21 +1119,39 @@ impl Component for Window {
         });
 
         let full = self.viewer.full.is_some();
+        let p = &self.p;
+        let page = Grid::new()
+            .rows([GridLength::Auto, GridLength::STAR])
+            .children((
+                self.banner(ctx),
+                Border::new().grid_row(1).content(self.page(ctx)),
+            ));
+        let layer = if self.state.set_up && !full {
+            Border::new()
+                .background(p.layer)
+                .border_brush(p.stroke)
+                .border_thickness(Thickness::new(EDGE, EDGE, 0.0, 0.0))
+                .corner_radius(CornerRadius::new(8.0, 0.0, 0.0, 0.0))
+        } else {
+            Border::new()
+        };
         let content = Grid::new()
             .columns([GridLength::Auto, GridLength::STAR])
-            .grid_row(2)
+            .grid_row(1)
             .children((
                 parts::when(self.state.set_up && !full, || self.sidebar(ctx)),
-                Border::new().grid_column(1).content(self.page(ctx)),
+                layer.grid_column(1).content(page),
+                Border::new()
+                    .grid_column_span(2)
+                    .is_hit_test_visible(self.pane_over())
+                    .content(parts::when(self.pane_over() && !full, || {
+                        self.sidebar_over(ctx)
+                    })),
             ));
         let body = Grid::new()
-            .background(self.p.bg)
-            .rows([GridLength::Auto, GridLength::Auto, GridLength::STAR])
-            .children((
-                parts::when(!full, bar),
-                Border::new().grid_row(1).content(self.banner(ctx)),
-                content,
-            ));
+            .background(if full { p.bg } else { CLEAR })
+            .rows([GridLength::Auto, GridLength::STAR])
+            .children((parts::when(!full, || self.title_bar(ctx)), content));
         self.takes_files(ctx, Border::new())
             .on_preview_key_down(self.keys(ctx))
             .content(
