@@ -22,6 +22,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use crate::{
     bridge::Signal,
+    credits::{Crediting, Credits},
     find::{Finder, Finding},
     glyphs,
     parts::{self, Kind},
@@ -151,6 +152,7 @@ pub enum Message {
     Photos(Browsing),
     Screen(Viewing),
     Setting(Setting),
+    Credits(Crediting),
     Refresh,
     Dismiss(Vec<(String, i64)>),
     Rule(String, Option<AppRule>),
@@ -189,6 +191,7 @@ pub struct Window {
     pub leaving: Leaving,
     pub updating: Updating,
     pub ticking: Option<ComponentTimer>,
+    pub credits: Option<Credits>,
     failure: String,
     dismissed: String,
     placing: Option<ComponentTimer>,
@@ -249,6 +252,7 @@ impl Window {
     }
 
     pub fn go(&mut self, section: Section) {
+        self.credits = None;
         let mut kept = self.session.kept.borrow_mut();
         if kept.section != Section::Settings {
             kept.before_settings = kept.section;
@@ -719,6 +723,7 @@ impl Component for Window {
             leaving: Leaving::default(),
             updating: Updating::default(),
             ticking: None,
+            credits: None,
             failure: String::new(),
             dismissed: String::new(),
             placing: None,
@@ -890,6 +895,7 @@ impl Component for Window {
             Message::Photos(act) => self.browse(act),
             Message::Screen(act) => self.view_screen(act, context),
             Message::Setting(setting) => self.set(setting, context),
+            Message::Credits(act) => self.credit(act, context),
             Message::Refresh => {
                 let done = engine::refresh_notifications(self.app());
                 self.run(done);

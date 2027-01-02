@@ -1,6 +1,7 @@
 pub mod alerts;
 mod autostart;
 pub mod clipboard;
+pub mod credits;
 pub mod files;
 mod host;
 mod icons;

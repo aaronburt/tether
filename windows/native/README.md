@@ -75,6 +75,12 @@ the connection drops, the file carries on where it stopped. Closing Tether from
 the tray ends it, also for files that still wait. The previous app cannot send or
 receive files.
 
+## Credits
+
+**Settings → Credits**, at the end of the page, lists the projects whose code, fonts
+and icons the app uses, each with its licence and a link. The previous app does not
+have this list.
+
 ## Update
 
 It looks for a new release when it starts and every six hours, tells you when
