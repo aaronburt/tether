@@ -49,7 +49,6 @@ use tether_link::{
 use tokio::sync::mpsc;
 pub use updates::{Release, check_for_updates, install_update};
 
-const SYNCED_WITH: &str = include_str!("../../synced-with-version");
 const MAX_ICONS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -482,7 +481,6 @@ pub struct View {
     pub relay: Option<String>,
     pub uptime_ms: Option<u64>,
     pub relay_latency_ms: Option<u64>,
-    pub version: String,
     pub update: Option<String>,
     pub problem: Option<String>,
     pub qr: Option<Qr>,
@@ -550,7 +548,6 @@ fn compose(inner: &Inner, autostart: bool) -> View {
             .secured_at
             .map(|start| start.elapsed().as_millis() as u64),
         relay_latency_ms: inner.relay_latency_ms,
-        version: SYNCED_WITH.trim().to_string(),
         update: inner.update.clone(),
         problem: inner.problem.clone(),
         qr: inner

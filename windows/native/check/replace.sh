@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+previous="$(cd "${1:?the folder with the source of the previous app}" && pwd)"
 cd "$(dirname "$0")/../../.."
 
 native="$PWD/windows/native"
@@ -16,7 +18,7 @@ export TAURI_SIGNING_PRIVATE_KEY
 public_key="$(cat "$work/key.pub")"
 
 for version in 0.3.0 0.1.0; do
-  scripts/desktop-test-build.sh "$version" nsis "$public_key" "$feed" "$work/$version"
+  (cd "$previous" && scripts/desktop-test-build.sh "$version" nsis "$public_key" "$feed" "$work/$version")
 done
 
 (
@@ -40,8 +42,8 @@ cp "$work/0.1.0/Tether_0.1.0_x64-setup.exe" "$work/first.exe"
 
 mkdir "$work/playwright"
 (cd "$work/playwright" && npm install --silent --no-save playwright-core@1.57.0)
-cp "$native/check/current-app.mjs" "$work/playwright/"
+cp "$native/check/previous-app.mjs" "$work/playwright/"
 
 pwsh -File "$native/check/replace.ps1" -Out "$native/target/check/replace" -Served "$served" \
-  -First "$(cygpath -w "$work/first.exe")" -Driver "$(cygpath -w "$work/playwright/current-app.mjs")"
+  -First "$(cygpath -w "$work/first.exe")" -Driver "$(cygpath -w "$work/playwright/previous-app.mjs")"
 rm -rf "$served"

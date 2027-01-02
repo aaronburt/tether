@@ -64,7 +64,7 @@ Design is in [design.md](design.md#file-transfer).
 
 | Item | State | Notes |
 | --- | --- | --- |
-| Compact sidebar with section and utility icons | Partly | Checked both themes and sidebar widths in Chromium. Verify on Windows. |
+| Compact sidebar with section and utility icons | Partly | CI pictures both themes and sidebar widths on Windows. Not signed off by name on a real PC |
 | Live phone name, battery level, charging state and network type | Partly | Protocol and sidebar tests cover updates and disconnects. Check charging, renaming and switching between Wi-Fi and mobile data on a real phone and Windows PC. |
 | Tray phone battery and charging status, battery alerts and delayed disconnect alerts | Partly | Automated tests cover thresholds, cancellation and mute settings. Verify the tray and pop-ups on Windows. |
 | Privacy mode in the sidebar | Partly | Tested preview and caller masking. Verify Windows pop-ups and restart persistence on a PC. |
@@ -73,7 +73,7 @@ Design is in [design.md](design.md#file-transfer).
 
 ## Native Windows app
 
-What it needs before it can replace the current app is in
+What happens to PCs that still have the previous app is in
 [native-windows.md](native-windows.md).
 
 | Item | State | Notes |
@@ -82,9 +82,9 @@ What it needs before it can replace the current app is in
 | The WinUI look from the approved mockup on every screen | Partly | Built. CI pictures each screen in dark and light. Not tried on a real PC, and Windows 10 has not been tried |
 | Incoming calls and replies in the native app on a real phone and PC | Done | Verified by owner on real hardware with 0.1, 2026-12-30 |
 | Pop-ups, saving a photo, unpairing, **Clear all** and **Start with Windows** in the native app on a real phone and PC | Not checked | The owner's general word on 0.1 did not name these |
-| Installs, upgrades with its pairing kept and uninstalls without touching the current app | Partly | CI does this on Windows beside the released app. The owner installed 0.1 beside the current app. Upgrading and uninstalling not tried on a real PC |
-| Called Tether, and the default Windows install | Partly | From 0.3. CI updates the released 0.2 and checks that no old name is left and that neither app touches the other. Not tried on a real PC |
-| Replace the current app on PCs that have it | Blocked | Waits for 0.3 updating itself on the owner's PC, and the owner's word |
+| Installs, upgrades with its pairing kept and uninstalls without touching the previous app | Partly | CI does this on Windows beside the previous app. The owner installed 0.1 beside it. Upgrading and uninstalling not tried on a real PC |
+| Called Tether, and the only Windows app | Partly | From 0.3. CI updates the released 0.2 and checks that no old name is left and that neither app touches the other. Not tried on a real PC |
+| PCs that still have the previous app | Undecided | It keeps working but gets no more updates. The owner chooses whether an update moves those PCs to the native app or they are [moved by hand](../windows/native/README.md#move-from-the-previous-app) |
 | Updates itself, only when signed | Partly | Built. CI refuses an altered and a replayed update and installs a genuine one. On the owner's PC an update stopped with "Tether is still in use" on 2026-12-30. The next release replaces the files even when Windows holds the folder. Try again with the update after it |
 
 ## Notification controls
@@ -92,7 +92,7 @@ What it needs before it can replace the current app is in
 | Item | State | Notes |
 | --- | --- | --- |
 | Clear mirrored notifications on the PC and phone together | Done | Verified by owner on a Windows PC and paired phone |
-| Individual and grouped dismissal, search, app and call filters, sync status, compact layout, sidebar badges and per-app rules | Partly | Owner confirmed notifications work on 2026-12-30. Tested the interface with sample data; search, filters, grouping, per-app rules and badges have not been signed off by name. |
+| Individual and grouped dismissal, search, app and call filters, sync status, compact layout, sidebar badges and per-app rules | Partly | Owner confirmed notifications work on 2026-12-30. Search, filters, grouping, per-app rules and badges have not been signed off by name. |
 | Windows tray shortcuts and remembered window geometry | Not checked | Verify ring, Do not disturb, pause and resume, window placement and startup in the tray on Windows. |
 | Silent notifications that disappear within 5 seconds, such as Home Assistant's "Updating sensors", stay on the phone | Partly | Built. The emulator test covers a brief background service and a silent notification that stays. Not tried with Home Assistant on a real phone |
 | Work in progress, such as Samsung Cloud's "Auto back up", stays on the phone however long it lasts | Partly | Built. Emulator tests cover flags, progress bars, categories and a service whose flag is cleared. Not tried with Samsung Cloud on a real phone |
@@ -160,7 +160,7 @@ lifecycle and optional dual-gated screen control rules.
 | `screen.*` messages, `"screen"` / `"screen-control"` negotiation, `PhoneChannel::set_screen` / `send_screen_frame`, tests, fuzz seeds and [design.md](design.md) update | Done | CI passes; screen sharing verified by owner on 2026-12-30 |
 | Desktop link bounded reassembly buffer, `tether-test` support and **Screen** view with read-only and control-enabled modes | Done | CI passes; screen sharing verified by owner on 2026-12-30 |
 | Android `ScreenShareService` (`FOREGROUND_SERVICE_MEDIA_PROJECTION`), per-session consent, minimal `ScreenControlService` (`canPerformGestures="true"`, no `canRetrieveWindowContent`) and opt-in switches | Done | CI passes; screen sharing verified by owner on 2026-12-30 |
-| Desktop viewer zoom, pan, control mode, full screen and always on top | Partly | Checked with generated frames and mocked window calls. Verify native window behavior and gesture alignment with a paired Windows PC and phone. |
+| Desktop viewer zoom, pan, control mode, full screen and always on top | Partly | Tests cover the zoom, and CI enters and leaves full screen on Windows. Verify gesture alignment with a paired Windows PC and phone. |
 | On a real phone (Android 15+/16) and Windows PC, screen sharing runs smoothly over the relay and stops cleanly on revocation, Stop or link drop | Done | Verified by owner on real hardware, 2026-12-30 |
 | The phone's screen as H.264 video in the native Windows app, with pictures as the fallback, and [design.md](design.md#screen-video) update | Partly | Built. CI decodes on Windows, and an emulator shares its screen to one PC with video and one without. Real phone encoders, smoothness over a real link and data use not checked |
 | Sharing carries on after the phone is turned on Android 14 and later | Partly | The emulator test turns the screen twice while sharing. Not tried on a real phone |
@@ -173,7 +173,7 @@ See [milestone-4.md](milestone-4.md) for scope and Android 15+ design decisions.
 | Item | State | Notes |
 | --- | --- | --- |
 | `dnd.set` and `dnd.state` messages, `"dnd"` feature negotiation, `PhoneChannel::set_dnd`, tests, fuzz seeds and [design.md](design.md) update | Partly | Built in `core/`; waiting for CI |
-| Desktop link negotiates `"dnd"`, forwards `dnd.set` and exposes `dnd.state` in **Settings** | Partly | Built in `desktop/link/` and `desktop/app/`; waiting for CI |
+| Desktop link negotiates `"dnd"`, forwards `dnd.set` and exposes `dnd.state` in **Settings** | Partly | Built in `desktop/link/` and the Windows app; waiting for CI |
 | Android requests `ACCESS_NOTIFICATION_POLICY` behind an opt-in **Allow Do not disturb control** card (off by default) using `AutomaticZenRule` on API 35+ and `setInterruptionFilter` on API < 35 | Partly | Built in `android/`; waiting for CI |
 | End-to-end test verifies `"dnd"` negotiation, refusal cases and relay plaintext absence | Partly | Added to `EndToEndTest.kt` and `scripts/device-test.sh`; waiting for CI |
 | On a real phone (including Android 15+) and Windows PC, turning DND on and off works, and manual DND on Android 15+ cannot be turned off from the PC | Open | Requires real hardware |

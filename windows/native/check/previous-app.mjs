@@ -15,13 +15,13 @@ async function open() {
     }
     await sleep(1000);
   }
-  throw new Error(`could not reach the window of the current app: ${last}`);
+  throw new Error(`could not reach the window of the previous app: ${last}`);
 }
 
 const page = await open();
 await page.waitForFunction(() => document.getElementById("detail")?.textContent === "Connected · Encrypted", null, { timeout: 60000 });
-if (!(await page.isChecked("#mute-popups"))) throw new Error("the current app lost the setting that mutes pop-ups");
-if (!(await page.isChecked("#autostart"))) throw new Error("the current app no longer starts with Windows");
+if (!(await page.isChecked("#mute-popups"))) throw new Error("the previous app lost the setting that mutes pop-ups");
+if (!(await page.isChecked("#autostart"))) throw new Error("the previous app no longer starts with Windows");
 await page.screenshot({ path: picture });
 if (action === "update") {
   await page.waitForSelector("#update:not([hidden])", { timeout: 60000 });

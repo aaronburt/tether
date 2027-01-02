@@ -16,7 +16,7 @@ if ! gh release view "$tag" > /dev/null 2>&1; then
     assets+=(latest.json)
   fi
   gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" --latest=false --title "Tether for Windows $version (native)" \
-    --notes "The Windows app to install. If you have the previous one, this runs beside it and does not replace it yet. Guide: https://github.com/$GH_REPO/tree/main/windows/native#install"
+    --notes "The Windows app to install. Guide: https://github.com/$GH_REPO/tree/main/windows/native#install. If you have the previous one, which is no longer updated, move to this one: https://github.com/$GH_REPO/tree/main/windows/native#move-from-the-previous-app"
 fi
 
 if ! gh release download "$tag" --pattern latest.json --output latest.json --clobber; then

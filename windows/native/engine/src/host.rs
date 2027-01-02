@@ -192,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn the_app_beside_the_current_one_shares_nothing_with_it_or_between_profiles() {
+    fn the_app_beside_the_previous_one_shares_nothing_with_it_or_between_profiles() {
         let plain = Identity::new(Edition::Beside, None).unwrap();
         let stage = Identity::new(Edition::Beside, Some("stage")).unwrap();
         for (identity, other) in [(&plain, &stage), (&stage, &plain)] {
@@ -218,7 +218,7 @@ mod tests {
     }
 
     #[test]
-    fn the_app_that_replaces_the_current_one_finds_what_it_saved() {
+    fn the_app_that_replaces_the_previous_one_finds_what_it_saved() {
         let plain = Identity::new(Edition::Replacing, None).unwrap();
         assert_eq!(plain.name, "Tether");
         assert_eq!(plain.entry, "Tether");

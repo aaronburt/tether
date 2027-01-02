@@ -14,11 +14,11 @@ $installer = "$target/installer/tether-native-$Version-setup.exe"
 $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
 $shortcut = "$menu\Tether\Tether.lnk"
 $formerShortcut = "$menu\Tether Native.lnk"
-$currentShortcut = "$menu\Tether.lnk"
+$previousShortcut = "$menu\Tether.lnk"
 $sendTo = "$env:APPDATA\Microsoft\Windows\SendTo\Tether.lnk"
 $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$kept"
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$current = "$env:LOCALAPPDATA\Tether"
+$previous = "$env:LOCALAPPDATA\Tether"
 
 function Assert($Condition, $Problem) { if (-not $Condition) { throw $Problem } }
 
@@ -57,10 +57,10 @@ function Get-Startup { (Get-ItemProperty $run -ErrorAction SilentlyContinue).$ke
 
 function Get-Target($Path) { if (Test-Path $Path) { [IO.Path]::GetFullPath((New-Object -ComObject WScript.Shell).CreateShortcut($Path).TargetPath) } }
 
-function Get-CurrentApp {
-    $files = Get-ChildItem $current -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Path) $($_.Hash)" }
+function Get-PreviousApp {
+    $files = Get-ChildItem $previous -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Path) $($_.Hash)" }
     $listing = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tether' | Out-String
-    ($files -join "`n") + $listing + (Get-Target $currentShortcut)
+    ($files -join "`n") + $listing + (Get-Target $previousShortcut)
 }
 
 function Assert-Untouched($Process, $After) {
@@ -73,9 +73,9 @@ $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$target/releas
 Assert ($text -notmatch 'vcruntime140') 'The app needs the Visual C++ runtime, which a PC may not have.'
 
 Start-Process "$target/released-setup.exe" '/S' -Wait
-$beside = Start-Process "$current\tether-desktop.exe" -PassThru
+$beside = Start-Process "$previous\tether-desktop.exe" -PassThru
 [void](Wait-Window $beside)
-$before = Get-CurrentApp
+$before = Get-PreviousApp
 
 $stage = Start-Stage "$target/debug/tether-native-stage.exe" $Out
 try {
@@ -140,18 +140,18 @@ try {
     $again = Start-Process $program -PassThru
     [void](Find-Part (Wait-Window $again) '=Waiting for phone' 20)
 
-    Assert (-not $beside.HasExited) 'The current app stopped.'
-    Assert ((Get-CurrentApp) -eq $before) 'The current app was changed.'
+    Assert (-not $beside.HasExited) 'The previous app stopped.'
+    Assert ((Get-PreviousApp) -eq $before) 'The previous app was changed.'
 
     Stop-Process -Id $beside.Id -Force
-    Start-Process "$current\uninstall.exe" '/S' -Wait
+    Start-Process "$previous\uninstall.exe" '/S' -Wait
     $until = (Get-Date).AddSeconds(60)
-    while ((Test-Path $currentShortcut) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 250 }
-    Assert (-not (Test-Path $currentShortcut)) 'The current app was not removed.'
-    Assert-Untouched $again 'removing the current app'
+    while ((Test-Path $previousShortcut) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 250 }
+    Assert (-not (Test-Path $previousShortcut)) 'The previous app was not removed.'
+    Assert-Untouched $again 'removing the previous app'
     Start-Process "$target/released-setup.exe" '/S' -Wait
-    Assert ((Get-Target $currentShortcut) -like "$current\*") 'The current app was not installed again.'
-    Assert-Untouched $again 'installing the current app'
+    Assert ((Get-Target $previousShortcut) -like "$previous\*") 'The previous app was not installed again.'
+    Assert-Untouched $again 'installing the previous app'
     Stop-Process -Id $again.Id -Force
 
     New-Shortcut $sendTo "$env:SystemRoot\notepad.exe" ''

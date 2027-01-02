@@ -21,9 +21,9 @@ function Assert($Condition, $Problem) { if (-not $Condition) { throw $Problem } 
 
 function Set-Offer($Version) { Copy-Item "$Served/$Version.json" "$Served/latest.json" -Force }
 
-function Use-CurrentApp($Action, $Picture) {
+function Use-PreviousApp($Action, $Picture) {
     node $Driver $Action "$Out/$Picture.png"
-    Assert ($LASTEXITCODE -eq 0) "The current app failed at $Picture."
+    Assert ($LASTEXITCODE -eq 0) "The previous app failed at $Picture."
 }
 
 function Wait-Version($Version) {
@@ -47,7 +47,7 @@ function Assert-Kept {
 }
 
 $setup = Start-Process $First '/S' -Wait -PassThru
-Assert ($setup.ExitCode -eq 0) "The current app's installer ended with $($setup.ExitCode)."
+Assert ($setup.ExitCode -eq 0) "The previous app's installer ended with $($setup.ExitCode)."
 New-Item $settings -ItemType Directory -Force | Out-Null
 '{"muted":true}' | Set-Content "$settings\preferences.json" -NoNewline
 if (-not (Test-Path $run)) { New-Item $run | Out-Null }
@@ -59,7 +59,7 @@ $server = Start-Process python '-m', 'http.server', '8765', '--bind', '127.0.0.1
 try {
     Set-Offer '0.2'
     Start-Process $program
-    Use-CurrentApp 'update' '1-current-app'
+    Use-PreviousApp 'update' '1-previous-app'
 
     $native = Wait-Version '0.2'
     $window = Wait-Window $native
@@ -79,10 +79,10 @@ try {
     Press-Part $window 'update-install'
 
     [void](Wait-Version '0.3')
-    Use-CurrentApp 'look' '4-back-to-the-current-app'
+    Use-PreviousApp 'look' '4-back-to-the-previous-app'
     Assert ($native.WaitForExit(1000)) 'The native app kept running.'
     Assert-Kept
-    'Updated the current app to the native one and back, with its pairing, settings and startup kept.'
+    'Updated the previous app to the native one and back, with its pairing, settings and startup kept.'
 }
 catch {
     Save-Screen "$Out/failed.png"

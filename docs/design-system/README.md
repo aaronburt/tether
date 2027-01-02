@@ -40,7 +40,3 @@ Use sentence case everywhere.
 | --- | --- |
 | Windows | [theme.rs](../../windows/native/app/src/theme.rs), [parts.rs](../../windows/native/app/src/parts.rs), [glyphs.rs](../../windows/native/app/src/glyphs.rs), and the file of each screen beside them |
 | Android | [Theme.kt](../../android/app/src/main/kotlin/dev/tether/app/Theme.kt), [Parts.kt](../../android/app/src/main/kotlin/dev/tether/app/Parts.kt), the `*Screen.kt` files beside them, [scan.xml](../../android/app/src/main/res/layout/scan.xml) |
-
-"Windows" means the [native app](../../windows/native/README.md) in these files.
-The [previous app](../../desktop/README.md) keeps its own look until it is
-replaced. Its values are in [style.css](../../desktop/app/ui/style.css).

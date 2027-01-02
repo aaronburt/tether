@@ -1,8 +1,6 @@
 # Tether for Windows
 
-The Windows app, made with WinUI 3. It has the same screens as the
-[previous one](../../desktop/README.md) and uses less memory. Both are released
-until this one [replaces the other](../../docs/native-windows.md).
+The Windows app, made with WinUI 3.
 
 ## Install
 
@@ -12,19 +10,27 @@ release and run it. It needs 64-bit Windows 10 version 1809 or later and no
 administrator rights. It is not code signed, so Windows asks you to confirm.
 
 Then set up your [relay](../../server/README.md), create a setup key for this PC on
-its `/admin` page and paste the key into the app. What each screen does is in the
-[previous app's guide](../../desktop/README.md#phone-status).
+its `/admin` page and paste the key into the app. What each screen does is in
+[Using the Windows app](../../docs/using-windows.md).
 
-If you have the previous app, this one installs beside it and changes nothing
-there. Pair it with its own setup key, like another PC. If both run, both show
-each notification.
+## Move from the previous app
 
-Both are called Tether, so until this one replaces the other, tell them apart by:
+The first Windows app, whose releases start with `desktop-v`, is no longer made. It
+[keeps working](../../docs/native-windows.md) for now, but gets no more updates. This
+one installs beside it and changes nothing there. To move:
+
+1. Install this one as above and pair it with its own setup key, like another PC.
+   While both run, both show each notification.
+2. In the previous app, choose **Unpair** in **Settings**.
+3. Under **Settings → Apps** in Windows, remove the Tether with the higher version.
+
+Settings such as muted apps do not come along. Both are called Tether, so tell them
+apart by:
 
 | | This one | The previous app |
 | --- | --- | --- |
 | **Settings → About** | `Tether 0.… (native)` | No `(native)` |
-| Installed apps in Windows | Lower version, such as 0.3 | Higher version, such as 0.33.0 |
+| Installed apps in Windows | Lower version, such as 0.19 | Higher version, such as 0.40.0 |
 | Task Manager, **Details** | `tether-native.exe` | `tether-desktop.exe` |
 
 Versions 0.1 and 0.2 were called Tether Native. Updating renames them and keeps
@@ -43,7 +49,7 @@ Windows 10, or for other languages, copy from the list.
 
 Android 15 and later hides most of these codes from Tether until you turn on
 [Show sensitive notifications](../../android/README.md#sensitive-notifications)
-on the phone. The previous app does not have this button.
+on the phone.
 
 ## Type on the phone
 
@@ -56,7 +62,7 @@ window.
 
 It needs **Allow screen control** on the phone and Android 13 or later. You cannot
 type into Tether itself. For languages that build characters in a pop-up, such as
-Chinese or Japanese, paste the text instead. The previous app cannot type.
+Chinese or Japanese, paste the text instead.
 
 ## Hear the phone
 
@@ -66,7 +72,7 @@ speaker button under the picture mutes and unmutes them on this PC only. The pho
 itself stays quiet while you share, unless you turn its volume up. A
 crossed-out speaker that says **Phone sound is off** means the switch on the phone
 is off. The sound uses the default output of Windows and has its own slider in the
-volume mixer, under Tether. The previous app plays no sound.
+volume mixer, under Tether.
 
 ## Send and receive files
 
@@ -82,8 +88,7 @@ they wait and go out once it is. Up to 100 files can go at once.
 Files shared from the phone are saved in your Downloads. Each one shows its
 progress, **Cancel** while it moves and **Show in folder** once it is there. If
 the connection drops, the file carries on where it stopped. Closing Tether from
-the tray ends it, also for files that still wait. The previous app cannot send or
-receive files.
+the tray ends it, also for files that still wait.
 
 ## Sync the clipboard
 
@@ -99,21 +104,19 @@ Only text up to 45 KB is synced, and only what you copy while both are connected
 Text that a program keeps out of Windows' clipboard history, as password managers
 do, is never sent. Text from the phone shows up in this PC's clipboard history if
 you use that, but is not uploaded to your Microsoft account. With more than one
-PC, each one syncs with the phone, not with the others. The previous app cannot
-sync the clipboard.
+PC, each one syncs with the phone, not with the others.
 
 ## Credits
 
 **Settings → Credits**, at the end of the page, lists the projects whose code
-the app uses, each with its licence and a link. The previous app does not have this
-list.
+the app uses, each with its licence and a link.
 
 ## Update
 
 It looks for a new release when it starts and every six hours, tells you when
 there is one and installs it when you press **Install**. It accepts
 only an installer of this app, signed with the project's
-[update key](../../desktop/README.md#update-signing), as the version that was
+[update key](#update-signing), as the version that was
 signed. Your pairing and settings stay.
 
 In versions 0.2 to 0.4, **Update and restart** can stop with "Tether is still in
@@ -122,29 +125,28 @@ Later updates replace the files even then.
 
 Version 0.1 cannot update itself. Run a newer installer once.
 
-Its own version is under **Settings → About**, with the version of the Windows
-app that it matches and a button to check for updates.
+Its version is under **Settings → About**, with a button to check for updates.
 
 ## Uninstall
 
-Unpair in **Settings** first if you are not coming back, then remove the
-Tether with the lower version under **Settings → Apps** in Windows. Removing it alone keeps the pairing and
-settings, so installing it again carries on where you were.
+Unpair in **Settings** first if you are not coming back, then remove Tether under
+**Settings → Apps** in Windows. Removing it alone keeps the pairing and settings, so
+installing it again carries on where you were.
 
 ## How it is made
 
 It is written in Rust with Microsoft's preview
 [windows-reactor](https://github.com/microsoft/windows-rs/tree/master/crates/libs/reactor)
-library, so it uses `tether-core` and `tether-link` directly. Keys, pairing,
-encryption and messages are the same code as in the current app.
+library, so it uses `tether-core` and [`tether-link`](../../desktop/README.md)
+directly.
 
 | Folder | Holds |
 | --- | --- |
-| `engine/` | Connection, state, notifications, tray and settings logic, with no window. Ported from `desktop/app/src` and `desktop/app/ui` |
+| `engine/` | Connection, state, notifications, tray and settings logic, with no window |
 | `app/` | The WinUI 3 window |
 | `stage/` | A local relay and a pretend phone, for trying the app without a real one |
 | `installer/` | The installer, made with NSIS |
-| `check/` | Scripts that try the installer, picture every screen and compare memory with the released app |
+| `check/` | Scripts that try the installer, picture every screen and compare memory with the previous app |
 
 The live phone screen arrives as H.264. `app/src/video.rs` plays it with the
 decoder that comes with Windows, and `app/src/screen.rs` draws it with
@@ -212,8 +214,8 @@ GitHub Windows machine on 2026-12-30:
 
 | App | Window open | In the tray |
 | --- | --- | --- |
-| Tether 0.33 | 78 MB in 7 processes | 79 MB |
-| Native | 30 MB in 1 process | 29 MB |
+| Previous app, 0.33 | 78 MB in 7 processes | 79 MB |
+| This one | 30 MB in 1 process | 29 MB |
 
 After opening every screen, with 50 calls, 48 photos, the map and the live phone
 screen, the native app holds 52 MB, and 50 MB in the tray. Calls and photos build
@@ -221,26 +223,34 @@ only the rows that show, because WinUI keeps most of the memory of a row after
 its screen is left. The nightly run measures this again and attaches
 `memory.txt`.
 
-## Keep up with the current app
+## Update signing
 
-`synced-with-commit` holds the commit of `main` that this version matches.
+Installed apps accept updates from one key only. It is already set up, in these
+places in the repository. To set it up again elsewhere, make the key once, keep a copy
+somewhere safe and never commit it.
 
 ```
-git fetch origin main
-./windows/native/sync-from-main.sh
+npx @tauri-apps/cli@2.13.1 signer generate -w tether-update.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY < tether-update.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+gh variable set TAURI_UPDATER_PUBKEY < tether-update.key.pub
 ```
 
-The script merges changes in `desktop/app/src` into `engine/src` and lists
-changed screen files, which have to be repeated by hand. The app uses the fonts
-and symbols that come with Windows, so there are none to build.
+Choose a password when the first command asks. In PowerShell, use
+`Get-Content tether-update.key | gh secret set TAURI_SIGNING_PRIVATE_KEY` and the
+same form for the public key. The names come from Tauri, whose signing tool this app
+still uses.
+
+The signature protects updates. It is not Windows code signing, so a first
+install still asks you to confirm.
 
 ## Checks and releases
 
 [Its jobs](../../.github/workflows/native.yml) run in CI for changes to this
 folder, `core/` or `desktop/link/`. They check and test the code, build the
-installer, and on Windows install it beside the released app, upgrade it while it
+installer, and on Windows install it beside the previous app, upgrade it while it
 runs, remove it and install it again, checking that the pairing stays and that the
-released app is untouched. Another job offers an installed copy an altered, a
+previous app is untouched. Another job offers an installed copy an altered, a
 replayed and a genuine update, and only the last may install. Others picture
 each screen of the installed app in dark and light. The pictures and the
 installer are attached to each run. The build on `main` skips the update tests
@@ -248,4 +258,4 @@ when they already passed on a pull request with exactly the same files.
 
 A merge into `main` that changes the app releases it as `native-v0.N`, with a
 number of its own. Installed copies read `latest.json` from the `native-updates`
-release. It never writes to `desktop-updates`, which the current app reads.
+release. It never writes to `desktop-updates`, which the previous app reads.
