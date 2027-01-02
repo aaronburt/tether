@@ -4,7 +4,44 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+[ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface ShellItem {
+    void BindToHandler(IntPtr context, ref Guid handler, ref Guid kind, [MarshalAs(UnmanagedType.IUnknown)] out object made);
+}
+[ComImport, Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface ShellItemArray {
+    void BindToHandler(IntPtr context, ref Guid handler, ref Guid kind, [MarshalAs(UnmanagedType.IUnknown)] out object made);
+}
+[ComImport, Guid("00000122-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface DropTarget {
+    void DragEnter(System.Runtime.InteropServices.ComTypes.IDataObject files, int keys, long point, ref int effect);
+    void DragOver(int keys, long point, ref int effect);
+    void DragLeave();
+    void Drop(System.Runtime.InteropServices.ComTypes.IDataObject files, int keys, long point, ref int effect);
+}
 public static class Desktop {
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void SHCreateItemFromParsingName(string path, IntPtr context, ref Guid kind, out ShellItem item);
+    [DllImport("shell32.dll", PreserveSig = false)] static extern void SHCreateShellItemArrayFromIDLists(uint count, IntPtr[] lists, out ShellItemArray items);
+    [DllImport("shell32.dll", EntryPoint = "ILCreateFromPathW", CharSet = CharSet.Unicode)] static extern IntPtr ILCreateFromPath(string path);
+    [DllImport("shell32.dll")] static extern void ILFree(IntPtr list);
+    public static void DropOn(string shortcut, string[] files) {
+        var item = typeof(ShellItem).GUID;
+        var target = typeof(DropTarget).GUID;
+        var data = typeof(System.Runtime.InteropServices.ComTypes.IDataObject).GUID;
+        var interactive = new Guid("3981e225-f559-11d3-8e3a-00c04f6837d5");
+        var contents = new Guid("b8c0bd9f-ed24-455c-83e6-d5390c4fe8c4");
+        ShellItem link; ShellItemArray items; object onto, dropped;
+        SHCreateItemFromParsingName(shortcut, IntPtr.Zero, ref item, out link);
+        link.BindToHandler(IntPtr.Zero, ref interactive, ref target, out onto);
+        var lists = Array.ConvertAll(files, ILCreateFromPath);
+        SHCreateShellItemArrayFromIDLists((uint)lists.Length, lists, out items);
+        items.BindToHandler(IntPtr.Zero, ref contents, ref data, out dropped);
+        Array.ForEach(lists, ILFree);
+        int effect = 7;
+        ((DropTarget)onto).DragEnter((System.Runtime.InteropServices.ComTypes.IDataObject)dropped, 1, 0, ref effect);
+        effect = 7;
+        ((DropTarget)onto).Drop((System.Runtime.InteropServices.ComTypes.IDataObject)dropped, 0, 0, ref effect);
+    }
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
     public delegate bool Visit(IntPtr window, IntPtr data);
     [DllImport("user32.dll")] public static extern bool EnumWindows(Visit visit, IntPtr data);
@@ -95,6 +132,18 @@ function Find-Part($Window, $Id, $Seconds = 5) {
     throw "the window has no part named $Id"
 }
 
+function Wait-Parts($Window, $Name, $Count, $Seconds = 20) {
+    $root = [Windows.Automation.AutomationElement]::FromHandle($Window)
+    $wanted = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+    $until = (Get-Date).AddSeconds($Seconds)
+    do {
+        $found = $root.FindAll([Windows.Automation.TreeScope]::Descendants, $wanted).Count
+        if ($found -eq $Count) { return }
+        Start-Sleep -Milliseconds 200
+    } while ((Get-Date) -lt $until)
+    throw "the window shows '$Name' $found times, not $Count"
+}
+
 function Press-Part($Window, $Id) {
     $part = Find-Part $Window $Id
     $part.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -123,6 +172,21 @@ function Choose-File($Path) {
     [void][Desktop]::SendMessage($name, $setText, [IntPtr]::Zero, "`"$Path`"")
     Start-Sleep -Milliseconds 400
     [void][Desktop]::PostMessage($button, $click, [IntPtr]::Zero, [IntPtr]::Zero)
+}
+
+function Send-Files($Shortcut, $Files) {
+    [Desktop]::DropOn($Shortcut, [string[]]$Files)
+    foreach ($turn in 1..10) {
+        [Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 100
+    }
+}
+
+function New-Shortcut($Path, $Program, $Words) {
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
+    $link.TargetPath = $Program
+    $link.Arguments = $Words
+    $link.Save()
 }
 
 function Write-Part($Window, $Id, $Text) {
