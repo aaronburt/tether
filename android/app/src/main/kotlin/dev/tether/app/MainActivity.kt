@@ -51,6 +51,13 @@ class MainActivity : ComponentActivity() {
                 if (hasPairingsOrLinks()) LinkService.refresh(this)
                 resumed.intValue++
             }
+            val sound = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission(),
+            ) {
+                app.choices.shareSound = hasSoundAccess(this)
+                if (hasPairingsOrLinks()) LinkService.refresh(this)
+                resumed.intValue++
+            }
             val callControl = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestMultiplePermissions(),
             ) {
@@ -155,6 +162,8 @@ class MainActivity : ComponentActivity() {
                     photoAccess = hasPhotoAccess(this),
                     selectedPhotosOnly = hasOnlySelectedPhotos(this),
                     askPhotos = { photos.launch(photoPermissions()) },
+                    soundAccess = hasSoundAccess(this),
+                    askSound = { sound.launch(Manifest.permission.RECORD_AUDIO) },
                     openAccessibilitySettings = {
                         open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     },

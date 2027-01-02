@@ -4,6 +4,7 @@ pub mod inbox;
 pub mod layout;
 pub mod map;
 pub mod replies;
+pub mod sound;
 pub mod text;
 pub mod typing;
 pub mod video;

@@ -1,9 +1,9 @@
 use proptest::prelude::*;
 use tether_core::{
     CallAction, CallEntry, CallKind, CallState, ChannelId, DndState, Error, IncomingCall,
-    Initiator, KeyPair, MAX_FRAME, MAX_SCREEN_CHUNK, Message, Notification, PhoneNetwork,
-    PhoneStatus, PowerState, Responder, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus,
-    ScreenVideoChunk, Secret, Session, core_self_test,
+    Initiator, KeyPair, MAX_FRAME, MAX_SCREEN_CHUNK, MAX_SOUND_PACKET, MAX_SOUND_PACKETS, Message,
+    Notification, PhoneNetwork, PhoneStatus, PowerState, Responder, ScreenControl,
+    ScreenFrameChunk, ScreenState, ScreenStatus, ScreenVideoChunk, Secret, Session, core_self_test,
 };
 
 struct Desktop {
@@ -298,6 +298,42 @@ fn each_side_may_only_send_its_own_message_types() {
         Message::screen_refresh().unwrap(),
     ] {
         assert_eq!(link.phone.send(&feedback), Err(Error::InvalidMessage));
+    }
+}
+
+#[test]
+fn sound_is_sealed_strictly_bounded_and_only_comes_from_the_phone() {
+    let phone = KeyPair::generate().unwrap();
+    let desktop = Desktop::new();
+    let largest = vec![0x41u8; MAX_SOUND_PACKET];
+    let sound = [
+        Message::sound_state(true).unwrap(),
+        Message::sound_packets(&vec![largest.clone(); MAX_SOUND_PACKETS]).unwrap(),
+    ];
+    for message in &sound {
+        let mut link = connect(&phone, &desktop);
+        assert_eq!(link.desktop.send(message), Err(Error::InvalidMessage));
+        let sealed = link.phone.send(message).unwrap();
+        for phrase in ["sound.", "allowed", "packets", "QUFBQUFB"] {
+            assert!(!contains(&sealed, phrase.as_bytes()), "{phrase}");
+        }
+        assert_eq!(&link.desktop.receive(&sealed).unwrap(), message);
+        assert_eq!(link.desktop.receive(&sealed), Err(Error::Decrypt));
+
+        let mut link = connect(&phone, &desktop);
+        let mut altered = link.phone.send(message).unwrap();
+        altered[0] ^= 1;
+        assert_eq!(link.desktop.receive(&altered), Err(Error::Decrypt));
+    }
+
+    for refused in [
+        Vec::new(),
+        vec![Vec::new()],
+        vec![vec![1], Vec::new()],
+        vec![vec![0; MAX_SOUND_PACKET + 1]],
+        vec![vec![1]; MAX_SOUND_PACKETS + 1],
+    ] {
+        assert_eq!(Message::sound_packets(&refused), Err(Error::InvalidMessage));
     }
 }
 

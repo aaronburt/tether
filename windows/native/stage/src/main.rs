@@ -1,6 +1,7 @@
 mod phone;
 mod pictures;
 mod secure;
+mod sound;
 mod video;
 
 use axum::{Router, extract::Path, http::StatusCode, routing::get};

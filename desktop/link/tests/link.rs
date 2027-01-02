@@ -8,9 +8,9 @@ use tether_core::{
     DndState, FindState, ICONS, IncomingCall, Initiator, KeyPair, LOCATION, LinkState, LocationFix,
     MAX_SCREEN_CHUNK, Message, Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK,
     PHOTO_WINDOW, PROTOCOL_VERSION, PhoneChannel, PhoneNetwork, PhoneStatus, Photo, PowerState,
-    Refusal, RelayEvent, ReplyResult, Role, SCREEN, SCREEN_CONTROL, SCREEN_VIDEO, SHARE_TEXT,
-    ScreenControl, ScreenFrameChunk, ScreenKey, ScreenState, ScreenStatus, ScreenVideoChunk,
-    Secret, SetupKey, Step, generate_phone_keys,
+    Refusal, RelayEvent, ReplyResult, Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_VIDEO,
+    SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenKey, ScreenState, ScreenStatus,
+    ScreenVideoChunk, Secret, SetupKey, Step, generate_phone_keys,
 };
 use tether_link::{
     FindCommand, LinkError, Pairing, PhotoCommand, PhotoUpdate, ReplyCommand, ScreenCommand,
@@ -1757,6 +1757,10 @@ async fn recent_photos_reach_the_desktop_and_a_large_one_arrives_whole() {
 }
 
 fn start_with_video(pairing: Pairing) -> Running {
+    start_with(pairing, true, true)
+}
+
+fn start_with(pairing: Pairing, video: bool, sound: bool) -> Running {
     let (sender, updates) = mpsc::channel(64);
     let (_, requests) = mpsc::channel(1);
     Running {
@@ -1768,7 +1772,8 @@ fn start_with_video(pairing: Pairing) -> Running {
             requests,
             tether_link::Extras {
                 files: None,
-                video: true,
+                video,
+                sound,
             },
         )),
     }
@@ -1837,6 +1842,87 @@ async fn a_desktop_that_plays_video_receives_it_and_reports_each_picture() {
 
     screen.send(ScreenCommand::Refresh).await.unwrap();
     while handset.turn().await != vec![Step::RefreshScreen] {}
+}
+
+#[tokio::test]
+async fn a_desktop_that_plays_sound_hears_it_only_while_the_screen_is_live() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = start_with_video(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let offered = vec![SCREEN.into(), SCREEN_VIDEO.into(), SCREEN_SOUND.into()];
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, offered.clone()).await;
+    assert!(matches!(welcome, Message::Welcome { features, .. } if features == offered));
+
+    let sound = |mark| Message::sound_packets(&[vec![mark; 300], vec![mark]]).unwrap();
+    let idle = ScreenState {
+        allowed: true,
+        ..ScreenState::default()
+    };
+    phone.send(&Message::sound_state(true).unwrap()).await;
+    phone.send(&sound(1)).await;
+    phone.send(&Message::screen_state(LIVE).unwrap()).await;
+    phone.send(&sound(2)).await;
+    phone.send(&Message::screen_state(idle).unwrap()).await;
+    phone.send(&sound(3)).await;
+    phone.send(&Message::sound_state(false).unwrap()).await;
+
+    let (mut heard, mut allowed) = (Vec::new(), Vec::new());
+    while allowed.last() != Some(&false) {
+        match desktop.next().await {
+            Update::Sound(packets) => heard.push(packets),
+            Update::SoundAllowed(now) => allowed.push(now),
+            _ => {}
+        }
+    }
+    assert_eq!(heard, [[vec![2; 300], vec![2]]]);
+    assert_eq!(allowed, [true, false]);
+}
+
+#[tokio::test]
+async fn sound_is_left_out_and_ignored_without_video() {
+    let network = Network::start().await;
+    for (video, sound) in [(false, true), (true, false)] {
+        let pairing = Pairing::create(&network.key()).await.unwrap();
+        let mut desktop = start_with(pairing.clone(), video, sound);
+        let keys = KeyPair::generate().unwrap();
+        let offered = [SCREEN, SCREEN_VIDEO, SCREEN_SOUND, COLORS];
+        let offered = offered.map(String::from).to_vec();
+        let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, offered).await;
+        assert!(
+            matches!(welcome, Message::Welcome { features, .. } if !features.contains(&SCREEN_SOUND.to_string()))
+        );
+        phone.send(&Message::screen_state(LIVE).unwrap()).await;
+        phone.send(&Message::sound_state(true).unwrap()).await;
+        phone
+            .send(&Message::sound_packets(&[vec![1]]).unwrap())
+            .await;
+        phone
+            .deliver(&Message::phone_colors(vec![0x00aa_bbcc]).unwrap())
+            .await;
+        loop {
+            match desktop.next().await {
+                Update::Sound(_) | Update::SoundAllowed(_) => {
+                    panic!("accepted sound that was not agreed")
+                }
+                Update::Colors(_) => break,
+                _ => {}
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_desktop_that_plays_video_measures_the_relay_too() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = start_with_video(pairing);
+    loop {
+        if let Update::RelayLatency(elapsed) = desktop.next().await {
+            assert!(elapsed < WAIT);
+            break;
+        }
+    }
 }
 
 #[tokio::test]
