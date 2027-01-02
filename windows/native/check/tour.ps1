@@ -183,6 +183,7 @@ try {
             Save-Screen "$Out/wide-links-and-text.png"
             'A file for the phone' | Set-Content "$Out/For the phone.txt"
             Press-Part $window 'share-files'
+            [void](Wait-FileDialog)
             Start-Sleep -Seconds 3
             Save-Screen "$Out/wide-choose-files.png"
             Choose-File "$Out\For the phone.txt"

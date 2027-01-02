@@ -154,13 +154,21 @@ function Get-Downloads {
     (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path
 }
 
+function Wait-FileDialog($Seconds = 20) {
+    foreach ($turn in 1..($Seconds * 5)) {
+        $dialog = [Desktop]::FindWindow('#32770', 'Send files to your phone')
+        if ($dialog -ne [IntPtr]::Zero) { return $dialog }
+        Start-Sleep -Milliseconds 200
+    }
+    throw 'the file dialog is not open'
+}
+
 function Choose-File($Path) {
     $fileName = 1148
     $confirm = 1
     $setText = 0x000C
     $click = 0x00F5
-    $dialog = [Desktop]::FindWindow('#32770', 'Send files to your phone')
-    if ($dialog -eq [IntPtr]::Zero) { throw 'the file dialog is not open' }
+    $dialog = Wait-FileDialog
     $name = [Desktop]::GetDlgItem($dialog, $fileName)
     $button = [Desktop]::GetDlgItem($dialog, $confirm)
     if ($name -eq [IntPtr]::Zero -or $button -eq [IntPtr]::Zero) { throw 'the file dialog has no name box or no button' }
