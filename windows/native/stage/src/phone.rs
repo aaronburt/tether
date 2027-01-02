@@ -10,7 +10,6 @@ use tether_core::{
     PhoneStatus, Photo, PowerState, ReplyResult, ScreenControl, ScreenKey, ScreenState,
     ScreenStatus, Step, generate_phone_keys,
 };
-use tether_link::Pairing;
 use tokio::{
     sync::broadcast,
     task::{JoinHandle, spawn_blocking},
@@ -168,9 +167,9 @@ fn incoming() -> IncomingCall {
 }
 
 impl Phone {
-    pub fn new(pairing: &Pairing, typed: Words, copied: Words) -> Self {
+    pub fn new(code: String, typed: Words, copied: Words) -> Self {
         let keys = generate_phone_keys().expect("no phone keys");
-        let channel = PhoneChannel::new(pairing.code().encode(), keys.private_key, keys.public_key)
+        let channel = PhoneChannel::new(code, keys.private_key, keys.public_key)
             .expect("the pairing code was refused");
         let phone = Self {
             channel,

@@ -11,7 +11,8 @@ administrator rights. It is not code signed, so Windows asks you to confirm.
 
 Then set up your [relay](../../server/README.md), create a setup key for this PC on
 its `/admin` page and paste the key into the app. What each screen does is in
-[Using the Windows app](../../docs/using-windows.md).
+[Using the Windows app](../../docs/using-windows.md). To try it without a relay, see
+[Connect without a relay](../../docs/using-windows.md#connect-without-a-relay-testing).
 
 ## Move from the previous app
 
