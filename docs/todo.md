@@ -29,7 +29,7 @@ several items on an emulator and with test clients, which does not replace one.
 | Item | State | Notes |
 | --- | --- | --- |
 | Text copied on the PC can be pasted on the phone, while **Sync clipboard** and **Receive clipboard** are on | Partly | Built. Core, link and engine tests cover refusals. CI copies on a real Windows clipboard with a pretend phone, and the emulator test gets text from two desktop test clients |
-| Text copied on the phone can be pasted on the PC, while **Share clipboard** is on and Shizuku runs | Partly | Built. The emulator test reads the clipboard with the rights Shizuku gives, without Shizuku itself |
+| Text copied on the phone can be pasted on the PC, while **Share clipboard** is on and Shizuku runs | Partly | Built. The emulator test reads the clipboard with the rights Shizuku gives. One CI run with the real Shizuku app on 2027-01-02 also covered stopping and restarting Shizuku and copying with the screen off |
 | What is marked private stays on its device, on both sides | Partly | Tested with the marks themselves. Not tried with a password manager |
 | On a real phone and PC, copy both ways with the phone locked, after a restart, and with a password manager | Open | Requires real hardware |
 
