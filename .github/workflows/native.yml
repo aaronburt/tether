@@ -144,7 +144,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download desktop-v0.40 --pattern '*-setup.exe' --output target/released-setup.exe
+          gh release download desktop-v0.41 --pattern '*-setup.exe' --output target/released-setup.exe
           gh release download native-v0.2 --pattern '*-setup.exe' --output target/tether-native-released-setup.exe
       - name: Install, upgrade and remove it beside the released app
         shell: pwsh

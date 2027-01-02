@@ -181,7 +181,7 @@ A merge into `main` builds the Android `.apk` and the relay image, and the Windo
 installer when it changed.
 After the tests pass, each is released only if it changed since its last release,
 including changes to `core/`. Each has its own `major.minor` number
-(`native-v0.18`, `android-v0.47`, `relay-v0.26`). The minor number
+(`native-v0.19`, `android-v0.48`, `relay-v0.27`). The minor number
 goes up by one per release; the major number is `VERSION_MAJOR` in
 `.github/workflows/ci.yml`.
 

@@ -275,6 +275,8 @@ fn caller(incoming: &IncomingCall) -> String {
 pub const CANNOT_TYPE: &str =
     "Typing needs Android 13 or later and the newest Tether on your phone.";
 
+const SOUND_RESUMES_WITHIN: Duration = Duration::from_secs(20);
+
 const SOUND_IS_OFF: &str = "Turn on Share phone sound on your phone.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,6 +295,7 @@ pub struct ScreenView {
     pub can_control: bool,
     pub can_type: bool,
     pub sound: SoundView,
+    pub sound_alone: bool,
     pub width: u16,
     pub height: u16,
     pub fps: u32,
@@ -314,6 +317,8 @@ struct ScreenSession {
     playing: player::Playing,
     speaking: player::Speaking,
     sound_allowed: Option<bool>,
+    sound_playing: bool,
+    sound_dropped: Option<Instant>,
     muted: bool,
     state: ScreenState,
     fps: u32,
@@ -334,6 +339,9 @@ impl ScreenSession {
         self.commands = None;
         self.can_type = false;
         self.sound_allowed = None;
+        if std::mem::take(&mut self.sound_playing) {
+            self.sound_dropped = Some(Instant::now());
+        }
         self.state = ScreenState::default();
         self.ended();
     }
@@ -343,7 +351,9 @@ impl ScreenSession {
     }
 
     fn sound(&self) -> SoundView {
-        match self.sound_allowed {
+        match self.sound_allowed.filter(|_| !self.sound_playing) {
+            None if self.sound_playing && self.muted => SoundView::Muted,
+            None if self.sound_playing => SoundView::On,
             None => SoundView::Unavailable,
             Some(false) => SoundView::Off,
             Some(true) if self.muted => SoundView::Muted,
@@ -352,7 +362,7 @@ impl ScreenSession {
     }
 
     fn mute(&mut self, muted: bool) -> Result<(), String> {
-        if self.sound_allowed != Some(true) {
+        if matches!(self.sound(), SoundView::Off | SoundView::Unavailable) {
             return Err(SOUND_IS_OFF.to_string());
         }
         self.muted = muted;
@@ -360,6 +370,20 @@ impl ScreenSession {
             self.speaking = player::Speaking::default();
         }
         Ok(())
+    }
+
+    fn sound_alone(&mut self, playing: bool) {
+        self.sound_playing = playing;
+        self.speaking = player::Speaking::default();
+        let dropped = self.sound_dropped.take();
+        let resumed = dropped.is_some_and(|at| at.elapsed() < SOUND_RESUMES_WITHIN);
+        if playing && !resumed {
+            self.muted = false;
+        }
+    }
+
+    fn sends_sound(&self) -> bool {
+        self.live() || self.sound_playing
     }
 
     fn record_frame(&mut self) -> u32 {
@@ -413,6 +437,7 @@ impl ScreenSession {
             can_control: self.state.can_control,
             can_type: self.can_type && self.state.can_control,
             sound: self.sound(),
+            sound_alone: self.sound_playing,
             width: self.state.width,
             height: self.state.height,
             fps: self.fps,
@@ -794,8 +819,9 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 publish_view = false;
             }
             Update::SoundAllowed(allowed) => inner.screen.sound_allowed = Some(allowed),
+            Update::SoundPlaying(playing) => inner.screen.sound_alone(playing),
             Update::Sound(packets) => {
-                if inner.screen.live()
+                if inner.screen.sends_sound()
                     && inner.screen.sound() == SoundView::On
                     && let Some(speaker) = app.players().sound
                 {
@@ -1510,6 +1536,48 @@ mod tests {
         screen.sound_allowed = Some(true);
         assert_eq!(screen.sound(), SoundView::Muted);
         assert!(screen.mute(false).is_ok());
+        assert_eq!(screen.sound(), SoundView::On);
+    }
+
+    #[test]
+    fn sound_without_the_screen_can_be_muted_and_starts_out_loud() {
+        for allowed in [None, Some(false), Some(true)] {
+            let mut screen = ScreenSession {
+                sound_allowed: allowed,
+                muted: true,
+                ..ScreenSession::default()
+            };
+            let before = screen.sound();
+            assert!(!screen.sends_sound());
+            screen.sound_alone(true);
+            assert!(screen.sends_sound());
+            assert!(screen.view().sound_alone);
+            assert_eq!(screen.sound(), SoundView::On);
+            assert!(screen.mute(true).is_ok());
+            assert_eq!(screen.sound(), SoundView::Muted);
+            screen.sound_alone(false);
+            assert!(!screen.sends_sound());
+            assert_eq!(screen.sound(), before);
+        }
+        let mut screen = ScreenSession::default();
+        screen.sound_alone(true);
+        screen.disconnected();
+        assert!(!screen.sends_sound());
+        assert_eq!(screen.sound(), SoundView::Unavailable);
+    }
+
+    #[test]
+    fn a_short_drop_keeps_sound_without_the_screen_muted() {
+        let mut screen = ScreenSession::default();
+        screen.sound_alone(true);
+        assert!(screen.mute(true).is_ok());
+        screen.disconnected();
+        screen.disconnected();
+        screen.sound_alone(true);
+        assert_eq!(screen.sound(), SoundView::Muted);
+        screen.disconnected();
+        screen.sound_dropped = Instant::now().checked_sub(SOUND_RESUMES_WITHIN);
+        screen.sound_alone(true);
         assert_eq!(screen.sound(), SoundView::On);
     }
 

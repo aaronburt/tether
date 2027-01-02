@@ -346,6 +346,7 @@ async fn command(arguments: &[String]) -> Outcome {
                         video.data.len()
                     ),
                     Update::SoundAllowed(allowed) => println!("sound allowed={allowed}"),
+                    Update::SoundPlaying(playing) => println!("sound playing={playing}"),
                     Update::Sound(packets) => println!("sound {} packets", packets.len()),
                     Update::TextSender(sender) => texts = Some(sender),
                     Update::TextReceive(receive) => {

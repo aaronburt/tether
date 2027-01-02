@@ -308,13 +308,14 @@ fn sound_is_sealed_strictly_bounded_and_only_comes_from_the_phone() {
     let largest = vec![0x41u8; MAX_SOUND_PACKET];
     let sound = [
         Message::sound_state(true).unwrap(),
+        Message::sound_playing(true).unwrap(),
         Message::sound_packets(&vec![largest.clone(); MAX_SOUND_PACKETS]).unwrap(),
     ];
     for message in &sound {
         let mut link = connect(&phone, &desktop);
         assert_eq!(link.desktop.send(message), Err(Error::InvalidMessage));
         let sealed = link.phone.send(message).unwrap();
-        for phrase in ["sound.", "allowed", "packets", "QUFBQUFB"] {
+        for phrase in ["sound.", "allowed", "playing", "packets", "QUFBQUFB"] {
             assert!(!contains(&sealed, phrase.as_bytes()), "{phrase}");
         }
         assert_eq!(&link.desktop.receive(&sealed).unwrap(), message);

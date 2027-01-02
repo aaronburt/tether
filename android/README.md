@@ -162,6 +162,18 @@ too. If Tether is closed while sharing, the volume comes back when it next start
 Calls, alarms and notification sounds are left out and still play on the phone.
 Apps can refuse to be captured, and those stay silent on the PC.
 
+### Play sound on a PC without the screen
+
+Add the **Play sound on** tile to Quick Settings, where it sits above Android's media
+player. To add it, open **Choose where sound plays** in Tether and tap **Add to Quick
+Settings**, or on Android 12 and older edit the tiles yourself. Tap the tile and pick
+**This phone** or a connected PC. It shows where sound plays.
+
+Each time you pick a PC, Android asks to share your screen, because it has no
+question for sound alone. Tether sends only the sound. You can lock the phone while it
+plays. Picking **This phone**, or losing the PC for 15 seconds, brings the sound back.
+The PC needs the newest [native Windows app](../windows/native/README.md#hear-the-phone).
+
 ## Links and text
 
 To send from the phone, choose **Share** in any app, then **Tether**, then the PC.

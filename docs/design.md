@@ -151,6 +151,7 @@ that both sides may send.
 | `screen.seen` | Desktop to phone | `frame_id` |
 | `screen.refresh` | Desktop to phone | |
 | `sound.state` | Phone to desktop | `allowed` (boolean) |
+| `sound.playing` | Phone to desktop | `playing` (boolean) |
 | `sound.packets` | Phone to desktop | `packets`, 1–4 AAC packets (base64, 1–1,536 bytes each decoded) |
 | `screen.control` | Desktop to phone | `control` (`tap`, `swipe`, `back`, `home`, `recents`, `text` or `key`) |
 | `photos.state` | Phone to desktop | `available` |
@@ -563,6 +564,29 @@ is sent only while **Share phone sound** is on, which is off by default.
   drops. It saves that it muted the phone before doing so, and unmutes when Tether
   next starts if it was closed partway. A phone that was already muted is left alone.
 - Sound comes only with video, never with separate pictures.
+
+### Sound without the screen
+
+The phone can also play on a PC without showing its screen. The user picks **This
+phone** or a PC on the phone, from a Quick Settings tile or the app. It is
+negotiated as `"phone-sound"`, which needs neither `"screen"` nor a switch,
+because nothing starts without that choice and Android's own capture approval.
+
+- `sound.playing` says that sound for this PC starts or ends. After a reconnect the
+  phone sends it again if it is still playing. The same `sound.packets` follow. A
+  desktop ignores both unless it agreed to `"phone-sound"`, and ignores packets
+  while nothing plays and no screen is live.
+- A PC cannot start it or ask for it. Only one PC plays at a time.
+- Android has no approval for sound alone, so it shows its screen capture prompt.
+  Tether creates no virtual display, so no picture is ever taken. That is also why
+  Android lets it go on while the phone is locked.
+- The phone is silent while the PC plays, by the rules above. If the connection is
+  gone for 15 seconds, the sound goes back to the phone.
+- While the screen is shared, the same choice turns **Share phone sound** on or off
+  for the PC that shows it. A new screen capture ends sound without the screen,
+  because Android allows one at a time.
+- Android's own output picker in the media player cannot list a PC for other apps.
+  That needs `MODIFY_AUDIO_ROUTING`, which Android gives only to system apps.
 
 ## Links and text
 

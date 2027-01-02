@@ -30,7 +30,7 @@ apart by:
 | | This one | The previous app |
 | --- | --- | --- |
 | **Settings → About** | `Tether 0.… (native)` | No `(native)` |
-| Installed apps in Windows | Lower version, such as 0.19 | Higher version, such as 0.40.0 |
+| Installed apps in Windows | Lower version, such as 0.19 | Higher version, such as 0.41.0 |
 | Task Manager, **Details** | `tether-native.exe` | `tether-desktop.exe` |
 
 Versions 0.1 and 0.2 were called Tether Native. Updating renames them and keeps
@@ -73,6 +73,10 @@ itself stays quiet while you share, unless you turn its volume up. A
 crossed-out speaker that says **Phone sound is off** means the switch on the phone
 is off. The sound uses the default output of Windows and has its own slider in the
 volume mixer, under Tether.
+
+To hear the phone without its screen, pick this PC with the phone's
+[Play sound on](../../android/README.md#play-sound-on-a-pc-without-the-screen) tile.
+**Phone sound plays here** then shows in the sidebar, with a button to mute it.
 
 ## Send and receive files
 
