@@ -152,6 +152,7 @@ impl Window {
             Setting::Direct(on) => self.switch_direct(on, context),
             Setting::DirectDone(result) => {
                 self.switching = Switching::No;
+                self.refresh();
                 if self.run(result) && !self.state.paired {
                     self.go(Section::Home);
                 }
@@ -798,14 +799,10 @@ impl Window {
             (true, true) => ("Turning off", Setting::Direct(false)),
             (false, true) => ("Turning on", Setting::AskDirect),
         };
-        let button = parts::labelled_button(
-            Kind::Standard,
-            &format!("{caption} connecting without a relay"),
-            caption,
-            !working,
-        )
-        .automation_id("direct")
-        .on_click(ctx.message(Message::Setting(message)));
+        let button = parts::button(Kind::Standard, caption, !working)
+            .automation_id("direct")
+            .automation_name(format!("{caption} connecting without a relay"))
+            .on_click(ctx.message(Message::Setting(message)));
         self.row(self.line_of(glyphs::WIFI, words, button.into()))
     }
 
