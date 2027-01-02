@@ -68,6 +68,7 @@ fun HomeScreen(
     resumed: Int,
     access: Access,
     scroll: ScrollState,
+    openCredits: () -> Unit,
     openDebug: () -> Unit,
     openDangerous: () -> Unit,
     chooseApps: () -> Unit,
@@ -521,6 +522,7 @@ fun HomeScreen(
                     }
                 },
             )
+            OpenRow("Credits", "The projects whose code Tether uses", open = openCredits)
             OpenRow("Debug", "Send test notifications to your PCs", open = openDebug)
             if (SensitiveAccess.supported) {
                 DangerousRow(resumed, openDangerous)

@@ -43,6 +43,7 @@ clear of the status and navigation bars.
 | Home content | 20dp sides, 16dp top and bottom, 12dp between blocks, scrolls |
 | "Apps to mirror" card | Pinned to the bottom of Home, at least 72dp high |
 | First screen | 28dp padding, 16dp between blocks, buttons pinned to the bottom |
+| "Credits" card | In the Home list just before "Debug", at least 72dp high |
 | "Debug" card | In the Home list just before "Dangerous", at least 72dp high |
 | "Dangerous" card | Last in the Home list, at least 72dp high, title in the error colour |
 | App list row | At least 64dp high, 40dp icon, 14dp gap, divider under each |

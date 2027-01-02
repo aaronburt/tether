@@ -39,6 +39,8 @@ android {
         }
     }
 
+    sourceSets["main"].assets.srcDir("../../credits")
+
     buildFeatures {
         aidl = true
         compose = true
