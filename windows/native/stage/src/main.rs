@@ -84,6 +84,8 @@ fn controls(
                     "call-ends" => Cue::CallEnds,
                     "file" => Cue::File,
                     "copy" => Cue::Copy,
+                    "sound" => Cue::Sound,
+                    "sound-ends" => Cue::SoundEnds,
                     _ => return StatusCode::NOT_FOUND,
                 };
                 match cues.send(cue) {

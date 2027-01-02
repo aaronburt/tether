@@ -8,10 +8,10 @@ use tether_core::{
     CALL_CONTROL, CALLS, CLIPBOARD, COLORS, CallAction, CallEntry, CallState, ClientRequest,
     DISMISS, DND, DndState, FILES, FindState, ICONS, LOCATION, LocationFix, MAX_DISMISS,
     MAX_NOTIFICATIONS, MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX,
-    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PHOTOS, PROTOCOL_VERSION,
-    PendingPeer, PhoneStatus, Photo, REPLY, RING, Refusal, RelayEvent, ReplyResult, Responder,
-    Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT,
-    ScreenState, ScreenStatus, Session,
+    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_SOUND, PHONE_STATUS, PHOTOS,
+    PROTOCOL_VERSION, PendingPeer, PhoneStatus, Photo, REPLY, RING, Refusal, RelayEvent,
+    ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING,
+    SCREEN_VIDEO, SHARE_TEXT, ScreenState, ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
@@ -90,6 +90,7 @@ pub enum Update {
     ScreenFrame(ScreenFrame),
     ScreenVideo(ScreenVideo),
     SoundAllowed(bool),
+    SoundPlaying(bool),
     Sound(Vec<Vec<u8>>),
     TextSender(mpsc::Sender<(u64, String)>),
     TextReceive(bool),
@@ -204,6 +205,8 @@ struct SecuredPhone {
     can_type: bool,
     can_play_video: bool,
     can_play_sound: bool,
+    can_hear_phone: bool,
+    sound_playing: bool,
     video: VideoJoiner,
     screen: ScreenState,
     reassembler: Reassembler,
@@ -256,6 +259,8 @@ impl SecuredPhone {
             can_type: false,
             can_play_video: false,
             can_play_sound: false,
+            can_hear_phone: false,
+            sound_playing: false,
             video: VideoJoiner::default(),
             screen: ScreenState::default(),
             reassembler: Reassembler::default(),
@@ -371,6 +376,10 @@ impl SecuredPhone {
         self.screen.allowed && self.screen.status == ScreenStatus::Live
     }
 
+    fn sends_sound(&self) -> bool {
+        (self.can_play_sound && self.screen_is_live()) || self.sound_playing
+    }
+
     async fn screen_command(
         &mut self,
         socket: &mut Socket,
@@ -431,6 +440,7 @@ impl Kind {
         match (self, feature) {
             (Self::Pc { video, .. }, SCREEN_VIDEO) => !video,
             (Self::Pc { video, sound }, SCREEN_SOUND) => !(*video && *sound),
+            (Self::Pc { sound, .. }, PHONE_SOUND) => !sound,
             _ => false,
         }
     }
@@ -459,6 +469,7 @@ impl Kind {
                 SCREEN_TYPING,
                 SCREEN_SOUND,
                 CLIPBOARD,
+                PHONE_SOUND,
             ],
             Self::Service(_) => &[CALLS, PHONE_STATUS, RING, LOCATION, DND],
         }
@@ -872,6 +883,7 @@ impl Desktop {
         phone.can_type = phone.can_control_screen && phone.has(SCREEN_TYPING);
         phone.can_play_video = phone.can_screen && phone.has(SCREEN_VIDEO);
         phone.can_play_sound = phone.can_play_video && phone.has(SCREEN_SOUND);
+        phone.can_hear_phone = phone.has(PHONE_SOUND);
         phone.can_share_text = phone.has(SHARE_TEXT);
         phone.can_files = phone.has(FILES);
         phone.can_clipboard = phone.has(CLIPBOARD);
@@ -1203,8 +1215,15 @@ impl Desktop {
                         }
                         return Ok(Phone::Secured(phone));
                     }
+                    Message::SoundPlaying { playing, .. } => {
+                        if phone.can_hear_phone && phone.sound_playing != playing {
+                            phone.sound_playing = playing;
+                            self.tell(Update::SoundPlaying(playing)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
                     Message::SoundPackets { packets, .. } => {
-                        if phone.can_play_sound && phone.screen_is_live() {
+                        if phone.sends_sound() {
                             let sound = packets
                                 .iter()
                                 .filter_map(|packet| Message::sound_packet_bytes(packet))

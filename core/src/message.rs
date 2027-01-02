@@ -44,6 +44,7 @@ pub const MAX_TYPED_TEXT: usize = 4096;
 pub const MAX_KEY_PRESSES: u8 = 32;
 pub const SCREEN_VIDEO: &str = "screen-video";
 pub const SCREEN_SOUND: &str = "screen-sound";
+pub const PHONE_SOUND: &str = "phone-sound";
 pub const MAX_SOUND_PACKET: usize = 1536;
 pub const MAX_SOUND_PACKETS: usize = 4;
 pub const CLIPBOARD: &str = "clipboard";
@@ -791,6 +792,8 @@ pub enum Message {
     ScreenRefresh { id: MessageId },
     #[serde(rename = "sound.state")]
     SoundState { id: MessageId, allowed: bool },
+    #[serde(rename = "sound.playing")]
+    SoundPlaying { id: MessageId, playing: bool },
     #[serde(rename = "sound.packets")]
     SoundPackets { id: MessageId, packets: Vec<String> },
     #[serde(rename = "screen.control")]
@@ -1256,6 +1259,13 @@ impl Message {
         })
     }
 
+    pub fn sound_playing(playing: bool) -> Result<Self, Error> {
+        Ok(Self::SoundPlaying {
+            id: MessageId::generate()?,
+            playing,
+        })
+    }
+
     pub fn sound_packets(packets: &[Vec<u8>]) -> Result<Self, Error> {
         let message = Self::SoundPackets {
             id: MessageId::generate()?,
@@ -1488,6 +1498,7 @@ impl Message {
             | Self::ScreenSeen { id, .. }
             | Self::ScreenRefresh { id }
             | Self::SoundState { id, .. }
+            | Self::SoundPlaying { id, .. }
             | Self::SoundPackets { id, .. }
             | Self::ScreenControl { id, .. }
             | Self::PhotosState { id, .. }
@@ -1604,7 +1615,8 @@ impl Message {
             | Self::ScreenStop { .. }
             | Self::ScreenSeen { .. }
             | Self::ScreenRefresh { .. }
-            | Self::SoundState { .. } => true,
+            | Self::SoundState { .. }
+            | Self::SoundPlaying { .. } => true,
             Self::TextSend { text, .. } | Self::TextShared { text, .. } => shareable(text),
             Self::TextReceived { of, .. } => of.is_valid(),
             Self::CallState { state, .. } => state.is_valid(),

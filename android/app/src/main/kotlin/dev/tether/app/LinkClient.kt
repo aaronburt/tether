@@ -244,6 +244,10 @@ class LinkClient(
 
     fun playsSound(): Boolean = channel.desktopPlaysSound()
 
+    fun playSound(playing: Boolean) = run { perform(channel.playSound(playing)) }
+
+    fun hearsPhone(): Boolean = channel.desktopHearsPhone()
+
     fun sendSound(packets: List<ByteArray>) = run {
         val waiting = socket?.queueSize() ?: return@run
         if (waiting <= ScreenStream.MAX_QUEUE_BEFORE_SOUND_BYTES) perform(channel.sendSound(packets))

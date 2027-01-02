@@ -9,11 +9,11 @@ use crate::{
     KeyPair, LOCATION, LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON,
     MAX_NOTIFICATIONS, MAX_PHOTO_BYTES, MAX_PHOTOS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS,
     MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, MEDIA, MediaAction, MediaState, Message,
-    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS,
-    PHOTO_CHUNK, PHOTOS, PROTOCOL_VERSION, PairingCode, PhoneStatus, Photo, PublicKey, REPLY, RING,
-    Refusal, RelayEvent, ReplyResult, Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING,
-    SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus,
-    ScreenVideoChunk, Secret, Session,
+    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_SOUND,
+    PHONE_STATUS, PHOTO_CHUNK, PHOTOS, PROTOCOL_VERSION, PairingCode, PhoneStatus, Photo,
+    PublicKey, REPLY, RING, Refusal, RelayEvent, ReplyResult, Role, SCREEN, SCREEN_CONTROL,
+    SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenFrameChunk,
+    ScreenState, ScreenStatus, ScreenVideoChunk, Secret, Session,
     message::{JPEG_SOI, MAX_KEY, starts_video},
     phone_clipboard::PhoneClipboard,
     phone_files::PhoneFiles,
@@ -276,6 +276,8 @@ struct State {
     desktop_plays_video: bool,
     sound_allowed: bool,
     desktop_plays_sound: bool,
+    sound_playing: bool,
+    desktop_hears_phone: bool,
     receives_text: bool,
     desktop_shares_text: bool,
     texts_to_show: VecDeque<MessageId>,
@@ -285,6 +287,12 @@ struct State {
 impl State {
     fn shares_screen(&self) -> bool {
         self.screen.allowed && self.screen.status == ScreenStatus::Live
+    }
+
+    fn shares_sound(&self) -> bool {
+        let with_screen = self.desktop_plays_sound && self.sound_allowed && self.shares_screen();
+        let alone = self.desktop_hears_phone && self.sound_playing;
+        with_screen || alone
     }
 }
 
@@ -396,6 +404,12 @@ fn sound_state_frame(session: &mut Session, allowed: bool) -> Option<Step> {
     Some(Step::Send { frame })
 }
 
+fn sound_playing_frame(session: &mut Session, playing: bool) -> Option<Step> {
+    let message = Message::sound_playing(playing).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
 fn announced_name(features: &[String]) -> Option<String> {
     let name = features
         .iter()
@@ -428,6 +442,7 @@ const FEATURES: &[&str] = &[
     SCREEN_TYPING,
     SCREEN_SOUND,
     CLIPBOARD,
+    PHONE_SOUND,
 ];
 
 fn newly(agreed: &mut bool, features: &[String], name: &str) -> bool {
@@ -537,6 +552,8 @@ impl PhoneChannel {
                 desktop_plays_video: false,
                 sound_allowed: false,
                 desktop_plays_sound: false,
+                sound_playing: false,
+                desktop_hears_phone: false,
                 receives_text: false,
                 desktop_shares_text: false,
                 texts_to_show: VecDeque::new(),
@@ -616,6 +633,7 @@ impl PhoneChannel {
                     state.desktop_types = false;
                     state.desktop_plays_video = false;
                     state.desktop_plays_sound = false;
+                    state.desktop_hears_phone = false;
                     state.desktop_shares_text = false;
                     state.texts_to_show.clear();
                     state.texts_sent.clear();
@@ -894,6 +912,8 @@ impl PhoneChannel {
                         desktop_plays_video,
                         sound_allowed,
                         desktop_plays_sound,
+                        sound_playing,
+                        desktop_hears_phone,
                         receives_text,
                         desktop_shares_text,
                         photos,
@@ -961,6 +981,9 @@ impl PhoneChannel {
                     }
                     if *desktop_plays_video && newly(desktop_plays_sound, &features, SCREEN_SOUND) {
                         steps.extend(sound_state_frame(&mut session, *sound_allowed));
+                    }
+                    if newly(desktop_hears_phone, &features, PHONE_SOUND) && *sound_playing {
+                        steps.extend(sound_playing_frame(&mut session, true));
                     }
                     if newly(desktop_shares_text, &features, SHARE_TEXT) {
                         steps.extend(text_state_frame(&mut session, *receives_text));
@@ -1323,9 +1346,28 @@ impl PhoneChannel {
         self.state().desktop_plays_sound
     }
 
+    pub fn play_sound(&self, playing: bool) -> Vec<Step> {
+        let mut state = self.state();
+        if state.sound_playing == playing {
+            return Vec::new();
+        }
+        state.sound_playing = playing;
+        let wanted = state.desktop_hears_phone;
+        match &mut state.link {
+            Link::Secured(session) if wanted => {
+                sound_playing_frame(session, playing).into_iter().collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn desktop_hears_phone(&self) -> bool {
+        self.state().desktop_hears_phone
+    }
+
     pub fn send_sound(&self, packets: Vec<Vec<u8>>) -> Vec<Step> {
         let mut state = self.state();
-        if !state.desktop_plays_sound || !state.sound_allowed || !state.shares_screen() {
+        if !state.shares_sound() {
             return Vec::new();
         }
         let Link::Secured(session) = &mut state.link else {

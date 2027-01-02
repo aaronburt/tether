@@ -122,6 +122,7 @@ class Links(context: Context) {
                 ScreenShareService.stop(appContext)
                 clearScreenSession()
             }
+            if (id == SoundShareService.pcId) SoundShareService.stop()
             clients.remove(id)?.second?.stop()
             statuses.update { it - id }
         }
@@ -207,6 +208,7 @@ class Links(context: Context) {
                 },
             ) { status ->
                 statuses.update { it + (id to status) }
+                SoundShareService.linkChanged(id, status == Status.Connected)
                 if (status != Status.Connected) {
                     main.execute { onScreenPeerDisconnected(id) }
                 }
@@ -237,6 +239,7 @@ class Links(context: Context) {
     @Synchronized
     fun stop() {
         ScreenShareService.stop(appContext)
+        SoundShareService.stop()
         clearScreenSession()
         clients.values.forEach { it.second.stop() }
         clients.clear()
@@ -491,6 +494,56 @@ class Links(context: Context) {
         val live = screenAllowed && screenStatus == ScreenStatus.LIVE && target == activeScreenPcId
         if (live && soundAllowed) clients[target]?.second?.sendSound(packets)
     }
+
+    @Synchronized
+    fun playSound(pcId: String, playing: Boolean) {
+        clients[pcId]?.second?.playSound(playing)
+    }
+
+    @Synchronized
+    fun sendPhoneSound(pcId: String, packets: List<ByteArray>) {
+        clients[pcId]?.second?.sendSound(packets)
+    }
+
+    fun soundPlaysOn(): String? =
+        SoundShareService.pcId ?: ScreenShareService.activePcId?.takeIf(::screenPlaysSound)
+
+    fun playSoundHere() {
+        SoundShareService.stop()
+        if (ScreenShareService.active) {
+            choices.shareSound = false
+            LinkService.refresh(appContext)
+        }
+    }
+
+    @Synchronized
+    private fun canHear(pcId: String): Boolean {
+        val client = clients[pcId]?.second ?: return false
+        return if (ScreenShareService.active) {
+            pcId == ScreenShareService.activePcId && client.playsSound()
+        } else {
+            client.hearsPhone()
+        }
+    }
+
+    fun soundPlaces(): List<SoundPlace> {
+        val playingOn = soundPlaysOn()
+        val pcs = store.load().getOrNull().orEmpty().map { pairing ->
+            val problem = when {
+                statuses.value[pairing.id] != Status.Connected -> "not connected"
+                ScreenShareService.active && pairing.id != ScreenShareService.activePcId ->
+                    "another PC shows your screen"
+
+                !canHear(pairing.id) -> "can't play sound"
+                else -> null
+            }
+            SoundPlace(pairing.id, pcLabel(choices, pairing), problem, pairing.id == playingOn)
+        }
+        return listOf(SoundPlace(null, "This phone", null, playingOn == null)) + pcs
+    }
+
+    fun nameOf(pcId: String): String =
+        store.load().getOrNull()?.find { it.id == pcId }?.let { pcLabel(choices, it) } ?: "your PC"
 
     private fun clearScreenSession() {
         activeScreenPcId = null

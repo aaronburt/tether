@@ -74,6 +74,10 @@ class Choices(context: Context) {
         get() = preferences.getBoolean("share_sound", false)
         set(value) = preferences.edit().putBoolean("share_sound", value).apply()
 
+    var soundTileAdded: Boolean
+        get() = preferences.getBoolean("sound_tile_added", false)
+        set(value) = preferences.edit().putBoolean("sound_tile_added", value).apply()
+
     val quietBySharing: Boolean
         get() = preferences.getBoolean("quiet_by_sharing", false)
 
