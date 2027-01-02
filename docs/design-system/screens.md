@@ -85,6 +85,9 @@ data. The pairing code is a placeholder.
 ### Settings, further down
 ![Settings, further down](screens/windows/settings-more.png)
 
+### Connect without a relay (testing)
+![The warning before connecting without a relay](screens/windows/direct-warning.png)
+
 ### Unpair
 ![Unpair](screens/windows/unpair.png)
 
