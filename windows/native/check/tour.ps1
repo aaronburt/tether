@@ -87,6 +87,12 @@ try {
                         Start-Sleep -Seconds 1
                     }
                     'startup' { Show-Part $window 'autostart' }
+                    'licence' {
+                        [void](Find-Part $window '=Hide the licence of Snow')
+                        Show-Part $window '=Licence of thiserror'
+                        $terms = (Find-Part $window 'licence').Current.Name
+                        if ($terms -notmatch 'Jake McGinty') { throw 'The licence of Snow is not shown.' }
+                    }
                 }
             }
             $steps = [ordered]@{
@@ -111,7 +117,9 @@ try {
                 'screen-stopped' = @('=Exit full screen', 'screen-toggle')
                 'settings' = @('nav-settings')
                 'startup' = @()
-                'unpair' = @('unpair')
+                'credits' = @('open-credits')
+                'licence' = @('=Licence of Snow')
+                'unpair' = @('credits-back', 'unpair')
                 'small' = @('CloseButton', 'nav-home')
                 'small-sidebar' = @('PART_PaneToggleButton')
             }

@@ -40,6 +40,40 @@ in the same pull request as the change that made it wrong.
    keystores, server addresses or personal data.
 8. A merge into `main` can publish a release (see [README](README.md#releases)),
    so treat every merge as something users may install.
+9. Code taken from another project, even a changed part of it, is credited in the
+   pull request that brings it in. So is every new library, font or icon set. See
+   [Credit other people's code](#credit-other-peoples-code).
+
+## Credit other people's code
+
+Both apps have a **Credits** menu in their settings. It shows
+[credits/credits.json](credits/credits.json), so a new entry needs no code.
+
+1. Check that the licence lets Tether use and share the code.
+2. Save the project's own licence text, with its copyright line, as
+   `credits/licences/NAME.txt`. Apache 2.0 projects share `apache-2.0.txt`.
+3. Add an entry to `credits/credits.json`. For copied or adapted code, use a group
+   called "Code from other projects" and put it first:
+
+```json
+{
+  "name": "The project's name",
+  "by": "Whoever its licence names",
+  "purpose": "What it does in Tether, in a few words",
+  "link": "https://github.com/owner/project",
+  "licence": "MIT",
+  "text": "NAME",
+  "apps": ["android", "windows"]
+}
+```
+
+`apps` says which apps contain it. A library also lists its `packages`, as named in
+`Cargo.toml` or `build.gradle.kts`. `scripts/check-credits.py` runs in CI and fails
+when a library that an app names there has no entry. It cannot see copied code, so
+that depends on rule 9.
+
+The list covers what the apps name themselves, not the smaller libraries that those
+bring along.
 
 ## Merging several pull requests
 
@@ -75,6 +109,7 @@ Stack a pull request on another one's branch only when it needs that work.
 | `desktop/app/` | Previous Windows app, to be replaced by the native one | Tauri 2, plain HTML, CSS and JavaScript |
 | `windows/native/` | Windows app, the default install ([guide](windows/native/README.md)) | Rust, WinUI 3 through `windows-reactor` |
 | `android/` | Phone app | Kotlin, Jetpack Compose, OkHttp |
+| `credits/` | Whose code the apps use, and the licences, shown in both apps | JSON, text |
 | `scripts/` | Release and end-to-end test scripts used by CI | Bash |
 
 ## Check your work
@@ -83,11 +118,13 @@ Stack a pull request on another one's branch only when it needs that work.
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+scripts/check-credits.py
 ```
 
-These cover `core/`, `server/`, `desktop/link/` and `agent/`. The Windows app builds only
-when named (`cargo build -p tether-desktop`), and CI checks it on Windows. The
-native Windows app is a workspace of its own, see its
+The first three cover `core/`, `server/`, `desktop/link/` and `agent/`. The last
+needs Python 3.11 and checks the [credits](#credit-other-peoples-code). The Windows
+app builds only when named (`cargo build -p tether-desktop`), and CI checks it on
+Windows. The native Windows app is a workspace of its own, see its
 [build steps](windows/native/README.md#build-and-run).
 
 For Android, see the [build steps](android/README.md#build), then run

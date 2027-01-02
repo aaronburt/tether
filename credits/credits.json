@@ -1,0 +1,313 @@
+[
+  {
+    "name": "Libraries",
+    "credits": [
+      {
+        "name": "base64",
+        "by": "Alice Maz and Marshall Pierce",
+        "purpose": "Writes keys and pairing codes as text",
+        "link": "https://github.com/marshallpierce/rust-base64",
+        "licence": "MIT",
+        "text": "base64",
+        "apps": ["android", "windows"],
+        "packages": ["base64"]
+      },
+      {
+        "name": "dirs",
+        "by": "The dirs-rs contributors",
+        "purpose": "Finds the folders for your settings and downloads",
+        "link": "https://github.com/soc/dirs-rs",
+        "licence": "MIT",
+        "text": "dirs",
+        "apps": ["windows"],
+        "packages": ["dirs"]
+      },
+      {
+        "name": "futures-rs",
+        "by": "Alex Crichton and the Tokio authors",
+        "purpose": "Sends and receives at the same time",
+        "link": "https://github.com/rust-lang/futures-rs",
+        "licence": "MIT",
+        "text": "futures",
+        "apps": ["windows"],
+        "packages": ["futures-util"]
+      },
+      {
+        "name": "getrandom",
+        "by": "The Rand project",
+        "purpose": "Gets secure random numbers for keys",
+        "link": "https://github.com/rust-random/getrandom",
+        "licence": "MIT",
+        "text": "getrandom",
+        "apps": ["android", "windows"],
+        "packages": ["getrandom"]
+      },
+      {
+        "name": "image",
+        "by": "The image-rs developers",
+        "purpose": "Reads and writes pictures",
+        "link": "https://github.com/image-rs/image",
+        "licence": "MIT",
+        "text": "image",
+        "apps": ["windows"],
+        "packages": ["image"]
+      },
+      {
+        "name": "Java Native Access",
+        "by": "The JNA contributors",
+        "purpose": "Lets the phone app call Tether's shared code",
+        "link": "https://github.com/java-native-access/jna",
+        "licence": "Apache 2.0",
+        "text": "apache-2.0",
+        "apps": ["android"],
+        "packages": ["net.java.dev.jna:jna"]
+      },
+      {
+        "name": "Jetpack Compose and AndroidX",
+        "by": "The Android Open Source Project",
+        "purpose": "Draws every screen",
+        "link": "https://github.com/androidx/androidx",
+        "licence": "Apache 2.0",
+        "text": "apache-2.0",
+        "apps": ["android"],
+        "packages": ["androidx.compose:compose-bom", "androidx.compose.material3:material3", "androidx.activity:activity-compose"]
+      },
+      {
+        "name": "Keyring",
+        "by": "The keyring developers",
+        "purpose": "Keeps your pairing in Windows Credential Manager",
+        "link": "https://github.com/open-source-cooperative/keyring-core",
+        "licence": "MIT",
+        "text": "keyring",
+        "apps": ["windows"],
+        "packages": ["keyring-core", "windows-native-keyring-store"]
+      },
+      {
+        "name": "Kotlin",
+        "by": "JetBrains and the Kotlin contributors",
+        "purpose": "The language the phone app is written in",
+        "link": "https://github.com/JetBrains/kotlin",
+        "licence": "Apache 2.0",
+        "text": "apache-2.0",
+        "apps": ["android"]
+      },
+      {
+        "name": "minisign-verify",
+        "by": "Frank Denis",
+        "purpose": "Checks that an update is signed",
+        "link": "https://github.com/jedisct1/rust-minisign-verify",
+        "licence": "MIT",
+        "text": "minisign-verify",
+        "apps": ["windows"],
+        "packages": ["minisign-verify"]
+      },
+      {
+        "name": "OkHttp",
+        "by": "Square",
+        "purpose": "Keeps the connection to your relay",
+        "link": "https://github.com/square/okhttp",
+        "licence": "Apache 2.0",
+        "text": "apache-2.0",
+        "apps": ["android"],
+        "packages": ["com.squareup.okhttp3:okhttp"]
+      },
+      {
+        "name": "open",
+        "by": "Sebastian Thiel",
+        "purpose": "Opens links and folders",
+        "link": "https://github.com/Byron/open-rs",
+        "licence": "MIT",
+        "text": "open",
+        "apps": ["windows"],
+        "packages": ["open"]
+      },
+      {
+        "name": "qrcode",
+        "by": "kennytm",
+        "purpose": "Makes the pairing code",
+        "link": "https://github.com/kennytm/qrcode-rust",
+        "licence": "MIT",
+        "text": "qrcode",
+        "apps": ["windows"],
+        "packages": ["qrcode"]
+      },
+      {
+        "name": "RustCrypto hashes",
+        "by": "The RustCrypto developers",
+        "purpose": "Checks that files arrive whole",
+        "link": "https://github.com/RustCrypto/hashes",
+        "licence": "MIT",
+        "text": "rustcrypto-hashes",
+        "apps": ["android", "windows"],
+        "packages": ["sha2"]
+      },
+      {
+        "name": "RustCrypto utils",
+        "by": "The RustCrypto developers",
+        "purpose": "Clears keys from memory",
+        "link": "https://github.com/RustCrypto/utils",
+        "licence": "MIT",
+        "text": "rustcrypto-utils",
+        "apps": ["android", "windows"],
+        "packages": ["zeroize"]
+      },
+      {
+        "name": "rustls",
+        "by": "Joseph Birr-Pixton and the rustls contributors",
+        "purpose": "Secures the connection to your relay",
+        "link": "https://github.com/rustls/rustls",
+        "licence": "MIT",
+        "text": "rustls",
+        "apps": ["windows"],
+        "packages": ["rustls"]
+      },
+      {
+        "name": "Serde",
+        "by": "Erick Tryzelaar and David Tolnay",
+        "purpose": "Packs and unpacks Tether's messages",
+        "link": "https://github.com/serde-rs/serde",
+        "licence": "MIT",
+        "text": "mit",
+        "apps": ["android", "windows"],
+        "packages": ["serde"]
+      },
+      {
+        "name": "Serde JSON",
+        "by": "Erick Tryzelaar and David Tolnay",
+        "purpose": "Writes Tether's messages as JSON",
+        "link": "https://github.com/serde-rs/json",
+        "licence": "MIT",
+        "text": "mit",
+        "apps": ["android", "windows"],
+        "packages": ["serde_json"]
+      },
+      {
+        "name": "Shizuku API",
+        "by": "RikkaW",
+        "purpose": "Shows sensitive notifications, if you turn that on",
+        "link": "https://github.com/RikkaApps/Shizuku-API",
+        "licence": "MIT",
+        "text": "shizuku-api",
+        "apps": ["android"],
+        "packages": ["dev.rikka.shizuku:api", "dev.rikka.shizuku:provider"]
+      },
+      {
+        "name": "Snow",
+        "by": "Jake McGinty",
+        "purpose": "Encrypts everything between your phone and PCs",
+        "link": "https://github.com/mcginty/snow",
+        "licence": "MIT",
+        "text": "snow",
+        "apps": ["android", "windows"],
+        "packages": ["snow"]
+      },
+      {
+        "name": "thiserror",
+        "by": "David Tolnay",
+        "purpose": "Describes what went wrong",
+        "link": "https://github.com/dtolnay/thiserror",
+        "licence": "MIT",
+        "text": "mit",
+        "apps": ["android", "windows"],
+        "packages": ["thiserror"]
+      },
+      {
+        "name": "Tokio",
+        "by": "The Tokio contributors",
+        "purpose": "Runs work in the background",
+        "link": "https://github.com/tokio-rs/tokio",
+        "licence": "MIT",
+        "text": "tokio",
+        "apps": ["windows"],
+        "packages": ["tokio"]
+      },
+      {
+        "name": "tokio-tungstenite",
+        "by": "Daniel Abramov and Alexey Galakhov",
+        "purpose": "Keeps the connection to your relay",
+        "link": "https://github.com/snapview/tokio-tungstenite",
+        "licence": "MIT",
+        "text": "tokio-tungstenite",
+        "apps": ["windows"],
+        "packages": ["tokio-tungstenite"]
+      },
+      {
+        "name": "UniFFI",
+        "by": "Mozilla",
+        "purpose": "Connects the phone app to Tether's shared code",
+        "link": "https://github.com/mozilla/uniffi-rs",
+        "licence": "MPL 2.0",
+        "text": "uniffi",
+        "apps": ["android", "windows"],
+        "packages": ["uniffi"]
+      },
+      {
+        "name": "ureq",
+        "by": "Martin Algesten",
+        "purpose": "Downloads updates and the map",
+        "link": "https://github.com/algesten/ureq",
+        "licence": "MIT",
+        "text": "ureq",
+        "apps": ["windows"],
+        "packages": ["ureq"]
+      },
+      {
+        "name": "WebView2",
+        "by": "Microsoft",
+        "purpose": "Comes with the Windows App SDK",
+        "link": "https://www.nuget.org/packages/Microsoft.Web.WebView2",
+        "licence": "BSD 3-Clause",
+        "text": "webview2",
+        "apps": ["windows"]
+      },
+      {
+        "name": "Windows App SDK",
+        "by": "Microsoft",
+        "purpose": "Draws the window, with WinUI 3",
+        "link": "https://github.com/microsoft/WindowsAppSDK",
+        "licence": "Microsoft licence terms",
+        "text": "windows-app-sdk",
+        "apps": ["windows"]
+      },
+      {
+        "name": "windows-rs",
+        "by": "Microsoft",
+        "purpose": "Lets Tether use Windows and WinUI 3",
+        "link": "https://github.com/microsoft/windows-rs",
+        "licence": "MIT",
+        "text": "windows-rs",
+        "apps": ["windows"],
+        "packages": ["windows", "windows-canvas", "windows-pickers", "windows-reactor", "windows-registry", "windows-sys"]
+      },
+      {
+        "name": "winrt-notification",
+        "by": "The Tauri contributors",
+        "purpose": "Shows Windows pop-ups",
+        "link": "https://github.com/tauri-apps/winrt-notification",
+        "licence": "MIT",
+        "text": "winrt-notification",
+        "apps": ["windows"],
+        "packages": ["tauri-winrt-notification"]
+      },
+      {
+        "name": "ZXing",
+        "by": "The ZXing authors",
+        "purpose": "Reads the pairing code",
+        "link": "https://github.com/zxing/zxing",
+        "licence": "Apache 2.0",
+        "text": "apache-2.0",
+        "apps": ["android"]
+      },
+      {
+        "name": "ZXing Android Embedded",
+        "by": "JourneyApps",
+        "purpose": "Scans the pairing code with the camera",
+        "link": "https://github.com/journeyapps/zxing-android-embedded",
+        "licence": "Apache 2.0",
+        "text": "apache-2.0",
+        "apps": ["android"],
+        "packages": ["com.journeyapps:zxing-android-embedded"]
+      }
+    ]
+  }
+]

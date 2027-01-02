@@ -9,6 +9,7 @@ use tether_native_engine::{
 use windows_reactor::*;
 
 use crate::{
+    credits::Crediting,
     glyphs,
     parts::{self, Kind},
     window::{Message, Section, Window},
@@ -173,7 +174,8 @@ impl Window {
     }
 
     pub fn tick(&mut self, context: &ComponentContext<Self>) {
-        let wanted = self.section() == Section::Settings && self.secured();
+        let wanted =
+            self.section() == Section::Settings && self.credits.is_none() && self.secured();
         if !wanted {
             self.ticking = None;
         } else if self.ticking.is_none() {
@@ -330,7 +332,7 @@ impl Window {
             .into()
     }
 
-    fn group(&self, name: &str, rows: Vec<View>) -> View {
+    pub fn group(&self, name: &str, rows: Vec<View>) -> View {
         parts::down(4.0)
             .children((
                 parts::section(name, &self.p).margin(Thickness::new(0.0, 0.0, 0.0, 4.0)),
@@ -663,15 +665,23 @@ impl Window {
         ))
     }
 
-    pub fn settings(&self, ctx: &ViewContext<Self>) -> View {
-        let page = parts::down(24.0).automation_id("settings").children(vec![
-            self.group("Phone", vec![self.phone_row(ctx), self.relay_rows(ctx)]),
-            self.group("Pop-ups and alerts", self.alert_rows(ctx)),
-            self.group("General", self.general_rows(ctx)),
-            self.group("About", vec![self.about_row(ctx)]),
-        ]);
+    fn credits_row(&self, ctx: &ViewContext<Self>) -> View {
+        self.row(
+            self.line(
+                glyphs::LINK,
+                "Credits",
+                "Open-source code used in Tether",
+                parts::button(Kind::Standard, "Show credits", true)
+                    .automation_id("open-credits")
+                    .on_click(ctx.message(Message::Credits(Crediting::Open)))
+                    .into(),
+            ),
+        )
+    }
+
+    pub fn settings_sheet(&self, header: View, page: View) -> View {
         self.sheet(
-            self.header("Settings", Vec::new()),
+            header,
             parts::nothing(),
             self.scroll(
                 Border::new()
@@ -681,5 +691,18 @@ impl Window {
                     .into(),
             ),
         )
+    }
+
+    pub fn settings(&self, ctx: &ViewContext<Self>) -> View {
+        if let Some(credits) = &self.credits {
+            return self.credits(ctx, credits);
+        }
+        let page = parts::down(24.0).automation_id("settings").children(vec![
+            self.group("Phone", vec![self.phone_row(ctx), self.relay_rows(ctx)]),
+            self.group("Pop-ups and alerts", self.alert_rows(ctx)),
+            self.group("General", self.general_rows(ctx)),
+            self.group("About", vec![self.about_row(ctx), self.credits_row(ctx)]),
+        ]);
+        self.settings_sheet(self.header("Settings", Vec::new()), page.into())
     }
 }
