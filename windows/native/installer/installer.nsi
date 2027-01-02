@@ -4,6 +4,7 @@ Unicode true
 !include FileFunc.nsh
 !include WinVer.nsh
 !include x64.nsh
+!include Win\COM.nsh
 
 !define NAME "Tether"
 !if "${EDITION}" == "replacing"
@@ -25,6 +26,7 @@ Unicode true
   !define WELCOME "This installs ${NAME} ${VERSION} for your Windows account.$\r$\n$\r$\nIt is the native version. It runs beside the Tether you may already have and does not change it."
 !endif
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ENTRY}"
+!define SEND_TO "$SENDTO\${NAME}.lnk"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 !define MESSAGE_WINDOWS -3
 !define QUIT 0x8003
@@ -75,6 +77,23 @@ Var Restart
       System::Call 'kernel32::WaitForSingleObject(p r2, i 5000)'
     ${EndIf}
     System::Call 'kernel32::CloseHandle(p r2)'
+  ${EndIf}
+!macroend
+
+!macro REMOVE_SEND_TO
+  StrCpy $2 ""
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
+  ${If} $0 P<> 0
+    ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}", .r1)'
+    ${If} $1 P<> 0
+      ${IPersistFile::Load} $1 '("${SEND_TO}", 0)'
+      ${IShellLink::GetPath} $0 '(.r2, ${NSIS_MAX_STRLEN}, p 0, 0)'
+      ${IUnknown::Release} $1 ""
+    ${EndIf}
+    ${IUnknown::Release} $0 ""
+  ${EndIf}
+  ${If} $2 == "$INSTDIR\${PROGRAM}"
+    Delete "${SEND_TO}"
   ${EndIf}
 !macroend
 
@@ -258,6 +277,7 @@ Section
     CreateDirectory "${SHORTCUTS}"
     CreateShortcut "${SHORTCUT}" "$INSTDIR\${PROGRAM}" "" "" "" "" "" "The native version of Tether"
   !endif
+  CreateShortcut "${SEND_TO}" "$INSTDIR\${PROGRAM}" "--send"
 
   ReadRegStr $0 HKCU "${RUN}" "${ENTRY}"
   ${If} $0 != ""
@@ -280,6 +300,7 @@ SectionEnd
 
 Section Uninstall
   !insertmacro CLOSE_RUNNING
+  !insertmacro REMOVE_SEND_TO
   RMDir /r "$INSTDIR"
   Delete "${SHORTCUT}"
   !ifdef REPLACING

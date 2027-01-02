@@ -64,10 +64,16 @@ On **Links, text and files**, press **Send files** or drop files anywhere on the
 window. The phone saves them in its Downloads. Turn on **Receive files** in Tether
 on the phone first. Put a folder in a zip file to send it.
 
+Or right-click files in File Explorer and choose **Send to**, then **Tether**. On
+Windows 11, choose **Show more options** first, or hold Shift while you
+right-click. Tether opens and shows their progress. If the phone is not connected,
+they wait and go out once it is. Up to 100 files can go at once.
+
 Files shared from the phone are saved in your Downloads. Each one shows its
 progress, **Cancel** while it moves and **Show in folder** once it is there. If
 the connection drops, the file carries on where it stopped. Closing Tether from
-the tray ends it. The previous app cannot send or receive files.
+the tray ends it, also for files that still wait. The previous app cannot send or
+receive files.
 
 ## Credits
 
