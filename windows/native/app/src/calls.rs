@@ -163,6 +163,12 @@ impl Window {
                         .is_selected(*kind == chosen),
                 )
             }));
-        self.sheet(self.header("Calls", Vec::new()), tools, list)
+        let search = self.search(
+            ctx,
+            (&self.call_search, "Search name or number", 240.0),
+            &self.call_search_box,
+            Message::CallSearch,
+        );
+        self.sheet(self.header("Calls", vec![search]), tools, list)
     }
 }

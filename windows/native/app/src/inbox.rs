@@ -19,6 +19,9 @@ use crate::{
 };
 
 const ANY_APP: &str = "All apps";
+const ANY_APP_WIDTH: f64 = 112.0;
+const HEADER_WITHOUT_SEARCH: f64 = 564.0;
+const SEARCH: (f64, f64) = (96.0, 240.0);
 
 #[derive(Clone, PartialEq)]
 struct Look {
@@ -542,27 +545,40 @@ impl Window {
             on: ctx.forward(),
         };
 
-        let (sync, warn) = text::sync(state, now);
         let everything = matches.iter().map(|item| {
             let entry = &item.notification;
             (entry.key.clone(), entry.time)
         });
         let everything = everything.collect();
         let refresh = "Refresh notifications";
+        let spare = self.sheet_width() - HEADER_WITHOUT_SEARCH;
+        let for_app = if self.app_filter.is_some() {
+            (spare - SEARCH.0).clamp(0.0, 88.0)
+        } else {
+            0.0
+        };
+        let picker_width = ANY_APP_WIDTH + for_app;
+        let search_width = (spare - for_app).clamp(SEARCH.0, SEARCH.1);
+        let trouble = text::sync_trouble(state).map_or_else(parts::nothing, |(words, warn)| {
+            parts::caption(words, if warn { p.warning } else { p.soft })
+                .margin(Thickness::new(self.side(), 0.0, self.side(), 8.0))
+                .automation_id("sync")
+                .automation_live_setting(AutomationLiveSetting::Polite)
+                .into()
+        });
         let header = self.header(
             "Notifications",
             vec![
-                parts::caption(sync, if warn { p.warning } else { p.soft })
-                    .max_width(if self.narrow() { 96.0 } else { 220.0 })
-                    .text_trimming(TextTrimming::CharacterEllipsis)
-                    .vertical_alignment(VerticalAlignment::Center)
-                    .automation_id("sync")
-                    .automation_live_setting(AutomationLiveSetting::Polite)
-                    .into(),
                 parts::icon_button(glyphs::REFRESH, refresh, text::can_refresh(state))
                     .on_click(ctx.message(Message::Refresh))
                     .tooltip(refresh),
-                self.app_picker(ctx),
+                self.search(
+                    ctx,
+                    (&self.search, "Search notifications", search_width),
+                    &self.search_box,
+                    Message::Search,
+                ),
+                self.app_picker(ctx, picker_width),
                 self.view_menu(ctx, layout.group, layout.compact),
                 parts::button(
                     Kind::Standard,
@@ -645,10 +661,10 @@ impl Window {
                 .into(),
             )
         };
-        self.sheet(header, parts::nothing(), list)
+        self.sheet(header, trouble, list)
     }
 
-    fn app_picker(&self, ctx: &ViewContext<Self>) -> View {
+    fn app_picker(&self, ctx: &ViewContext<Self>, width: f64) -> View {
         let apps = lists::apps(&self.state.notifications, self.app_filter.as_deref());
         let chosen = self
             .app_filter
@@ -659,8 +675,8 @@ impl Window {
             .chain(apps.iter().cloned())
             .collect();
         ComboBox::new()
-            .min_width(112.0)
-            .max_width(if self.narrow() { 128.0 } else { 200.0 })
+            .min_width(ANY_APP_WIDTH)
+            .max_width(width)
             .automation_name("Filter by app")
             .items_source(names)
             .selected_index(chosen)

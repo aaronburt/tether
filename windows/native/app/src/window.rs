@@ -186,6 +186,7 @@ pub struct Window {
     pub call_filter: Option<CallKind>,
     pub badges: Badges,
     pub search_box: ElementRef<TextBox>,
+    pub call_search_box: ElementRef<TextBox>,
     pane_open_over: bool,
     pub handle: Rc<Cell<usize>>,
     pub read_at: Instant,
@@ -220,10 +221,6 @@ impl Window {
 
     pub fn private(&self) -> bool {
         self.state.preferences.privacy
-    }
-
-    pub fn narrow(&self) -> bool {
-        self.size.0 < 900.0
     }
 
     pub fn side(&self) -> f64 {
@@ -636,7 +633,7 @@ impl Window {
                         title,
                         parts::across(8.0)
                             .grid_column(2)
-                            .margin(Thickness::new(12.0, 0.0, 0.0, 0.0))
+                            .margin(Thickness::new(24.0, 0.0, 0.0, 0.0))
                             .vertical_alignment(VerticalAlignment::Center)
                             .children(more),
                     )),
@@ -647,85 +644,48 @@ impl Window {
     fn title_bar(&self, ctx: &ViewContext<Self>) -> View {
         let name = &self.session.app.identity().name;
         let ready = self.state.set_up;
-        let private = self.private();
-        let hint = if private {
-            "Privacy mode is on. Show message previews, caller details and media"
-        } else {
-            "Privacy mode. Hide message previews, caller details and media"
-        };
-        let privacy = parts::when(ready, || {
-            parts::icon_button(glyphs::PRIVACY, hint, true)
-                .width(40.0)
-                .height(36.0)
-                .margin(Thickness::new(0.0, 0.0, 8.0, 0.0))
-                .background(if private { self.p.sel } else { CLEAR })
-                .automation_id("privacy")
-                .on_click(ctx.message(Message::TogglePrivacy))
-                .content(if private {
-                    parts::icon(glyphs::PRIVACY, 16.0, ThemeBrush::Accent)
-                } else {
-                    parts::glyph(glyphs::PRIVACY, 16.0)
-                })
-                .tooltip(hint)
-        });
         let bar = TitleBar::new()
             .title(name.as_str())
             .preferred_height(WindowTitleBarHeight::Tall)
             .is_pane_toggle_button_visible(ready)
-            .on_pane_toggle_requested(ctx.message(Message::ToggleSidebar))
-            .content(Grid::new().keyed_children(self.search(ctx)))
-            .right_header(privacy);
+            .on_pane_toggle_requested(ctx.message(Message::ToggleSidebar));
         match Icon::image_uri("ms-appx:///icons/icon.png") {
             Ok(icon) => bar.icon(icon).into(),
             Err(_) => bar.into(),
         }
     }
 
-    fn search(&self, ctx: &ViewContext<Self>) -> Option<KeyedView> {
-        if !self.state.set_up || self.state.qr.is_some() {
-            return None;
-        }
-        let (key, value, hint, on): (_, _, _, fn(String) -> Message) = match self.section() {
-            Section::Home => (
-                "home",
-                &self.search,
-                "Search notifications",
-                Message::Search,
-            ),
-            Section::Calls => (
-                "calls",
-                &self.call_search,
-                "Search name or number",
-                Message::CallSearch,
-            ),
-            _ => return None,
-        };
+    pub fn search(
+        &self,
+        ctx: &ViewContext<Self>,
+        (value, hint, width): (&str, &str, f64),
+        place: &ElementRef<TextBox>,
+        on: fn(String) -> Message,
+    ) -> View {
         let private = self.private();
         let field = TextBox::new()
             .text(value)
-            .placeholder_text(if private { "Privacy mode on" } else { hint })
+            .placeholder_text("Search")
             .is_enabled(!private)
             .padding(Thickness::new(11.0, 5.0, 36.0, 6.0))
             .automation_id("search")
             .automation_name(hint)
-            .element_ref(&self.search_box)
+            .element_ref(place)
             .on_text_changed(ctx.callback(move |text: Rc<str>| on(text.to_string())));
-        Some(keyed(
-            key,
-            Grid::new()
-                .width(if self.narrow() { 280.0 } else { 360.0 })
-                .children((
-                    field,
-                    parts::icon(glyphs::SEARCH, 12.0, self.p.soft)
-                        .horizontal_alignment(HorizontalAlignment::Right)
-                        .margin(Thickness::new(0.0, 0.0, 12.0, 0.0)),
-                ))
-                .tooltip(if private {
-                    "Search is paused in privacy mode".into()
-                } else {
-                    format!("{hint} (Ctrl+F)")
-                }),
-        ))
+        Grid::new()
+            .width(width)
+            .margin(Thickness::new(0.0, 0.0, 4.0, 0.0))
+            .children((
+                field,
+                parts::icon(glyphs::SEARCH, 12.0, self.p.soft)
+                    .horizontal_alignment(HorizontalAlignment::Right)
+                    .margin(Thickness::new(0.0, 0.0, 12.0, 0.0)),
+            ))
+            .tooltip(if private {
+                "Search is paused in privacy mode".into()
+            } else {
+                format!("{hint} (Ctrl+F)")
+            })
     }
 
     fn keys(&self, ctx: &ViewContext<Self>) -> RoutedCallback<KeyEventInfo> {
@@ -808,6 +768,7 @@ impl Component for Window {
             call_filter: None,
             badges: Badges::default(),
             search_box: ElementRef::new(),
+            call_search_box: ElementRef::new(),
             pane_open_over: false,
             handle: Rc::default(),
             read_at: Instant::now(),
@@ -979,12 +940,16 @@ impl Component for Window {
             Message::ClearCallFilters => {
                 self.call_search.clear();
                 self.call_filter = None;
-                let _ = self.search_box.request_focus();
+                let _ = self.call_search_box.request_focus();
                 self.count();
             }
             Message::FocusSearch => {
-                if self.state.paired && matches!(self.section(), Section::Home | Section::Calls) {
-                    let _ = self.search_box.request_focus();
+                if self.state.paired {
+                    let _ = match self.section() {
+                        Section::Home => self.search_box.request_focus(),
+                        Section::Calls => self.call_search_box.request_focus(),
+                        _ => return,
+                    };
                 }
             }
             Message::SetupKey(key) => self.setup_key = key,
