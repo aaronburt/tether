@@ -7,24 +7,14 @@ Unicode true
 !include Win\COM.nsh
 
 !define NAME "Tether"
-!if "${EDITION}" == "replacing"
-  !define REPLACING
-  !define ENTRY "Tether"
-  !define SHORTCUT "$SMPROGRAMS\Tether.lnk"
-  !define ID "dev.tether.desktop"
-  !define PROGRAM "tether-desktop.exe"
-  !define FOLDER "$LOCALAPPDATA\Tether"
-  !define WELCOME "This installs ${NAME} ${VERSION} for your Windows account and keeps your pairing and settings. If ${NAME} is open, it closes first."
-!else
-  !define ENTRY "Tether Native"
-  !define SHORTCUTS "$SMPROGRAMS\Tether"
-  !define SHORTCUT "${SHORTCUTS}\Tether.lnk"
-  !define FORMER_SHORTCUT "$SMPROGRAMS\Tether Native.lnk"
-  !define ID "dev.tether.native"
-  !define PROGRAM "tether-native.exe"
-  !define FOLDER "$LOCALAPPDATA\Programs\Tether Native"
-  !define WELCOME "This installs ${NAME} ${VERSION} for your Windows account.$\r$\n$\r$\nIt is the native version. It runs beside the Tether you may already have and does not change it."
-!endif
+!define ENTRY "Tether Native"
+!define SHORTCUTS "$SMPROGRAMS\Tether"
+!define SHORTCUT "${SHORTCUTS}\Tether.lnk"
+!define FORMER_SHORTCUT "$SMPROGRAMS\Tether Native.lnk"
+!define ID "dev.tether.native"
+!define PROGRAM "tether-native.exe"
+!define FOLDER "$LOCALAPPDATA\Programs\Tether Native"
+!define WELCOME "This installs ${NAME} ${VERSION} for your Windows account.$\r$\n$\r$\nIt is the native version. It runs beside the Tether you may already have and does not change it."
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ENTRY}"
 !define SEND_TO "$SENDTO\${NAME}.lnk"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -143,34 +133,6 @@ Function un.onInit
   !insertmacro CHOOSE_FOLDER
 FunctionEnd
 
-!ifdef REPLACING
-!macro CLOSE_REPLACED
-  nsExec::Exec 'taskkill /F /IM "${PROGRAM}"'
-  Pop $0
-  Sleep 500
-!macroend
-
-!macro REMOVE_REPLACED
-  ReadRegStr $0 HKCU "${UNINSTALL}" InstallLocation
-  ${If} $0 != ""
-    StrCpy $1 $0 1
-    ${If} $1 == '"'
-      StrCpy $0 $0 -1 1
-    ${EndIf}
-    ${If} $0 != $INSTDIR
-    ${AndIf} ${FileExists} "$0\uninstall.exe"
-      ExecWait '"$0\uninstall.exe" /S /UPDATE _?=$0'
-      Delete "$0\uninstall.exe"
-      RMDir "$0"
-    ${EndIf}
-  ${EndIf}
-  DeleteRegKey HKCU "${UNINSTALL}"
-  ${If} ${FileExists} "$DESKTOP\${NAME}.lnk"
-    CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\${PROGRAM}"
-  ${EndIf}
-!macroend
-!endif
-
 Function WaitUntilClosed
   StrCpy $1 0
   ${DoWhile} ${FileExists} "$INSTDIR\${PROGRAM}"
@@ -236,9 +198,6 @@ FunctionEnd
 Section
   SetOutPath "$TEMP"
   !insertmacro CLOSE_RUNNING
-  !ifdef REPLACING
-    !insertmacro CLOSE_REPLACED
-  !endif
   Call WaitUntilClosed
   RMDir /r "$INSTDIR.old"
   ${If} ${FileExists} "$INSTDIR\*"
@@ -267,16 +226,9 @@ Section
   ${EndIf}
   SetOutPath "$PROFILE"
   RMDir /r "$INSTDIR.old"
-  !ifdef REPLACING
-    !insertmacro REMOVE_REPLACED
-  !endif
-  !ifdef REPLACING
-    CreateShortcut "${SHORTCUT}" "$INSTDIR\${PROGRAM}"
-  !else
-    Delete "${FORMER_SHORTCUT}"
-    CreateDirectory "${SHORTCUTS}"
-    CreateShortcut "${SHORTCUT}" "$INSTDIR\${PROGRAM}" "" "" "" "" "" "The native version of Tether"
-  !endif
+  Delete "${FORMER_SHORTCUT}"
+  CreateDirectory "${SHORTCUTS}"
+  CreateShortcut "${SHORTCUT}" "$INSTDIR\${PROGRAM}" "" "" "" "" "" "The native version of Tether"
   CreateShortcut "${SEND_TO}" "$INSTDIR\${PROGRAM}" "--send"
 
   ReadRegStr $0 HKCU "${RUN}" "${ENTRY}"
@@ -303,11 +255,7 @@ Section Uninstall
   !insertmacro REMOVE_SEND_TO
   RMDir /r "$INSTDIR"
   Delete "${SHORTCUT}"
-  !ifdef REPLACING
-    Delete "$DESKTOP\${NAME}.lnk"
-  !else
-    RMDir "${SHORTCUTS}"
-  !endif
+  RMDir "${SHORTCUTS}"
   DeleteRegValue HKCU "${RUN}" "${ENTRY}"
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\${ID}"
   DeleteRegKey HKCU "${UNINSTALL}"

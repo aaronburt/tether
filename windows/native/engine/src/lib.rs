@@ -30,9 +30,7 @@ use clipboard_sync::ClipboardSync;
 pub use clipboard_sync::ClipboardView;
 use files::{Files, FilesView};
 use host::JoinHandle;
-pub use host::{
-    AppHandle, Edition, Event, Folders, Identity, encryption_library, runtime, settled, spawn,
-};
+pub use host::{AppHandle, Event, Folders, Identity, encryption_library, runtime, settled, spawn};
 pub use player::{Player, Players, SoundPackets, Speaker, VideoPacket};
 use preferences::{AppRule, Preferences};
 use qrcode::{QrCode, types::Color};

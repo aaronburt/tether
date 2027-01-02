@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use tether_native_engine::{
-    self as engine, Edition,
+    self as engine,
     alerts::AlertSettings,
     preferences::AppRule,
     ui::{clock, text},
@@ -171,11 +171,7 @@ impl Window {
 
     fn about(&self) -> String {
         let identity = self.session.app.identity();
-        let own = format!("{} {}", identity.name, env!("TETHER_VERSION"));
-        match identity.edition {
-            Edition::Beside => format!("{own} (native)"),
-            Edition::Replacing => own,
-        }
+        format!("{} {} (native)", identity.name, env!("TETHER_VERSION"))
     }
 
     pub fn tick(&mut self, context: &ComponentContext<Self>) {

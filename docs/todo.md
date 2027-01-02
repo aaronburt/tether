@@ -84,7 +84,7 @@ What happens to PCs that still have the previous app is in
 | Pop-ups, saving a photo, unpairing, **Clear all** and **Start with Windows** in the native app on a real phone and PC | Not checked | The owner's general word on 0.1 did not name these |
 | Installs, upgrades with its pairing kept and uninstalls without touching the previous app | Partly | CI does this on Windows beside the previous app. The owner installed 0.1 beside it. Upgrading and uninstalling not tried on a real PC |
 | Called Tether, and the only Windows app | Partly | From 0.3. CI updates the released 0.2 and checks that no old name is left and that neither app touches the other. Not tried on a real PC |
-| PCs that still have the previous app | Undecided | It keeps working but gets no more updates. The owner chooses whether an update moves those PCs to the native app or they are [moved by hand](../windows/native/README.md#move-from-the-previous-app) |
+| Move PCs that still have the previous app | Blocked | It keeps working but gets no more updates. The owner chose on 2027-01-02 to [move them by hand](../windows/native/README.md#move-from-the-previous-app), and does that |
 | Updates itself, only when signed | Partly | Built. CI refuses an altered and a replayed update and installs a genuine one. On the owner's PC an update stopped with "Tether is still in use" on 2026-12-30. The next release replaces the files even when Windows holds the folder. Try again with the update after it |
 
 ## Notification controls
