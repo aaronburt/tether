@@ -11,6 +11,7 @@ flowchart LR
     List <--> Find[Find phone]
     List <--> Screen
     List <--> Settings[Settings via sidebar or avatar]
+    Settings <--> Credits
     Calls <--> Settings
     Settings -->|Unpair, confirm| Setup
   end
@@ -18,6 +19,7 @@ flowchart LR
     Access -->|access granted| Home
     Home -->|scan| Scan --> Home
     Home <--> Apps[Apps to mirror]
+    Home <--> PhoneCredits[Credits] <--> Licence
     Home <--> Debug
     Home <--> Dangerous
     Home -->|Unpair| Sheet[Unpair sheet] --> Home
@@ -40,6 +42,7 @@ data, so the pairing code and photos are placeholders.
 | Find phone | Ring the phone, and ask for its position on an OpenStreetMap map |
 | Screen | View the phone screen after approval on the phone. Mute the phone's sound, pin the window, enter full screen, zoom or pan locally. The mode indicator shows when phone control is active, and the bar below says whether typing goes to the phone. |
 | Settings | Check connection diagnostics and notification access, choose phone alerts, check for updates, mute pop-ups, restore hidden or muted apps, control Do not disturb, toggle Start with Windows, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from Settings or the phone avatar) |
+| Credits | In the native app, opened from the end of Settings. The projects whose code, fonts and icons it uses, each with its licence and a link |
 
 ### Setup
 ![Setup](screens/windows/setup.png)
@@ -96,6 +99,7 @@ Pictures from the device tests on a small emulator screen.
 | Scan | Read the code on the PC |
 | Home | See each PC's link, pair, send a test, switch ringing, location, replies, media controls and call log on or off, reach the app choice |
 | Apps to mirror | Choose apps, or all of them |
+| Credits | The projects whose code the app uses. One opens its licence and a link to its page |
 | Debug | Send test notifications of each kind to the connected PCs, and clear them |
 | Dangerous | Settings that use Shizuku, each with a warning before it turns on. Shown on Android 15 and later |
 | Unpair sheet | Confirm removing a PC |

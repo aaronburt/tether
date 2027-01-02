@@ -2,6 +2,7 @@
 
 mod bridge;
 mod calls;
+mod credits;
 mod desktop;
 mod find;
 #[allow(dead_code)]

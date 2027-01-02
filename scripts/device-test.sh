@@ -87,6 +87,7 @@ for name in rustCoreEncryptsAndDecryptsOnDevice \
     testNotificationsAreMirroredAsTheirSummariesSay \
     unfinishedAndBriefTestNotificationsStayOnThePhone \
     theDebugMenuSendsTheChosenNotification \
+    theCreditsMenuShowsWhoseCodeIsUsedAndItsLicence \
     remoteControlCannotTouchTether \
     typingFromThePcFillsInTheFocusedField \
     typingFromThePcCannotReachTetherOrAnUnfocusedScreen \

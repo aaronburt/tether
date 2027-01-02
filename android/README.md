@@ -188,6 +188,11 @@ is a real Android notification, so it takes the same path as any app's and also
 shows on the phone. They are sent whatever is chosen under **Apps to mirror**. No
 other notification from Tether itself is.
 
+## Credits
+
+**Credits**, near the end of the main screen, lists the projects whose code the app
+uses. Tap one for its licence and a link to its page.
+
 ## Build
 
 Needs the Android SDK (`ANDROID_HOME`) with platform 37.2 and NDK 29.0.14206865,
