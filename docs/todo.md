@@ -70,6 +70,7 @@ Design is in [design.md](design.md#file-transfer).
 | Tray phone battery and charging status, battery alerts and delayed disconnect alerts | Partly | Automated tests cover thresholds, cancellation and mute settings. Verify the tray and pop-ups on Windows. |
 | Privacy mode in the sidebar | Partly | Tested preview and caller masking. Verify Windows pop-ups and restart persistence on a PC. |
 | Connection diagnostics | Partly | Owner confirmed use away from home and reconnecting on 2026-12-30. Tested relay round trips, sync and access states. Check permission changes on hardware. |
+| Volume slider for the phone, and for this PC while the phone's sound plays here | Partly | Built. Tests cover older versions on either side, and the emulator test checks that a PC can't bring back the sound of a quiet phone. Needs a try on a real phone |
 | Optional media player and controls | Partly | Protocol and UI tests cover playback, unsupported actions and stale sessions. Verify artwork, volume, player switching and revocation with real Android players. |
 
 ## Native Windows app
