@@ -12,7 +12,7 @@ use windows_pickers::OpenFilePicker;
 use windows_reactor::*;
 
 use crate::{
-    glyphs,
+    bridge, glyphs,
     parts::{self, Kind},
     window::{Message, Section, Window},
 };
@@ -41,6 +41,16 @@ fn dropped(data: DroppedData) -> Message {
 }
 
 impl Window {
+    pub fn send_waiting_files(&mut self) {
+        let paths = bridge::take_files();
+        if !paths.is_empty() {
+            let sent = engine::send_files_when_ready(self.app(), paths);
+            self.run(sent);
+            self.go(Section::Shared);
+            self.count();
+        }
+    }
+
     pub fn share(&mut self, act: Sharing, context: &ComponentContext<Self>) {
         match act {
             Sharing::Edit(text) => self.share_text = text,

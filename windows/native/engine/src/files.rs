@@ -51,6 +51,7 @@ struct Transfer {
     view: FileView,
     received: Option<String>,
     path: Option<PathBuf>,
+    held: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -65,6 +66,10 @@ fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
+fn hand_over(commands: Option<&mpsc::Sender<FileCommand>>, token: u64, path: PathBuf) -> bool {
+    commands.is_some_and(|commands| commands.try_send(FileCommand::Send { token, path }).is_ok())
 }
 
 impl Files {
@@ -82,6 +87,7 @@ impl Files {
             },
             received: None,
             path: None,
+            held: None,
         });
         let mut ended = 0;
         self.transfers.retain(|transfer| {
@@ -105,7 +111,10 @@ impl Files {
 
     pub fn apply(&mut self, update: FileUpdate) -> Option<String> {
         match update {
-            FileUpdate::Allowed(allowed) => self.allowed = Some(allowed),
+            FileUpdate::Allowed(allowed) => {
+                self.allowed = Some(allowed);
+                self.release(allowed);
+            }
             FileUpdate::Sending { token, done, size } => {
                 if let Some(transfer) = self.sending(token) {
                     transfer.view.done = done;
@@ -154,11 +163,36 @@ impl Files {
 
     pub fn send(&mut self, paths: Vec<PathBuf>) -> Result<(), String> {
         match self.allowed {
-            None => return Err("Connect your phone to send files to it.".into()),
-            Some(false) => return Err("Turn on Receive files on your phone.".into()),
-            Some(true) => {}
+            None => Err("Connect your phone to send files to it.".into()),
+            Some(false) => Err("Turn on Receive files on your phone.".into()),
+            Some(true) => self.queue(paths),
         }
+    }
+
+    pub fn send_when_ready(&mut self, paths: Vec<PathBuf>) -> Result<(), String> {
+        match self.allowed {
+            None => self.queue(paths),
+            Some(_) => self.send(paths),
+        }
+    }
+
+    fn release(&mut self, allowed: bool) {
+        for transfer in self.transfers.iter_mut().rev() {
+            let Some(path) = transfer.held.take() else {
+                continue;
+            };
+            let token = transfer.view.id;
+            if !allowed {
+                transfer.view.status = FileStatus::Ended(FileResult::Off);
+            } else if !hand_over(self.commands.as_ref(), token, path) {
+                transfer.view.status = FileStatus::Ended(FileResult::Failed);
+            }
+        }
+    }
+
+    fn queue(&mut self, paths: Vec<PathBuf>) -> Result<(), String> {
         let commands = self.commands.clone().ok_or(UNREACHABLE)?;
+        let ready = self.allowed.is_some();
         let waiting = self
             .transfers
             .iter()
@@ -178,11 +212,9 @@ impl Files {
                 continue;
             }
             let transfer = self.begin(false, name.to_string_lossy().into_owned(), 0);
-            let token = transfer.view.id;
-            if commands
-                .try_send(FileCommand::Send { token, path })
-                .is_err()
-            {
+            if !ready {
+                transfer.held = Some(path);
+            } else if !hand_over(Some(&commands), transfer.view.id, path) {
                 transfer.view.status = FileStatus::Ended(FileResult::Failed);
                 problem = Some(UNREACHABLE);
             }
@@ -190,14 +222,18 @@ impl Files {
         problem.map_or(Ok(()), |problem| Err(problem.into()))
     }
 
-    pub fn cancel(&self, id: u64) -> Result<(), String> {
+    pub fn cancel(&mut self, id: u64) -> Result<(), String> {
         let Some(transfer) = self
             .transfers
-            .iter()
+            .iter_mut()
             .find(|transfer| transfer.view.id == id && transfer.view.active())
         else {
             return Ok(());
         };
+        if transfer.held.take().is_some() {
+            transfer.view.status = FileStatus::Ended(FileResult::Cancelled);
+            return Ok(());
+        }
         let command = match &transfer.received {
             Some(file) => FileCommand::CancelReceiving(file.clone()),
             None => FileCommand::CancelSending(id),
@@ -321,6 +357,75 @@ mod tests {
             })
         );
         assert!(sent.try_recv().is_err());
+    }
+
+    #[test]
+    fn files_sent_before_the_phone_is_there_wait_and_then_go_in_order() {
+        let (commands, mut sent) = mpsc::channel(4);
+        let mut files = Files {
+            commands: Some(commands),
+            ..Files::default()
+        };
+        files
+            .send_when_ready(vec![here("a.txt"), here("b.txt"), here("c.txt")])
+            .unwrap();
+        let waiting = files.view(false).items;
+        assert!(
+            waiting
+                .iter()
+                .all(|item| item.status == FileStatus::Waiting)
+        );
+        assert!(sent.try_recv().is_err());
+        files.cancel(waiting[1].id).unwrap();
+        files.disconnected();
+        files.apply(FileUpdate::Allowed(true));
+        files.apply(FileUpdate::Allowed(true));
+        for name in ["a.txt", "c.txt"] {
+            assert!(
+                matches!(sent.try_recv(), Ok(FileCommand::Send { path, .. }) if path == here(name))
+            );
+        }
+        assert!(sent.try_recv().is_err());
+        assert_eq!(
+            files.view(false).items[1].status,
+            FileStatus::Ended(FileResult::Cancelled)
+        );
+        files.send_when_ready(vec![here("d.txt")]).unwrap();
+        assert!(sent.try_recv().is_ok());
+    }
+
+    #[test]
+    fn files_that_waited_end_when_the_phone_does_not_receive_any() {
+        let (commands, mut sent) = mpsc::channel(4);
+        let mut files = Files {
+            commands: Some(commands),
+            ..Files::default()
+        };
+        files.send_when_ready(vec![here("a.txt")]).unwrap();
+        files.apply(FileUpdate::Allowed(false));
+        assert_eq!(
+            files.view(false).items[0].status,
+            FileStatus::Ended(FileResult::Off)
+        );
+        files.apply(FileUpdate::Allowed(true));
+        assert!(sent.try_recv().is_err());
+        files.apply(FileUpdate::Allowed(false));
+        assert!(files.send_when_ready(vec![here("b.txt")]).is_err());
+        assert_eq!(files.view(false).items.len(), 1);
+    }
+
+    #[test]
+    fn files_that_wait_count_towards_the_most_at_once() {
+        let (commands, _sent) = mpsc::channel(4);
+        let mut files = Files {
+            commands: Some(commands),
+            ..Files::default()
+        };
+        files
+            .send_when_ready(vec![here("a.txt"); MOST_WAITING])
+            .unwrap();
+        assert!(files.send_when_ready(vec![here("b.txt")]).is_err());
+        assert_eq!(files.view(false).items.len(), MOST_WAITING);
     }
 
     #[test]
