@@ -51,8 +51,6 @@ try {
                         [void](Find-Part $window '=No matching notifications')
                     }
                     'collapsed' {
-                        Move-Slider $window '=Phone volume' 5
-                        if ((Send-Cue 'volume') -ne 5) { throw 'The phone was not sent its volume.' }
                         Write-Part $window 'search' ''
                         [void](Find-Part $window '=Clear all')
                     }
@@ -99,6 +97,8 @@ try {
                     'code-copied' {
                         [void](Find-Part $window '=Copied 482913')
                         if ((Get-Clipboard) -ne '482913') { throw 'The code is not on the clipboard.' }
+                        Move-Slider $window '=Phone volume' 5
+                        if ((Send-Cue 'volume') -ne 5) { throw 'The phone was not sent its volume.' }
                     }
                     'files' {
                         Send-Cue 'file'
