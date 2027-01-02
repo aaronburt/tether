@@ -64,6 +64,8 @@ class Links(context: Context) {
         quietPhone,
         changed = { state -> each { it.setMedia(state) } },
         volumeChanged = { volume -> each { it.setMediaVolume(volume) } },
+        progressChanged = { progress -> each { it.setMediaProgress(progress) } },
+        coverChanged = { session, cover -> each { it.setMediaCover(session, cover) } },
     )
     val clipboard = ClipboardSource(
         appContext,
@@ -178,6 +180,13 @@ class Links(context: Context) {
                         }
                     }
                 },
+                seek = { session, position ->
+                    main.execute {
+                        if (clients[id]?.first === channel && statuses.value[id] == Status.Connected) {
+                            media.seek(session, position)
+                        }
+                    }
+                },
                 callControl = { call, action ->
                     main.execute {
                         if (clients[id]?.first === channel && statuses.value[id] == Status.Connected) {
@@ -239,6 +248,8 @@ class Links(context: Context) {
             client.setCall(calling.state())
             media.current?.let(client::setMedia)
             media.volume?.let(client::setMediaVolume)
+            media.progress()?.let(client::setMediaProgress)
+            media.current?.let { client.setMediaCover(it.session, media.cover) }
             client.setScreen(screenStateFor(id))
             client.allowSound(soundAllowed)
             client.setPhotos(photosAllowed)

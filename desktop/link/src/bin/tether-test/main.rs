@@ -119,6 +119,7 @@ async fn command(arguments: &[String]) -> Outcome {
                     sound: !options.is_empty(),
                     clipboard: true,
                     volume: !options.is_empty(),
+                    player: !options.is_empty(),
                 },
             ));
             let mut file_sent = false;
@@ -197,6 +198,16 @@ async fn command(arguments: &[String]) -> Outcome {
                     Update::MediaControl(_) | Update::VolumeControl(_) | Update::Volume(_) => {}
                     Update::Media(Some(state)) => println!("media playing={}", state.playing),
                     Update::Media(None) => println!("media cleared"),
+                    Update::MediaSeek(_) => {}
+                    Update::MediaProgress(Some(progress)) => println!(
+                        "media position={} of={} can_seek={}",
+                        progress.position,
+                        progress.duration.unwrap_or_default(),
+                        progress.can_seek
+                    ),
+                    Update::MediaProgress(None) => println!("media position cleared"),
+                    Update::MediaCover(Some(cover)) => println!("media cover={}", cover.len()),
+                    Update::MediaCover(None) => println!("media cover cleared"),
                     Update::DndControl(sender) => dnd_control = Some(sender),
                     Update::Dnd(state) => {
                         println!(

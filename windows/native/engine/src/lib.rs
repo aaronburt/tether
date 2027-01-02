@@ -13,6 +13,7 @@ pub mod preferences;
 pub mod sharing;
 mod store;
 pub mod tiles;
+mod timeline;
 mod toast;
 pub mod tray;
 pub mod ui;
@@ -45,6 +46,8 @@ use tether_link::{
     Extras, FileAccess, FindCommand, Pairing, ReplyCommand, ScreenCommand, Status, Timing, Update,
     describe, run_with_extras,
 };
+use timeline::Timeline;
+pub use timeline::{Playhead, TimelineView, seek};
 use tokio::sync::mpsc;
 pub use updates::{Release, check_for_updates, install_update};
 use volume::PhoneVolume;
@@ -483,6 +486,7 @@ struct Inner {
     media: Option<MediaState>,
     media_commands: Option<mpsc::Sender<(u32, MediaAction)>>,
     volume: PhoneVolume,
+    timeline: Timeline,
     dnd: DndControl,
     call_controls: CallControls,
     screen: ScreenSession,
@@ -529,6 +533,7 @@ pub struct View {
     pub find: FindView,
     pub media: Option<MediaState>,
     pub volume: Option<MediaVolume>,
+    pub timeline: Option<TimelineView>,
     pub dnd: DndView,
     pub incoming: CallState,
     pub screen: ScreenView,
@@ -620,6 +625,13 @@ fn compose(inner: &Inner, autostart: bool) -> View {
         volume: inner
             .volume
             .view(inner.media.as_ref().map(|media| media.session)),
+        timeline: inner.timeline.view(
+            inner
+                .media
+                .as_ref()
+                .filter(|_| !inner.preferences.privacy)
+                .map(|media| media.session),
+        ),
         dnd: inner.dnd.view(),
         incoming: inner.call_controls.view(inner.preferences.privacy),
         screen: inner.screen.view(),
@@ -683,6 +695,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     inner.media = None;
                     inner.media_commands = None;
                     inner.volume = PhoneVolume::default();
+                    inner.timeline = Timeline::default();
                     inner.dnd.disconnected();
                     inner.call_controls.disconnected();
                     inner.screen.disconnected();
@@ -789,7 +802,14 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                 inner.finding.fix = fix.or(inner.finding.fix);
             }
             Update::MediaControl(sender) => inner.media_commands = Some(sender),
-            Update::Media(state) => inner.media = state,
+            Update::Media(state) => {
+                let inner = &mut *inner;
+                inner.timeline.follow(inner.media.as_ref(), state.as_ref());
+                inner.media = state;
+            }
+            Update::MediaSeek(sender) => inner.timeline.seeks = Some(sender),
+            Update::MediaProgress(progress) => inner.timeline.report(progress),
+            Update::MediaCover(cover) => inner.timeline.show(cover),
             Update::VolumeControl(sender) => inner.volume.control = Some(sender),
             Update::Volume(volume) => inner.volume.reported = volume,
             Update::DndControl(sender) => inner.dnd.commands = Some(sender),
@@ -953,6 +973,7 @@ fn connect(app: &AppHandle, inner: &mut Inner, pairing: Pairing) {
         sound: players.sound.is_some(),
         clipboard: true,
         volume: true,
+        player: true,
     };
     let link = StopOnDrop(spawn(run_with_extras(
         pairing,

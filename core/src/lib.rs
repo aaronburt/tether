@@ -4,6 +4,7 @@ mod error;
 mod files;
 mod handshake;
 mod keys;
+mod media;
 mod message;
 mod pairing;
 mod phone;
@@ -19,6 +20,7 @@ pub use files::{
 };
 pub use handshake::{Initiator, MAX_FRAME, MAX_PLAINTEXT, PendingPeer, Responder, Role, Session};
 pub use keys::{ChannelId, KeyPair, PublicKey, Secret};
+pub use media::{MAX_MEDIA_COVER, MAX_MEDIA_RATE, MAX_MEDIA_TIME, MEDIA_PLAYER, MediaProgress};
 pub use message::{
     CALL_CONTROL, CALLS, CLIPBOARD, COLORS, CallAction, CallEntry, CallKind, CallState,
     ClipboardState, DISMISS, DND, DndState, FileResult, FindState, ICONS, IncomingCall, LOCATION,

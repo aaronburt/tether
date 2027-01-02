@@ -1,6 +1,7 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     sync::{Arc, Mutex, MutexGuard},
+    time::Instant,
 };
 
 use crate::{
@@ -8,13 +9,14 @@ use crate::{
     ClipboardState, DISMISS, DND, DndState, Error, FILES, FileResult, FindState, ICONS, Initiator,
     KeyPair, LOCATION, LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON,
     MAX_NOTIFICATIONS, MAX_PHOTO_BYTES, MAX_PHOTOS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS,
-    MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, MEDIA, MEDIA_VOLUME, MediaAction, MediaState,
-    MediaVolume, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef,
-    PHONE_SOUND, PHONE_STATUS, PHOTO_CHUNK, PHOTOS, PROTOCOL_VERSION, PairingCode, PhoneStatus,
-    Photo, PublicKey, REPLY, RING, Refusal, RelayEvent, ReplyResult, Role, SCREEN, SCREEN_CONTROL,
-    SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenFrameChunk,
-    ScreenState, ScreenStatus, ScreenVideoChunk, Secret, Session,
-    message::{JPEG_SOI, MAX_KEY, starts_video},
+    MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, MEDIA, MEDIA_PLAYER, MEDIA_VOLUME, MediaAction,
+    MediaProgress, MediaState, MediaVolume, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL,
+    Notification, NotificationRef, PHONE_SOUND, PHONE_STATUS, PHOTO_CHUNK, PHOTOS,
+    PROTOCOL_VERSION, PairingCode, PhoneStatus, Photo, PublicKey, REPLY, RING, Refusal, RelayEvent,
+    ReplyResult, Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO,
+    SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, ScreenVideoChunk,
+    Secret, Session,
+    message::{JPEG_SOI, MAX_KEY, is_cover, starts_video},
     phone_clipboard::PhoneClipboard,
     phone_files::PhoneFiles,
 };
@@ -75,6 +77,10 @@ pub enum Step {
     SetMediaVolume {
         session: u32,
         level: u32,
+    },
+    MediaSeek {
+        session: u32,
+        position: u64,
     },
     SetDnd {
         on: bool,
@@ -268,6 +274,9 @@ struct State {
     location_request: Option<MessageId>,
     media: Option<MediaState>,
     desktop_can_control_media: bool,
+    media_progress: Option<(MediaProgress, Instant)>,
+    media_cover: Option<Vec<u8>>,
+    desktop_shows_player: bool,
     media_volume: Option<MediaVolume>,
     desktop_can_set_volume: bool,
     dnd: DndState,
@@ -386,6 +395,25 @@ fn volume_frame(session: &mut Session, volume: Option<MediaVolume>) -> Option<St
     Some(Step::Send { frame })
 }
 
+fn current_progress(progress: &Option<(MediaProgress, Instant)>) -> Option<MediaProgress> {
+    progress.as_ref().map(|(progress, since)| {
+        let passed = u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX);
+        progress.after(passed)
+    })
+}
+
+fn progress_frame(session: &mut Session, progress: Option<MediaProgress>) -> Option<Step> {
+    let message = Message::media_progress(progress).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
+fn cover_frame(session: &mut Session, player: u32, cover: Option<&[u8]>) -> Option<Step> {
+    let message = Message::media_cover(player, cover).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
 fn text_state_frame(session: &mut Session, receive: bool) -> Option<Step> {
     let message = Message::text_state(receive).ok()?;
     let frame = session.send(&message).ok()?;
@@ -456,6 +484,7 @@ const FEATURES: &[&str] = &[
     CLIPBOARD,
     PHONE_SOUND,
     MEDIA_VOLUME,
+    MEDIA_PLAYER,
 ];
 
 fn newly(agreed: &mut bool, features: &[String], name: &str) -> bool {
@@ -555,6 +584,9 @@ impl PhoneChannel {
                 media_volume: None,
                 desktop_can_set_volume: false,
                 desktop_can_control_media: false,
+                media_progress: None,
+                media_cover: None,
+                desktop_shows_player: false,
                 dnd: DndState::default(),
                 desktop_can_dnd: false,
                 call: CallState::default(),
@@ -641,6 +673,7 @@ impl PhoneChannel {
                     state.desktop_can_locate = false;
                     state.location_request = None;
                     state.desktop_can_control_media = false;
+                    state.desktop_shows_player = false;
                     state.desktop_can_set_volume = false;
                     state.desktop_can_dnd = false;
                     state.desktop_can_control_calls = false;
@@ -792,6 +825,25 @@ impl PhoneChannel {
                         Vec::new()
                     }
                 }
+                Ok(Message::MediaSeek {
+                    session: target,
+                    position,
+                    ..
+                }) => {
+                    state.link = Link::Secured(session);
+                    let permitted = state.desktop_shows_player
+                        && state
+                            .media_progress
+                            .as_ref()
+                            .is_some_and(|(progress, _)| progress.permits(target, position));
+                    permitted
+                        .then_some(Step::MediaSeek {
+                            session: target,
+                            position,
+                        })
+                        .into_iter()
+                        .collect()
+                }
                 Ok(Message::DndSet { on, .. }) if state.desktop_can_dnd => {
                     state.link = Link::Secured(session);
                     if !state.dnd.available || (!on && state.dnd.on && !state.dnd.can_turn_off) {
@@ -940,6 +992,9 @@ impl PhoneChannel {
                         desktop_can_control_media,
                         media_volume,
                         desktop_can_set_volume,
+                        media_progress,
+                        media_cover,
+                        desktop_shows_player,
                         desktop_can_dnd,
                         call,
                         desktop_can_control_calls,
@@ -1006,6 +1061,19 @@ impl PhoneChannel {
                         && media_volume.is_some()
                     {
                         steps.extend(volume_frame(&mut session, *media_volume));
+                    }
+                    if *desktop_can_control_media
+                        && newly(desktop_shows_player, &features, MEDIA_PLAYER)
+                        && let Some(player) = media
+                    {
+                        let progress = current_progress(media_progress);
+                        if progress.is_some() {
+                            steps.extend(progress_frame(&mut session, progress));
+                        }
+                        if media_cover.is_some() {
+                            let cover = media_cover.as_deref();
+                            steps.extend(cover_frame(&mut session, player.session, cover));
+                        }
                     }
                     if newly(desktop_can_dnd, &features, DND) {
                         steps.extend(dnd_frame(&mut session, *dnd));
@@ -1137,10 +1205,61 @@ impl PhoneChannel {
         if state.media == media {
             return Vec::new();
         }
+        let (before, now) = (state.media.as_ref(), media.as_ref());
+        if before.map(|media| media.session) != now.map(|media| media.session) {
+            state.media_progress = None;
+            state.media_cover = None;
+        } else if before
+            .zip(now)
+            .is_some_and(|(before, now)| !before.same_track(now))
+        {
+            state.media_cover = None;
+        }
         state.media = media.clone();
         let wanted = state.desktop_can_control_media;
         match &mut state.link {
             Link::Secured(session) if wanted => media_frame(session, media).into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn set_media_progress(&self, progress: Option<MediaProgress>) -> Vec<Step> {
+        let mut state = self.state();
+        let player = state.media.as_ref().map(|media| media.session);
+        let progress = progress
+            .map(MediaProgress::fit)
+            .filter(|progress| progress.is_valid() && Some(progress.session) == player);
+        let expected = current_progress(&state.media_progress);
+        let unchanged = match (&progress, &expected) {
+            (Some(progress), Some(expected)) => progress.follows(expected),
+            (None, None) => true,
+            _ => false,
+        };
+        if unchanged {
+            return Vec::new();
+        }
+        state.media_progress = progress.map(|progress| (progress, Instant::now()));
+        let wanted = state.desktop_shows_player;
+        match &mut state.link {
+            Link::Secured(session) if wanted => {
+                progress_frame(session, progress).into_iter().collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn set_media_cover(&self, session: u32, cover: Option<Vec<u8>>) -> Vec<Step> {
+        let mut state = self.state();
+        let cover = cover.filter(|data| is_cover(data));
+        if state.media.as_ref().is_none_or(|m| m.session != session) || state.media_cover == cover {
+            return Vec::new();
+        }
+        state.media_cover = cover.clone();
+        let wanted = state.desktop_shows_player;
+        match &mut state.link {
+            Link::Secured(link) if wanted => cover_frame(link, session, cover.as_deref())
+                .into_iter()
+                .collect(),
             _ => Vec::new(),
         }
     }

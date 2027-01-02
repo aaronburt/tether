@@ -614,7 +614,8 @@ class EndToEndTest {
         val session = MediaSession(app, "tether-e2e-player")
         val pauses = AtomicInteger()
         val skips = AtomicInteger()
-        val playback = PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY_PAUSE)
+        val playback = PlaybackState.Builder()
+            .setActions(PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SEEK_TO)
         fun allow(enabled: Boolean) = instrumentation.runOnMainSync {
             app.choices.allowMedia = enabled
             app.links.refreshMedia()
@@ -629,11 +630,16 @@ class EndToEndTest {
                 override fun onSkipToNext() {
                     skips.incrementAndGet()
                 }
+
+                override fun onSeekTo(position: Long) {
+                    session.setPlaybackState(playback.setState(PlaybackState.STATE_PAUSED, position, 0f).build())
+                }
             }, Handler(Looper.getMainLooper()))
             session.setMetadata(
                 MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, "tether-e2e-track")
                     .putString(MediaMetadata.METADATA_KEY_ARTIST, "test artist")
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, 238_000L)
                     .putBitmap(MediaMetadata.METADATA_KEY_ART, Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888))
                     .build(),
             )
@@ -654,6 +660,14 @@ class EndToEndTest {
             await("media pause") { monitor.current?.playing == false }
             assertEquals(1, pauses.get())
             assertEquals(0, skips.get())
+            instrumentation.runOnMainSync {
+                monitor.seek(track.session + 1u, 60_000uL)
+                monitor.seek(track.session, 238_001uL)
+            }
+            assertTrue(checkNotNull(monitor.progress()).position < 60_000uL)
+            instrumentation.runOnMainSync { monitor.seek(track.session, 120_000uL) }
+            await("the jump a PC asked for") { monitor.progress()?.position == 120_000uL }
+            assertNotNull(monitor.cover)
             theVolumeFollowsThePcUntilItsSoundPlaysThere()
             allow(false)
             assertNull(monitor.current)

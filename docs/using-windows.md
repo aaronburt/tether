@@ -86,6 +86,13 @@ older phone app, or a player that can only go up and down, two buttons take its
 place. While the phone's sound plays on this PC, the slider sets **Volume on this
 PC** instead and the phone stays quiet. Tether remembers that volume.
 
+Click the artwork to open a bigger player. It shows a large cover and how far the
+track is. Drag the slider to jump to another place. Live streams show **Live
+stream** instead, and some players share a position but don't allow a jump, so
+there you see only a bar. Close it with the cross, with Esc or by clicking beside
+it. This needs the latest Tether on the phone. With an older one the artwork
+can't be clicked.
+
 ## Incoming calls
 
 With **Allow call control** on in the Android app, a ringing phone shows a

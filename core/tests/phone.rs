@@ -625,6 +625,140 @@ fn media_requires_negotiation_a_current_session_and_a_supported_action() {
     }
 }
 
+#[test]
+fn the_bigger_player_needs_negotiation_and_follows_the_current_track() {
+    use tether_core::{MEDIA, MEDIA_PLAYER, MediaProgress, MediaState};
+
+    let (desktop, code, channel) = setup();
+    let track = |title: &str, session| MediaState {
+        session,
+        title: title.into(),
+        artist: "Artist".into(),
+        app: "Player".into(),
+        playing: false,
+        actions: Vec::new(),
+        artwork: None,
+    };
+    let progress = MediaProgress {
+        session: 5,
+        position: 84_000,
+        duration: Some(238_000),
+        live: false,
+        rate: 0,
+        can_seek: true,
+    };
+    let cover = b"\xff\xd8cover".to_vec();
+    assert!(channel.set_media_progress(Some(progress)).is_empty());
+    channel.set_media(Some(track("One", 5)));
+    channel.set_media_progress(Some(progress));
+    channel.set_media_cover(5, Some(cover.clone()));
+    for features in [
+        vec![MEDIA],
+        vec![MEDIA_PLAYER],
+        vec![DND],
+        vec![MEDIA, MEDIA_PLAYER],
+    ] {
+        let mut session = secured(&desktop, &code, &channel);
+        let seek = |session: &mut tether_core::Session, player, position| {
+            let message = Message::media_seek(player, position).unwrap();
+            channel.received_frame(session.send(&message).unwrap())
+        };
+        assert!(seek(&mut session, 5, 1).is_empty());
+        let names = features.iter().map(ToString::to_string).collect();
+        let welcome = Message::welcome(names).unwrap();
+        let steps = channel.received_frame(session.send(&welcome).unwrap());
+        let messages = received(&mut session, &steps);
+        if features.len() == 1 {
+            assert!(!messages.iter().any(|message| matches!(
+                message,
+                Message::MediaProgress { .. } | Message::MediaCover { .. }
+            )));
+            assert!(seek(&mut session, 5, 1).is_empty());
+            continue;
+        }
+        assert!(matches!(
+            messages.as_slice(),
+            [
+                Message::MediaState { .. },
+                Message::MediaProgress { progress: Some(sent), .. },
+                Message::MediaCover { session: 5, .. },
+            ] if *sent == progress
+        ));
+        assert_eq!(messages[2].media_cover_data(), Some(cover.clone()));
+
+        assert!(seek(&mut session, 4, 1).is_empty());
+        assert!(seek(&mut session, 5, 238_001).is_empty());
+        assert_eq!(
+            seek(&mut session, 5, 120_000),
+            vec![Step::MediaSeek {
+                session: 5,
+                position: 120_000
+            }]
+        );
+
+        assert!(channel.set_media_progress(Some(progress)).is_empty());
+        let jumped = MediaProgress {
+            position: 120_000,
+            ..progress
+        };
+        assert_eq!(channel.set_media_progress(Some(jumped)).len(), 1);
+        let fixed = MediaProgress {
+            can_seek: false,
+            ..jumped
+        };
+        assert_eq!(channel.set_media_progress(Some(fixed)).len(), 1);
+        assert!(seek(&mut session, 5, 1).is_empty());
+
+        assert!(channel.set_media_cover(5, Some(cover.clone())).is_empty());
+        assert!(channel.set_media_cover(6, None).is_empty());
+        channel.set_media(Some(track("Two", 5)));
+        assert_eq!(channel.set_media_cover(5, Some(cover.clone())).len(), 1);
+
+        assert_eq!(channel.set_media_progress(Some(jumped)).len(), 1);
+        channel.set_media(Some(track("Two", 6)));
+        assert!(seek(&mut session, 5, 1).is_empty());
+        assert!(channel.set_media_progress(Some(jumped)).is_empty());
+        assert_eq!(channel.unacknowledged(), 0);
+    }
+}
+
+#[test]
+fn a_playing_position_keeps_moving_until_a_desktop_arrives() {
+    use tether_core::{MEDIA, MEDIA_PLAYER, MediaProgress, MediaState};
+
+    let (desktop, code, channel) = setup();
+    channel.set_media(Some(MediaState {
+        session: 1,
+        title: "Track".into(),
+        artist: String::new(),
+        app: "Player".into(),
+        playing: true,
+        actions: Vec::new(),
+        artwork: None,
+    }));
+    let progress = MediaProgress {
+        session: 1,
+        position: 1_000,
+        duration: Some(600_000),
+        live: false,
+        rate: 1_600,
+        can_seek: false,
+    };
+    channel.set_media_progress(Some(progress));
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let mut session = secured(&desktop, &code, &channel);
+    let welcome = Message::welcome(vec![MEDIA.into(), MEDIA_PLAYER.into()]).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    let sent = received(&mut session, &steps)
+        .into_iter()
+        .find_map(|message| match message {
+            Message::MediaProgress { progress, .. } => progress,
+            _ => None,
+        })
+        .unwrap();
+    assert!(sent.position >= 1_800, "{}", sent.position);
+}
+
 const ALLOWED: FindState = FindState {
     ring: true,
     ringing: false,

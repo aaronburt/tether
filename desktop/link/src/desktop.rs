@@ -7,11 +7,11 @@ use std::{
 use tether_core::{
     CALL_CONTROL, CALLS, CLIPBOARD, COLORS, CallAction, CallEntry, CallState, ClientRequest,
     DISMISS, DND, DndState, FILES, FindState, ICONS, LOCATION, LocationFix, MAX_DISMISS,
-    MAX_NOTIFICATIONS, MEDIA, MEDIA_VOLUME, MediaAction, MediaState, MediaVolume, Message,
-    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_SOUND,
-    PHONE_STATUS, PHOTOS, PROTOCOL_VERSION, PendingPeer, PhoneStatus, Photo, REPLY, RING, Refusal,
-    RelayEvent, ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING,
-    SCREEN_VIDEO, SHARE_TEXT, ScreenState, ScreenStatus, Session,
+    MAX_NOTIFICATIONS, MEDIA, MEDIA_PLAYER, MEDIA_VOLUME, MediaAction, MediaProgress, MediaState,
+    MediaVolume, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef,
+    PHONE_SOUND, PHONE_STATUS, PHOTOS, PROTOCOL_VERSION, PendingPeer, PhoneStatus, Photo, REPLY,
+    RING, Refusal, RelayEvent, ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND,
+    SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenState, ScreenStatus, Session,
 };
 use tokio::{
     sync::{mpsc, watch},
@@ -83,6 +83,9 @@ pub enum Update {
     Location(Option<LocationFix>),
     MediaControl(mpsc::Sender<(u32, MediaAction)>),
     Media(Option<MediaState>),
+    MediaSeek(mpsc::Sender<(u32, u64)>),
+    MediaProgress(Option<MediaProgress>),
+    MediaCover(Option<Vec<u8>>),
     VolumeControl(watch::Sender<Option<(u32, u32)>>),
     Volume(Option<MediaVolume>),
     DndControl(mpsc::Sender<bool>),
@@ -198,6 +201,9 @@ struct SecuredPhone {
     media_commands: mpsc::Receiver<(u32, MediaAction)>,
     can_media: bool,
     media: Option<MediaState>,
+    media_seeks: mpsc::Receiver<(u32, u64)>,
+    can_show_player: bool,
+    media_progress: Option<MediaProgress>,
     volume_commands: watch::Receiver<Option<(u32, u32)>>,
     can_set_volume: bool,
     volume: Option<MediaVolume>,
@@ -255,6 +261,9 @@ impl SecuredPhone {
             media_commands: closed(),
             can_media: false,
             media: None,
+            media_seeks: closed(),
+            can_show_player: false,
+            media_progress: None,
             volume_commands: watch::channel(None).1,
             can_set_volume: false,
             volume: None,
@@ -482,6 +491,7 @@ impl Kind {
                 CLIPBOARD,
                 PHONE_SOUND,
                 MEDIA_VOLUME,
+                MEDIA_PLAYER,
             ],
             Self::Service(_) => &[CALLS, PHONE_STATUS, RING, LOCATION, DND],
         }
@@ -529,6 +539,7 @@ struct Desktop {
     file_commands: mpsc::Receiver<FileCommand>,
     clipboard: bool,
     volume: bool,
+    player: bool,
 }
 
 async fn expiry(deadline: Option<Instant>) {
@@ -558,6 +569,7 @@ pub struct Extras {
     pub sound: bool,
     pub clipboard: bool,
     pub volume: bool,
+    pub player: bool,
 }
 
 pub async fn run_with_extras(
@@ -614,6 +626,7 @@ async fn drive(
         file_commands,
         clipboard: extras.clipboard,
         volume: extras.volume,
+        player: extras.player,
     };
     let mut wait = desktop.timing.first_retry;
     loop {
@@ -761,6 +774,13 @@ impl Desktop {
                         }
                         continue;
                     }
+                    Some((session, position)) = phone.media_seeks.recv() => {
+                        if phone.media_progress.is_some_and(|p| p.permits(session, position)) {
+                            let message = Message::media_seek(session, position)?;
+                            socket.send(phone.session.send(&message)?).await?;
+                        }
+                        continue;
+                    }
                     Some(on) = phone.dnd_commands.recv() => {
                         phone.set_dnd(&mut socket, on).await?;
                         continue;
@@ -879,6 +899,7 @@ impl Desktop {
             .filter(|feature| *feature != FILES || self.files.is_some())
             .filter(|feature| *feature != CLIPBOARD || self.clipboard)
             .filter(|feature| *feature != MEDIA_VOLUME || self.volume)
+            .filter(|feature| *feature != MEDIA_PLAYER || self.player)
             .collect();
         let mut welcome: Vec<String> = added.iter().copied().map(String::from).collect();
         if let Kind::Service(name) = &self.kind
@@ -902,6 +923,7 @@ impl Desktop {
         phone.can_locate = phone.has(LOCATION);
         phone.can_media = phone.has(MEDIA);
         phone.can_set_volume = phone.can_media && phone.has(MEDIA_VOLUME);
+        phone.can_show_player = phone.can_media && phone.has(MEDIA_PLAYER);
         phone.can_dnd = phone.has(DND);
         phone.can_photos = phone.has(PHOTOS);
         phone.can_control_calls = phone.has(CALL_CONTROL);
@@ -939,6 +961,11 @@ impl Desktop {
             let (sender, receiver) = watch::channel(None);
             phone.volume_commands = receiver;
             self.tell(Update::VolumeControl(sender)).await;
+        }
+        if adds(MEDIA_PLAYER) && phone.can_show_player {
+            let (sender, receiver) = mpsc::channel(8);
+            phone.media_seeks = receiver;
+            self.tell(Update::MediaSeek(sender)).await;
         }
         if adds(DND) {
             let (sender, receiver) = mpsc::channel(8);
@@ -1119,6 +1146,13 @@ impl Desktop {
                     }
                     Message::MediaState { state, .. } => {
                         if phone.can_media && phone.media != state {
+                            let player = state.as_ref().map(|media| media.session);
+                            if phone
+                                .media_progress
+                                .is_some_and(|p| Some(p.session) != player)
+                            {
+                                phone.media_progress = None;
+                            }
                             phone.media = state.clone();
                             self.tell(Update::Media(state)).await;
                         }
@@ -1128,6 +1162,23 @@ impl Desktop {
                         if phone.can_set_volume && phone.volume != volume {
                             phone.volume = volume;
                             self.tell(Update::Volume(volume)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::MediaProgress { progress, .. } => {
+                        let player = phone.media.as_ref().map(|media| media.session);
+                        let fits = progress.is_none_or(|p| Some(p.session) == player);
+                        if phone.can_show_player && fits {
+                            phone.media_progress = progress;
+                            self.tell(Update::MediaProgress(progress)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::MediaCover { session, .. } => {
+                        let player = phone.media.as_ref().map(|media| media.session);
+                        if phone.can_show_player && player == Some(session) {
+                            self.tell(Update::MediaCover(message.media_cover_data()))
+                                .await;
                         }
                         return Ok(Phone::Secured(phone));
                     }

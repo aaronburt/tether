@@ -137,6 +137,9 @@ that both sides may send.
 | `media.control` | Desktop to phone | `session`, `action` |
 | `media.volume` | Phone to desktop | `volume` (`session`, `level`, `max`) or `null` |
 | `media.set_volume` | Desktop to phone | `session`, `level` |
+| `media.progress` | Phone to desktop | `progress` (`session`, `position`, `duration`, `live`, `rate`, `can_seek`) or `null` |
+| `media.cover` | Phone to desktop | `session`, `cover` (base64 JPEG or `null`) |
+| `media.seek` | Desktop to phone | `session`, `position` |
 | `dnd.set` | Desktop to phone | `on` (boolean) |
 | `dnd.state` | Phone to desktop | `available`, `on`, `can_turn_off` (booleans) |
 | `text.send` | Desktop to phone | `text` |
@@ -295,6 +298,26 @@ that is heard on the phone itself. The phone leaves `volume_down` and `volume_up
 out of `actions` and ignores them, so an older PC can't bring the echo back
 either. A player whose output is elsewhere, such as a cast speaker, is not
 affected.
+
+Peers that also negotiate `"media-player"` share what the bigger player shows.
+`media.progress` has the position and, when the player shares it, the length,
+both in milliseconds and at most 7 days. `rate` is the speed in percent, from 0
+when nothing moves to 1,600. The PC moves the clock itself, so the phone sends
+the position after `welcome` and only when it differs from what the PC already
+works out: a jump, a pause, another speed or another track. A live stream has
+`live` set and no length. `can_seek` needs a length. The state is `null` when
+the player shares no position.
+
+`media.cover` is a sharper picture than `artwork`: a JPEG of at most 45 KiB, up
+to 432 pixels a side. The phone sends it once for each track. Both ends drop it
+when the player or the track changes.
+
+`media.seek` names the player and a position. Both peers refuse another player,
+a position past the end and any jump while `can_seek` is false, and Android
+checks the opt-in, listener access and current player again. The PC shows the
+new position at once and goes back after 2 seconds if the phone does not confirm
+it. Nothing of this is sent to a peer without the feature, and a PC that did not
+negotiate it ignores it. Such a PC keeps only the small player.
 
 Peers that negotiate `"notification-pull"` can restore the desktop list on
 connect, on reload or with **Refresh notifications**. Android reads notifications that are

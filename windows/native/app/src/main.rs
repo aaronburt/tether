@@ -11,6 +11,7 @@ mod media;
 mod pairing;
 mod parts;
 mod photos;
+mod player;
 mod screen;
 mod settings;
 mod shared;
