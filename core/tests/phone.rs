@@ -2,10 +2,10 @@ use tether_core::{
     CALL_CONTROL, CALLS, CLIPBOARD, COLORS, CallAction, CallEntry, CallKind, CallState, ChannelId,
     ClipboardState, DND, DndState, FindState, IncomingCall, KeyPair, LOCATION, LinkState,
     LocationFix, MAX_CALLS, MAX_CLIPBOARD_TEXT, MAX_PHOTO_BYTES, MAX_SCREEN_CHUNK,
-    MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_STATUS, PHOTO_CHUNK, PHOTOS, PairingCode,
-    PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY, RING, ReplyResult, Responder,
-    SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl,
-    ScreenKey, ScreenState, ScreenStatus, Secret, Step, generate_phone_keys,
+    MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_SOUND, PHONE_STATUS, PHOTO_CHUNK, PHOTOS,
+    PairingCode, PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY, RING, ReplyResult,
+    Responder, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT,
+    ScreenControl, ScreenKey, ScreenState, ScreenStatus, Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -1919,6 +1919,67 @@ fn screen_video_is_split_in_order_and_never_waits_for_an_ack() {
     }
     let last = channel.send_screen_video(3, 720, 1600, false, video(MAX_SCREEN_FRAME_BYTES));
     assert_eq!(received(&mut session, &last).len(), 8);
+}
+
+#[test]
+fn sound_without_the_screen_goes_only_to_a_desktop_that_hears_it_while_it_plays() {
+    let (desktop, code, channel) = setup();
+    let send = || channel.send_sound(vec![vec![1, 2, 3], vec![4]]);
+    assert!(channel.play_sound(true).is_empty());
+    assert!(send().is_empty());
+
+    let mut session = secured(&desktop, &code, &channel);
+    assert!(send().is_empty());
+    let told = agree(
+        &mut session,
+        &channel,
+        &[SCREEN, SCREEN_VIDEO, SCREEN_SOUND],
+    );
+    assert!(
+        !told
+            .iter()
+            .any(|message| matches!(message, Message::SoundPlaying { .. }))
+    );
+    assert!(!channel.desktop_hears_phone());
+    assert!(send().is_empty());
+    assert!(channel.play_sound(false).is_empty());
+
+    let mut session = secured(&desktop, &code, &channel);
+    assert!(agree(&mut session, &channel, &[PHONE_SOUND]).is_empty());
+    assert!(channel.desktop_hears_phone());
+    assert!(!channel.desktop_plays_sound());
+    channel.allow_sound(true);
+    channel.set_screen(LIVE);
+    assert!(send().is_empty());
+    channel.allow_sound(false);
+    channel.set_screen(ScreenState::default());
+
+    assert!(matches!(
+        received(&mut session, &channel.play_sound(true)).as_slice(),
+        [Message::SoundPlaying { playing: true, .. }]
+    ));
+    assert!(channel.play_sound(true).is_empty());
+    assert!(matches!(
+        received(&mut session, &send()).as_slice(),
+        [Message::SoundPackets { packets, .. }] if packets.len() == 2
+    ));
+    assert_eq!(channel.unacknowledged(), 0);
+
+    let mut session = secured(&desktop, &code, &channel);
+    assert!(!channel.desktop_hears_phone());
+    assert!(send().is_empty());
+    assert!(matches!(
+        agree(&mut session, &channel, &[PHONE_SOUND]).as_slice(),
+        [Message::SoundPlaying { playing: true, .. }]
+    ));
+    assert_eq!(received(&mut session, &send()).len(), 1);
+
+    assert!(matches!(
+        received(&mut session, &channel.play_sound(false)).as_slice(),
+        [Message::SoundPlaying { playing: false, .. }]
+    ));
+    assert!(channel.play_sound(false).is_empty());
+    assert!(send().is_empty());
 }
 
 #[test]

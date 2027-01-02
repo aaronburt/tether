@@ -7,11 +7,11 @@ use tether_core::{
     CALL_CONTROL, CALLS, CLIPBOARD, COLORS, CallAction, CallEntry, CallKind, CallState,
     ClientRequest, ClipboardState, DND, DndState, FindState, ICONS, IncomingCall, Initiator,
     KeyPair, LOCATION, LinkState, LocationFix, MAX_SCREEN_CHUNK, Message, Notification,
-    NotificationRef, PHONE_STATUS, PHOTO_CHUNK, PHOTO_WINDOW, PROTOCOL_VERSION, PhoneChannel,
-    PhoneNetwork, PhoneStatus, Photo, PowerState, Refusal, RelayEvent, ReplyResult, Role, SCREEN,
-    SCREEN_CONTROL, SCREEN_SOUND, SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenFrameChunk,
-    ScreenKey, ScreenState, ScreenStatus, ScreenVideoChunk, Secret, SetupKey, Step,
-    generate_phone_keys,
+    NotificationRef, PHONE_SOUND, PHONE_STATUS, PHOTO_CHUNK, PHOTO_WINDOW, PROTOCOL_VERSION,
+    PhoneChannel, PhoneNetwork, PhoneStatus, Photo, PowerState, Refusal, RelayEvent, ReplyResult,
+    Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_VIDEO, SHARE_TEXT, ScreenControl,
+    ScreenFrameChunk, ScreenKey, ScreenState, ScreenStatus, ScreenVideoChunk, Secret, SetupKey,
+    Step, generate_phone_keys,
 };
 use tether_link::{
     ClipboardCommand, ClipboardUpdate, Extras, FindCommand, LinkError, Pairing, PhotoCommand,
@@ -1897,6 +1897,65 @@ async fn a_desktop_that_plays_sound_hears_it_only_while_the_screen_is_live() {
     }
     assert_eq!(heard, [[vec![2; 300], vec![2]]]);
     assert_eq!(allowed, [true, false]);
+}
+
+#[tokio::test]
+async fn a_desktop_hears_the_phone_without_its_screen_only_while_it_plays() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = start_with_screen(pairing.clone(), false, true);
+    let keys = KeyPair::generate().unwrap();
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![PHONE_SOUND.into()]).await;
+    assert!(matches!(welcome, Message::Welcome { features, .. } if features == [PHONE_SOUND]));
+
+    let sound = |mark| Message::sound_packets(&[vec![mark]]).unwrap();
+    phone.send(&sound(1)).await;
+    phone.send(&Message::sound_playing(true).unwrap()).await;
+    phone.send(&Message::sound_playing(true).unwrap()).await;
+    phone.send(&sound(2)).await;
+    phone.send(&Message::sound_playing(false).unwrap()).await;
+    phone.send(&sound(3)).await;
+    phone.send(&Message::sound_playing(true).unwrap()).await;
+
+    let (mut heard, mut playing) = (Vec::new(), Vec::new());
+    while playing.len() < 3 {
+        match desktop.next().await {
+            Update::Sound(packets) => heard.push(packets),
+            Update::SoundPlaying(now) => playing.push(now),
+            _ => {}
+        }
+    }
+    assert_eq!(heard, [[vec![2]]]);
+    assert_eq!(playing, [true, false, true]);
+}
+
+#[tokio::test]
+async fn sound_without_the_screen_is_ignored_unless_it_was_agreed() {
+    let network = Network::start().await;
+    for (sound, offered) in [(false, PHONE_SOUND), (true, SCREEN_SOUND)] {
+        let pairing = Pairing::create(&network.key()).await.unwrap();
+        let mut desktop = start_with_screen(pairing.clone(), false, sound);
+        let keys = KeyPair::generate().unwrap();
+        let offered = vec![offered.into(), COLORS.into()];
+        let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, offered).await;
+        assert!(matches!(welcome, Message::Welcome { features, .. } if features == [COLORS]));
+        phone.send(&Message::sound_playing(true).unwrap()).await;
+        phone
+            .send(&Message::sound_packets(&[vec![1]]).unwrap())
+            .await;
+        phone
+            .deliver(&Message::phone_colors(vec![0x00aa_bbcc]).unwrap())
+            .await;
+        loop {
+            match desktop.next().await {
+                Update::Sound(_) | Update::SoundPlaying(_) => {
+                    panic!("accepted sound that was not agreed")
+                }
+                Update::Colors(_) => break,
+                _ => {}
+            }
+        }
+    }
 }
 
 #[tokio::test]
