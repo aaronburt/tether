@@ -9,6 +9,7 @@ use tether_native_engine::{
 use windows_reactor::*;
 
 use crate::{
+    credits::Crediting,
     glyphs,
     parts::{self, Kind},
     window::{Message, Section, Window},
@@ -143,7 +144,8 @@ impl Window {
     }
 
     pub fn tick(&mut self, context: &ComponentContext<Self>) {
-        let wanted = self.section() == Section::Settings && self.secured();
+        let wanted =
+            self.section() == Section::Settings && self.credits.is_none() && self.secured();
         if !wanted {
             self.ticking = None;
         } else if self.ticking.is_none() {
@@ -230,7 +232,7 @@ impl Window {
             .into()
     }
 
-    fn group(&self, name: &str, rows: Vec<View>) -> View {
+    pub fn group(&self, name: &str, rows: Vec<View>) -> View {
         parts::down(8.0)
             .children((
                 parts::strong(name, self.p.ink)
@@ -483,7 +485,20 @@ impl Window {
         rows
     }
 
+    pub fn settings_sheet(&self, page: View) -> ScrollViewer {
+        ScrollViewer::new().content(
+            Border::new()
+                .width(self.sheet_width())
+                .margin(Thickness::xy(self.side(), 24.0))
+                .horizontal_alignment(HorizontalAlignment::Left)
+                .content(page),
+        )
+    }
+
     pub fn settings(&self, ctx: &ViewContext<Self>) -> View {
+        if let Some(credits) = &self.credits {
+            return self.credits(ctx, credits);
+        }
         let p = &self.p;
         let state = &self.state;
         let working = self.leaving == Leaving::Working;
@@ -600,6 +615,17 @@ impl Window {
             .on_click(ctx.message(Message::Setting(Setting::CheckForUpdates)))
             .into(),
         );
+        let credits = self.row(
+            glyphs::APPS,
+            vec![
+                parts::strong("Credits", p.ink).into(),
+                parts::note("The projects whose code Tether uses.", p.soft).into(),
+            ],
+            parts::button(p, Kind::Quiet, "Show credits", true)
+                .automation_id("open-credits")
+                .on_click(ctx.message(Message::Credits(Crediting::Open)))
+                .into(),
+        );
         let page = parts::down(24.0).automation_id("settings").children(vec![
             self.group("Phone", vec![phone]),
             self.group("Relay & connection", vec![self.relay_card(ctx)]),
@@ -607,19 +633,13 @@ impl Window {
             self.group("Apps on this PC", self.app_rows(ctx)),
             self.group("Clipboard", vec![clipboard]),
             self.group("Do not disturb & startup", vec![quiet, startup]),
-            self.group("About", vec![about]),
+            self.group("About", vec![about, credits]),
         ]);
         Grid::new()
             .rows([GridLength::Auto, GridLength::STAR])
             .children((
                 self.header(glyphs::GEAR, "Settings", Vec::new()),
-                ScrollViewer::new().grid_row(1).content(
-                    Border::new()
-                        .width(self.sheet_width())
-                        .margin(Thickness::xy(self.side(), 24.0))
-                        .horizontal_alignment(HorizontalAlignment::Left)
-                        .content(page),
-                ),
+                self.settings_sheet(page.into()).grid_row(1),
             ))
             .into()
     }

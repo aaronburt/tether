@@ -89,6 +89,12 @@ What it needs before it can replace the current app is in
 | **Debug** menu on the phone sends test notifications of each kind to the PCs | Partly | Built. Emulator tests cover each kind, the reply and two test desktops. Not tried with a real phone and PC |
 | Reloading the desktop restores active mirrored notifications | Done | Verified by owner on a Windows PC and paired phone |
 
+## Credits
+
+| Item | State | Notes |
+| --- | --- | --- |
+| **Credits** in the settings of both apps names the projects whose code they use, with licences and links | Partly | Built. CI opens it in both apps and fails when a library has no entry. Not tried on a real phone and PC |
+
 ## Sensitive notifications
 
 | Item | State | Notes |

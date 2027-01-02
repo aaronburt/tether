@@ -86,6 +86,12 @@ you use that, but is not uploaded to your Microsoft account. With more than one
 PC, each one syncs with the phone, not with the others. The previous app cannot
 sync the clipboard.
 
+## Credits
+
+**Settings → Credits**, at the end of the page, lists the projects whose code, fonts
+and icons the app uses, each with its licence and a link. The previous app does not
+have this list.
+
 ## Update
 
 It looks for a new release when it starts and every six hours, tells you when

@@ -2,6 +2,7 @@ pub mod alerts;
 mod autostart;
 pub mod clipboard;
 mod clipboard_sync;
+pub mod credits;
 pub mod files;
 mod host;
 mod icons;

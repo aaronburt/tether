@@ -95,6 +95,12 @@ try {
                         Assert-Copied "Copied on this PC`n$look"
                     }
                     'startup' { Show-Part $window 'autostart' }
+                    'licence' {
+                        [void](Find-Part $window '=Hide the licence of Snow')
+                        Show-Part $window '=Licence of thiserror'
+                        $terms = (Find-Part $window 'licence').Current.Name
+                        if ($terms -notmatch 'Jake McGinty') { throw 'The licence of Snow is not shown.' }
+                    }
                 }
             }
             $steps = [ordered]@{
@@ -120,7 +126,9 @@ try {
                 'settings' = @('nav-settings')
                 'clipboard' = @()
                 'startup' = @()
-                'unpair' = @('unpair')
+                'credits' = @('open-credits')
+                'licence' = @('=Licence of Snow')
+                'unpair' = @('credits-back', 'unpair')
             }
             foreach ($name in $steps.Keys) {
                 try {
