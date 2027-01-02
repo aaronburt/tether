@@ -190,14 +190,15 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    fn decode(&mut self, packet: &VideoPacket) -> Result<Option<VideoPicture>> {
+    fn decode(&mut self, packet: &VideoPacket) -> Result<Vec<VideoPicture>> {
         let sample = self.packed(&packet.data)?;
         let accept = |sample: &IMFSample| unsafe { self.transform.ProcessInput(0, sample, 0) };
         match accept(&sample) {
             Err(problem) if problem.code() == MF_E_NOTACCEPTING => {
-                let earlier = self.pictures(packet.fps)?;
+                let mut pictures = self.pictures(packet.fps)?;
                 unsafe { self.transform.ProcessInput(0, &sample, 0)? };
-                Ok(self.pictures(packet.fps)?.or(earlier))
+                pictures.extend(self.pictures(packet.fps)?);
+                Ok(pictures)
             }
             accepted => {
                 accepted?;
@@ -225,16 +226,16 @@ impl<'a> Decoder<'a> {
         Ok(sample)
     }
 
-    fn pictures(&mut self, fps: u32) -> Result<Option<VideoPicture>> {
-        let mut latest = None;
+    fn pictures(&mut self, fps: u32) -> Result<Vec<VideoPicture>> {
+        let mut pictures = Vec::new();
         loop {
             match self.output() {
-                Ok(sample) => latest = Some(self.unpacked(&sample, fps)?),
+                Ok(sample) => pictures.push(self.unpacked(&sample, fps)?),
                 Err(problem) if problem.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
                     self.layout = choose_output(&self.transform)?;
                 }
                 Err(problem) if problem.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => {
-                    return Ok(latest);
+                    return Ok(pictures);
                 }
                 Err(problem) => return Err(problem),
             }
@@ -352,16 +353,16 @@ fn watch(
         }
         .and_then(|()| match &mut decoder {
             Some(decoder) => decoder.decode(&packet),
-            None => Ok(None),
+            None => Ok(Vec::new()),
         });
         match decoded {
-            Ok(Some(picture)) => {
+            Ok(pictures) if !pictures.is_empty() => {
                 failures = 0;
                 silent = 0;
-                show(picture);
+                pictures.into_iter().for_each(&show);
                 continue;
             }
-            Ok(None) if silent < SILENT_PACKETS => {
+            Ok(_) if silent < SILENT_PACKETS => {
                 silent += 1;
                 continue;
             }
@@ -487,73 +488,6 @@ mod tests {
         let seen = watched(sent);
         assert_eq!((seen.ending, seen.refreshes), (Ending::Closed, 0));
         assert_eq!(seen.pictures.len(), 40);
-    }
-
-    #[test]
-    fn measure_when_pictures_come_out() {
-        use std::io::Write;
-
-        let say = |line: String| {
-            let _ = std::io::stderr().write_all(format!("MEASURED {line}\n").as_bytes());
-        };
-        let begun = std::time::Instant::now();
-        let mut sent = recorded();
-        sent.truncate(10);
-        sent.extend(recorded());
-        thread::scope(|scope| {
-            for busy in 0..8 {
-                let (say, sent) = (&say, &sent);
-                scope.spawn(move || {
-                    let (mut rounds, mut odd) = (0, 0);
-                    while begun.elapsed().as_secs() < 45 {
-                        rounds += 1;
-                        let session = MediaSession::start().unwrap();
-                        let mut decoder = Decoder::new(&session, SIZE).unwrap();
-                        let mut notes = Vec::new();
-                        let mut total = 0;
-                        let mut drain = |decoder: &mut Decoder| {
-                            let mut count = 0;
-                            loop {
-                                match decoder.output() {
-                                    Ok(_) => count += 1,
-                                    Err(problem)
-                                        if problem.code() == MF_E_TRANSFORM_STREAM_CHANGE =>
-                                    {
-                                        decoder.layout = choose_output(&decoder.transform).unwrap();
-                                    }
-                                    Err(_) => break,
-                                }
-                            }
-                            total += count;
-                            count
-                        };
-                        for (at, packet) in sent.iter().enumerate() {
-                            let sample = decoder.packed(&packet.data).unwrap();
-                            let accepted = unsafe { decoder.transform.ProcessInput(0, &sample, 0) };
-                            if accepted.is_err() {
-                                notes.push(format!("{at}: refused, held {}", drain(&mut decoder)));
-                                unsafe { decoder.transform.ProcessInput(0, &sample, 0) }.unwrap();
-                            }
-                            let count = drain(&mut decoder);
-                            if count != 1 {
-                                notes.push(format!("{at}: gave {count}"));
-                            }
-                        }
-                        thread::sleep(std::time::Duration::from_millis(50));
-                        let late = drain(&mut decoder);
-                        if !notes.is_empty() || late > 0 {
-                            odd += 1;
-                            if odd <= 4 {
-                                say(format!(
-                                    "{busy}/{rounds}: {notes:?}, late {late}, total {total}"
-                                ));
-                            }
-                        }
-                    }
-                    say(format!("{busy}: {odd} odd of {rounds} rounds"));
-                });
-            }
-        });
     }
 
     #[test]
