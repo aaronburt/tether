@@ -109,8 +109,13 @@ Tether.
 
 Turn on **Allow media controls** in Tether on Android. When a player is active,
 the sidebar shows its title, artist and artwork if available. Use the buttons
-to play, pause, skip tracks or change the player's output volume. Unsupported
-actions are disabled. Play or pause remains available in the collapsed sidebar.
+to play, pause or skip tracks. Unsupported actions are disabled. Play or pause
+remains available in the collapsed sidebar.
+
+The slider sets the phone's volume and follows changes made on the phone. With an
+older phone app, or a player that can only go up and down, two buttons take its
+place. While the phone's sound plays on this PC, the slider sets **Volume on this
+PC** instead and the phone stays quiet. Tether remembers that volume.
 
 ## Incoming calls
 

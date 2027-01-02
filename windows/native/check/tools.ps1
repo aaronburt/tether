@@ -150,6 +150,14 @@ function Press-Part($Window, $Id) {
     Start-Sleep -Milliseconds 600
 }
 
+function Move-Slider($Window, $Id, $Value) {
+    $range = (Find-Part $Window $Id).GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
+    $range.SetValue($Value)
+    Start-Sleep -Milliseconds 1600
+    $shown = (Find-Part $Window $Id).GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern).Current.Value
+    if ($shown -ne $Value) { throw "$Id shows $shown, not $Value" }
+}
+
 function Get-Downloads {
     (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path
 }

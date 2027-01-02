@@ -70,7 +70,8 @@ Chinese or Japanese, paste the text instead.
 Turn on [Share phone sound](../../android/README.md#phone-sound) on the phone, and
 its music, videos and games play on this PC while you watch its screen. The
 speaker button under the picture mutes and unmutes them on this PC only. The phone
-itself stays quiet while you share, unless you turn its volume up. A
+itself stays quiet while you share, unless you turn its volume up on the phone.
+**Volume on this PC** in the sidebar sets how loud it is here. A
 crossed-out speaker that says **Phone sound is off** means the switch on the phone
 is off. The sound uses the default output of Windows and has its own slider in the
 volume mixer, under Tether.
@@ -164,7 +165,8 @@ sends and the decoder's tests play.
 
 Phone sound arrives as AAC. `app/src/sound.rs` decodes it with Windows, through
 `app/src/media.rs` like the video, and plays it on the default output.
-`engine/src/ui/sound.rs` decides how much to keep in hand and when to skip.
+`engine/src/ui/sound.rs` decides how much to keep in hand and when to skip, and
+applies the volume that `engine/src/volume.rs` holds.
 `stage/src/sound.aac` is a generated half-second tone for the pretend phone and the
 tests. GitHub's Windows machines may have no sound output, so playing through real
 speakers has to be tried by hand.

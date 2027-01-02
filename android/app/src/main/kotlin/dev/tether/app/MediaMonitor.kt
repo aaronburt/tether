@@ -1,8 +1,11 @@
 package dev.tether.app
 
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.MediaMetadata
@@ -10,11 +13,19 @@ import android.media.VolumeProvider
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import uniffi.tether_core.MediaAction
 import uniffi.tether_core.MediaState
+import uniffi.tether_core.MediaVolume
+
+private val VOLUME_CHANGES = listOf(
+    "android.media.VOLUME_CHANGED_ACTION",
+    "android.media.STREAM_MUTE_CHANGED_ACTION",
+    "android.media.STREAM_DEVICES_CHANGED_ACTION",
+)
 
 internal fun mediaActions(playing: Boolean, flags: Long, volume: Boolean) = buildList<MediaAction> {
     fun supports(action: Long) = flags and action != 0L
@@ -35,7 +46,9 @@ internal fun mediaActions(playing: Boolean, flags: Long, volume: Boolean) = buil
 internal class MediaMonitor(
     private val context: Context,
     private val choices: Choices,
+    private val quietPhone: QuietPhone,
     private val changed: (MediaState?) -> Unit,
+    private val volumeChanged: (MediaVolume?) -> Unit,
 ) {
     private val sessions = context.getSystemService(MediaSessionManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)
@@ -48,6 +61,14 @@ internal class MediaMonitor(
     @Volatile
     var current: MediaState? = null
         private set
+
+    @Volatile
+    var volume: MediaVolume? = null
+        private set
+
+    private val volumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) = refresh()
+    }
 
     private val sessionsChanged = MediaSessionManager.OnActiveSessionsChangedListener {
         refreshSessions()
@@ -67,6 +88,7 @@ internal class MediaMonitor(
         try {
             if (!allowed()) return
             sessions.addOnActiveSessionsChangedListener(sessionsChanged, listener, handler)
+            watchVolume()
             watching = true
             refreshSessions()
         } catch (_: SecurityException) {
@@ -78,11 +100,23 @@ internal class MediaMonitor(
         if (!watching) return
         watching = false
         runCatching { sessions.removeOnActiveSessionsChangedListener(sessionsChanged) }
+        runCatching { context.unregisterReceiver(volumeReceiver) }
         players.forEach { it.unregisterCallback(callback) }
         players = emptyList()
         selected = null
-        publish(null)
+        publish(null, null)
     }
+
+    private fun watchVolume() {
+        val filter = IntentFilter().apply { VOLUME_CHANGES.forEach(::addAction) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(volumeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(volumeReceiver, filter)
+        }
+    }
+
+    fun quietChanged() = refresh()
 
     private fun refreshSessions() {
         if (!watching) return
@@ -108,21 +142,33 @@ internal class MediaMonitor(
                 ?: candidates.firstOrNull { (_, state) -> state.state == PlaybackState.STATE_PAUSED }
             if (target == null) {
                 selected = null
-                return publish(null)
+                return publish(null, null)
             }
             val (player, playback) = target
             val playing = playback.isPlaying()
-            val volume = when (player.playbackInfo.volumeControl) {
+            val output = player.playbackInfo
+            val reachable = !(output.isOnThisPhone() && quietPhone.soundIsElsewhere)
+            val adjustable = reachable && when (output.volumeControl) {
                 VolumeProvider.VOLUME_CONTROL_ABSOLUTE, VolumeProvider.VOLUME_CONTROL_RELATIVE -> true
                 else -> false
             }
-            val actions = mediaActions(playing, playback.actions, volume)
+            val exact = reachable && output.volumeControl == VolumeProvider.VOLUME_CONTROL_ABSOLUTE
+            val actions = mediaActions(playing, playback.actions, adjustable)
             val previous = current
-            if (player !== selected) {
+            val freshPlayer = player !== selected
+            if (freshPlayer) {
                 selected = player
                 session = if (session == UInt.MAX_VALUE) 1u else session + 1u
-            } else if (!metadataChanged && previous != null) {
-                return publish(previous.copy(playing = playing, actions = actions))
+            }
+            val level = output.takeIf { exact && it.maxVolume > 0 }?.let {
+                MediaVolume(
+                    session = session,
+                    level = it.currentVolume.coerceIn(0, it.maxVolume).toUInt(),
+                    max = it.maxVolume.toUInt(),
+                )
+            }
+            if (!freshPlayer && !metadataChanged && previous != null) {
+                return publish(previous.copy(playing = playing, actions = actions), level)
             }
             val description = runCatching { player.metadata?.description }.getOrNull()
             val app = runCatching {
@@ -139,6 +185,7 @@ internal class MediaMonitor(
                     playing = playing,
                     actions = actions,
                 ),
+                level,
             )
         } catch (_: SecurityException) {
             stop()
@@ -156,18 +203,42 @@ internal class MediaMonitor(
                 MediaAction.PAUSE -> player.transportControls.pause()
                 MediaAction.PREVIOUS -> player.transportControls.skipToPrevious()
                 MediaAction.NEXT -> player.transportControls.skipToNext()
-                MediaAction.VOLUME_DOWN -> player.adjustVolume(AudioManager.ADJUST_LOWER, 0)
-                MediaAction.VOLUME_UP -> player.adjustVolume(AudioManager.ADJUST_RAISE, 0)
+                MediaAction.VOLUME_DOWN -> player.changeVolume { adjustVolume(AudioManager.ADJUST_LOWER, 0) }
+                MediaAction.VOLUME_UP -> player.changeVolume { adjustVolume(AudioManager.ADJUST_RAISE, 0) }
             }
         } catch (_: SecurityException) {
             stop()
         }
     }
 
-    private fun publish(state: MediaState?) {
-        if (state == current) return
-        current = state
-        changed(state)
+    fun setVolume(requested: UInt, level: UInt) {
+        refreshSessions()
+        val player = selected ?: return
+        val range = volume ?: return
+        if (range.session != requested || level > range.max) return
+        try {
+            player.changeVolume { setVolumeTo(level.toInt(), 0) }
+        } catch (_: SecurityException) {
+            stop()
+        }
+    }
+
+    private fun MediaController.changeVolume(change: MediaController.() -> Unit) {
+        if (playbackInfo.isOnThisPhone()) quietPhone.unlessElsewhere { change() } else change()
+    }
+
+    private fun MediaController.PlaybackInfo.isOnThisPhone() =
+        playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_LOCAL
+
+    private fun publish(state: MediaState?, level: MediaVolume?) {
+        if (state != current) {
+            current = state
+            changed(state)
+        }
+        if (level != volume) {
+            volume = level
+            volumeChanged(level)
+        }
     }
 
     private fun PlaybackState.isPlaying() = when (state) {

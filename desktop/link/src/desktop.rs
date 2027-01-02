@@ -8,13 +8,17 @@ use std::{
 use tether_core::{
     CALL_CONTROL, CALLS, CLIPBOARD, COLORS, CallAction, CallEntry, CallState, ClientRequest,
     DISMISS, DND, DndState, FILES, FindState, ICONS, LOCATION, LocationFix, MAX_DISMISS,
-    MAX_NOTIFICATIONS, MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX,
-    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_SOUND, PHONE_STATUS, PHOTOS,
-    PROTOCOL_VERSION, PendingPeer, PhoneStatus, Photo, PublicKey, REPLY, RING, Refusal, RelayEvent,
-    ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING,
-    SCREEN_VIDEO, SHARE_TEXT, ScreenState, ScreenStatus, Session,
+    MAX_NOTIFICATIONS, MEDIA, MEDIA_VOLUME, MediaAction, MediaState, MediaVolume, Message,
+    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_SOUND,
+    PHONE_STATUS, PHOTOS, PROTOCOL_VERSION, PendingPeer, PhoneStatus, Photo, PublicKey, REPLY,
+    RING, Refusal, RelayEvent, ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND,
+    SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenState, ScreenStatus, Session,
 };
-use tokio::{net::TcpListener, sync::mpsc, time::Instant};
+use tokio::{
+    net::TcpListener,
+    sync::{mpsc, watch},
+    time::Instant,
+};
 
 use crate::{
     LinkError, Pairing,
@@ -84,6 +88,8 @@ pub enum Update {
     Location(Option<LocationFix>),
     MediaControl(mpsc::Sender<(u32, MediaAction)>),
     Media(Option<MediaState>),
+    VolumeControl(watch::Sender<Option<(u32, u32)>>),
+    Volume(Option<MediaVolume>),
     DndControl(mpsc::Sender<bool>),
     Dnd(DndState),
     CallControl(mpsc::Sender<(u32, CallAction)>),
@@ -197,6 +203,9 @@ struct SecuredPhone {
     media_commands: mpsc::Receiver<(u32, MediaAction)>,
     can_media: bool,
     media: Option<MediaState>,
+    volume_commands: watch::Receiver<Option<(u32, u32)>>,
+    can_set_volume: bool,
+    volume: Option<MediaVolume>,
     dnd_commands: mpsc::Receiver<bool>,
     can_dnd: bool,
     dnd: DndState,
@@ -251,6 +260,9 @@ impl SecuredPhone {
             media_commands: closed(),
             can_media: false,
             media: None,
+            volume_commands: watch::channel(None).1,
+            can_set_volume: false,
+            volume: None,
             dnd_commands: closed(),
             can_dnd: false,
             dnd: DndState::default(),
@@ -474,6 +486,7 @@ impl Kind {
                 SCREEN_SOUND,
                 CLIPBOARD,
                 PHONE_SOUND,
+                MEDIA_VOLUME,
             ],
             Self::Service(_) => &[CALLS, PHONE_STATUS, RING, LOCATION, DND],
         }
@@ -549,6 +562,7 @@ struct Desktop {
     files: Option<Files>,
     file_commands: mpsc::Receiver<FileCommand>,
     clipboard: bool,
+    volume: bool,
 }
 
 async fn expiry(deadline: Option<Instant>) {
@@ -577,6 +591,7 @@ pub struct Extras {
     pub video: bool,
     pub sound: bool,
     pub clipboard: bool,
+    pub volume: bool,
 }
 
 pub async fn run_with_extras(
@@ -698,6 +713,7 @@ impl Desktop {
             files,
             file_commands,
             clipboard: extras.clipboard,
+            volume: extras.volume,
         }
     }
 
@@ -843,6 +859,16 @@ impl Desktop {
                         }
                         continue;
                     }
+                    Ok(()) = phone.volume_commands.changed() => {
+                        let wanted = *phone.volume_commands.borrow_and_update();
+                        if let Some((session, level)) = wanted
+                            && phone.volume.is_some_and(|volume| volume.permits(session, level))
+                        {
+                            let message = Message::media_set_volume(session, level)?;
+                            socket.send(phone.session.send(&message)?).await?;
+                        }
+                        continue;
+                    }
                     Some(on) = phone.dnd_commands.recv() => {
                         phone.set_dnd(&mut socket, on).await?;
                         continue;
@@ -960,6 +986,7 @@ impl Desktop {
             .filter(|feature| offered.iter().any(|name| name == feature) && !phone.has(feature))
             .filter(|feature| *feature != FILES || self.files.is_some())
             .filter(|feature| *feature != CLIPBOARD || self.clipboard)
+            .filter(|feature| *feature != MEDIA_VOLUME || self.volume)
             .collect();
         let mut welcome: Vec<String> = added.iter().copied().map(String::from).collect();
         if let Kind::Service(name) = &self.kind
@@ -982,6 +1009,7 @@ impl Desktop {
         phone.can_ring = phone.has(RING);
         phone.can_locate = phone.has(LOCATION);
         phone.can_media = phone.has(MEDIA);
+        phone.can_set_volume = phone.can_media && phone.has(MEDIA_VOLUME);
         phone.can_dnd = phone.has(DND);
         phone.can_photos = phone.has(PHOTOS);
         phone.can_control_calls = phone.has(CALL_CONTROL);
@@ -1014,6 +1042,11 @@ impl Desktop {
             let (sender, receiver) = mpsc::channel(8);
             phone.media_commands = receiver;
             self.tell(Update::MediaControl(sender)).await;
+        }
+        if adds(MEDIA_VOLUME) && phone.can_set_volume {
+            let (sender, receiver) = watch::channel(None);
+            phone.volume_commands = receiver;
+            self.tell(Update::VolumeControl(sender)).await;
         }
         if adds(DND) {
             let (sender, receiver) = mpsc::channel(8);
@@ -1207,6 +1240,13 @@ impl Desktop {
                         if phone.can_media && phone.media != state {
                             phone.media = state.clone();
                             self.tell(Update::Media(state)).await;
+                        }
+                        return Ok(Phone::Secured(phone));
+                    }
+                    Message::MediaVolume { volume, .. } => {
+                        if phone.can_set_volume && phone.volume != volume {
+                            phone.volume = volume;
+                            self.tell(Update::Volume(volume)).await;
                         }
                         return Ok(Phone::Secured(phone));
                     }

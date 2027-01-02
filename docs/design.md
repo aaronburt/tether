@@ -198,6 +198,8 @@ that both sides may send.
 | `phone.location` | Phone to desktop | `of`, `fix` (`latitude_e7`, `longitude_e7`, `accuracy`, `time`) or `null` |
 | `media.state` | Phone to desktop | `state` (current player or `null`) |
 | `media.control` | Desktop to phone | `session`, `action` |
+| `media.volume` | Phone to desktop | `volume` (`session`, `level`, `max`) or `null` |
+| `media.set_volume` | Desktop to phone | `session`, `level` |
 | `dnd.set` | Desktop to phone | `on` (boolean) |
 | `dnd.state` | Phone to desktop | `available`, `on`, `can_turn_off` (booleans) |
 | `text.send` | Desktop to phone | `text` |
@@ -337,8 +339,25 @@ A command targets the advertised session and names one supported action from
 `play`, `pause`, `previous`, `next`, `volume_down` and `volume_up`. The phone
 changes the identifier when the selected player changes or sharing restarts.
 Both peers check the target and supported action. Android checks the opt-in,
-listener access and current player again before dispatch. Neither media
+listener access and current player again before dispatch. No media
 message enters the acknowledgement or retry queue.
+
+Peers that also negotiate `"media-volume"` exchange an exact volume. The phone
+sends `media.volume` after `welcome` and on every change, also one made on the
+phone. `level` runs from 0 to `max`, in the player's own steps, and `max` is 1 to
+1,000. It is `null` without a player, for a player that can only go up and down,
+and while the phone's sound plays on a PC. `media.set_volume` names the player
+and a level. Both peers refuse another player or a level above `max`, and the
+phone refuses it while its last `media.volume` was `null`. The PC sends only the
+latest level when a slider moves faster than the link. A phone or PC without this
+feature goes on with `volume_down` and `volume_up`, which the phone keeps
+offering.
+
+While the phone's sound plays on a PC, no PC can change the volume of a player
+that is heard on the phone itself. The phone leaves `volume_down` and `volume_up`
+out of `actions` and ignores them, so an older PC can't bring the echo back
+either. A player whose output is elsewhere, such as a cast speaker, is not
+affected.
 
 Peers that negotiate `"notification-pull"` can restore the desktop list on
 connect, on reload or with **Refresh notifications**. Android reads notifications that are
@@ -617,12 +636,13 @@ is sent only while **Share phone sound** is on, which is off by default.
   send, so sound stays with the picture instead of falling behind.
 - The PC keeps 40 to 160 ms of sound in hand to cover uneven delivery, and skips
   ahead when it falls behind. It gives the speaker back after 2 seconds without
-  sound. Mute is local to the PC, and the phone is not told.
+  sound. Mute and **Volume on this PC** are local to the PC, and the phone is not
+  told.
 - The phone mutes its own media volume when the first sound that is not silence
   goes to the PC, so the two don't echo. Capture is not affected by the volume. A
   phone that plays nothing the PC can get, such as an app that refuses capture,
-  stays audible. Volume up on the phone or from the PC's media controls brings the
-  sound back for the rest of that session. Mute on the PC leaves the phone quiet.
+  stays audible. Volume up on the phone itself brings the sound back for the rest
+  of that session. Nothing a PC sends does, see `"media-volume"` above.
 - The phone unmutes when sharing or **Share phone sound** ends or the connection
   drops. It saves that it muted the phone before doing so, and unmutes when Tether
   next starts if it was closed partway. A phone that was already muted is left alone.

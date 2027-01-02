@@ -75,16 +75,18 @@ fn controls(
     certificate: String,
     typed: Words,
     copied: Words,
+    loud: Words,
 ) -> Router {
     let key = move || async move {
         setup_key(&relay, "A second PC", SECURE_RELAY)
             .map(|key| key.encode())
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
     };
-    let (direct_cues, direct_typed, direct_copied) = (cues.clone(), typed.clone(), copied.clone());
+    let direct_cues = cues.clone();
+    let words = (typed.clone(), copied.clone(), loud.clone());
     let direct = move || async move {
         let code = direct_code().map_err(|problem| problem.to_string())?;
-        let phone = Phone::new(code, direct_typed, direct_copied);
+        let phone = Phone::new(code, words.0, words.1, words.2);
         tokio::spawn(phone.run(direct_cues));
         Ok::<_, String>("connecting")
     };
@@ -102,6 +104,10 @@ fn controls(
         .route(
             "/stage/copied",
             get(move || async move { copied.lock().expect("copied text").clone() }),
+        )
+        .route(
+            "/stage/volume",
+            get(move || async move { loud.lock().expect("volume").clone() }),
         )
         .route(
             "/stage/{cue}",
@@ -134,12 +140,14 @@ async fn main() -> Result<(), Problem> {
     let (secure, certificate) = Secure::new(TcpListener::bind(SECURE_ADDRESS).await?)?;
     let typed = Words::default();
     let copied = Words::default();
+    let loud = Words::default();
     let router = relay.router(None).merge(controls(
         cues.clone(),
         relay.clone(),
         certificate,
         typed.clone(),
         copied.clone(),
+        loud.clone(),
     ));
     let secured = relay.router(None);
     tokio::spawn(async move { axum::serve(secure, secured).await });
@@ -149,9 +157,13 @@ async fn main() -> Result<(), Problem> {
         let pairing =
             Pairing::create(&setup_key(&relay, &vault, &format!("ws://{ADDRESS}/"))?).await?;
         save(&vault, &pairing)?;
-        tokio::spawn(
-            Phone::new(pairing.code().encode(), typed.clone(), copied.clone()).run(cues.clone()),
+        let phone = Phone::new(
+            pairing.code().encode(),
+            typed.clone(),
+            copied.clone(),
+            loud.clone(),
         );
+        tokio::spawn(phone.run(cues.clone()));
         println!("paired {vault}");
     }
     println!("ready");

@@ -8,12 +8,12 @@ use crate::{
     ClipboardState, DISMISS, DND, DndState, Error, FILES, FileResult, FindState, ICONS, Initiator,
     KeyPair, LOCATION, LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON,
     MAX_NOTIFICATIONS, MAX_PHOTO_BYTES, MAX_PHOTOS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS,
-    MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, MEDIA, MediaAction, MediaState, Message,
-    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_SOUND,
-    PHONE_STATUS, PHOTO_CHUNK, PHOTOS, PROTOCOL_VERSION, PhoneStatus, Photo, PublicKey, REPLY,
-    RING, Refusal, RelayEvent, ReplyResult, Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND,
-    SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenState,
-    ScreenStatus, ScreenVideoChunk, Secret, Session,
+    MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, MEDIA, MEDIA_VOLUME, MediaAction, MediaState,
+    MediaVolume, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef,
+    PHONE_SOUND, PHONE_STATUS, PHOTO_CHUNK, PHOTOS, PROTOCOL_VERSION, PhoneStatus, Photo,
+    PublicKey, REPLY, RING, Refusal, RelayEvent, ReplyResult, Role, SCREEN, SCREEN_CONTROL,
+    SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenFrameChunk,
+    ScreenState, ScreenStatus, ScreenVideoChunk, Secret, Session,
     message::{JPEG_SOI, MAX_KEY, starts_video},
     pairing::ScannedCode,
     phone_clipboard::PhoneClipboard,
@@ -76,6 +76,10 @@ pub enum Step {
     MediaControl {
         session: u32,
         action: MediaAction,
+    },
+    SetMediaVolume {
+        session: u32,
+        level: u32,
     },
     SetDnd {
         on: bool,
@@ -270,6 +274,8 @@ struct State {
     location_request: Option<MessageId>,
     media: Option<MediaState>,
     desktop_can_control_media: bool,
+    media_volume: Option<MediaVolume>,
+    desktop_can_set_volume: bool,
     dnd: DndState,
     desktop_can_dnd: bool,
     call: CallState,
@@ -380,6 +386,12 @@ fn media_frame(session: &mut Session, state: Option<MediaState>) -> Option<Step>
     Some(Step::Send { frame })
 }
 
+fn volume_frame(session: &mut Session, volume: Option<MediaVolume>) -> Option<Step> {
+    let message = Message::media_volume(volume).ok()?;
+    let frame = session.send(&message).ok()?;
+    Some(Step::Send { frame })
+}
+
 fn text_state_frame(session: &mut Session, receive: bool) -> Option<Step> {
     let message = Message::text_state(receive).ok()?;
     let frame = session.send(&message).ok()?;
@@ -449,6 +461,7 @@ const FEATURES: &[&str] = &[
     SCREEN_SOUND,
     CLIPBOARD,
     PHONE_SOUND,
+    MEDIA_VOLUME,
 ];
 
 fn newly(agreed: &mut bool, features: &[String], name: &str) -> bool {
@@ -545,6 +558,8 @@ impl PhoneChannel {
                 desktop_can_locate: false,
                 location_request: None,
                 media: None,
+                media_volume: None,
+                desktop_can_set_volume: false,
                 desktop_can_control_media: false,
                 dnd: DndState::default(),
                 desktop_can_dnd: false,
@@ -641,6 +656,7 @@ impl PhoneChannel {
                     state.desktop_can_locate = false;
                     state.location_request = None;
                     state.desktop_can_control_media = false;
+                    state.desktop_can_set_volume = false;
                     state.desktop_can_dnd = false;
                     state.desktop_can_control_calls = false;
                     state.desktop_shows_screen = false;
@@ -765,6 +781,27 @@ impl PhoneChannel {
                         vec![Step::MediaControl {
                             session: target,
                             action,
+                        }]
+                    } else {
+                        Vec::new()
+                    }
+                }
+                Ok(Message::MediaSetVolume {
+                    session: target,
+                    level,
+                    ..
+                }) => {
+                    state.link = Link::Secured(session);
+                    let playing = state.media.as_ref().map(|media| media.session);
+                    if state.desktop_can_set_volume
+                        && playing == Some(target)
+                        && state
+                            .media_volume
+                            .is_some_and(|volume| volume.permits(target, level))
+                    {
+                        vec![Step::SetMediaVolume {
+                            session: target,
+                            level,
                         }]
                     } else {
                         Vec::new()
@@ -916,6 +953,8 @@ impl PhoneChannel {
                         dnd,
                         media,
                         desktop_can_control_media,
+                        media_volume,
+                        desktop_can_set_volume,
                         desktop_can_dnd,
                         call,
                         desktop_can_control_calls,
@@ -976,6 +1015,12 @@ impl PhoneChannel {
                     }
                     if newly(desktop_can_control_media, &features, MEDIA) && media.is_some() {
                         steps.extend(media_frame(&mut session, media.clone()));
+                    }
+                    if *desktop_can_control_media
+                        && newly(desktop_can_set_volume, &features, MEDIA_VOLUME)
+                        && media_volume.is_some()
+                    {
+                        steps.extend(volume_frame(&mut session, *media_volume));
                     }
                     if newly(desktop_can_dnd, &features, DND) {
                         steps.extend(dnd_frame(&mut session, *dnd));
@@ -1111,6 +1156,20 @@ impl PhoneChannel {
         let wanted = state.desktop_can_control_media;
         match &mut state.link {
             Link::Secured(session) if wanted => media_frame(session, media).into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn set_media_volume(&self, volume: Option<MediaVolume>) -> Vec<Step> {
+        let volume = volume.filter(MediaVolume::is_valid);
+        let mut state = self.state();
+        if state.media_volume == volume {
+            return Vec::new();
+        }
+        state.media_volume = volume;
+        let wanted = state.desktop_can_set_volume;
+        match &mut state.link {
+            Link::Secured(session) if wanted => volume_frame(session, volume).into_iter().collect(),
             _ => Vec::new(),
         }
     }

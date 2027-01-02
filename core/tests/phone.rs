@@ -5,8 +5,8 @@ use tether_core::{
     MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_SOUND, PHONE_STATUS, PHOTO_CHUNK, PHOTOS,
     PairingCode, PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY, RING, ReplyResult,
     Responder, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT,
-    ScreenControl, ScreenKey, ScreenState, ScreenStatus, Secret, Step, generate_phone_keys,
-    read_pairing_code,
+    ScreenControl, ScreenKey, ScreenState, ScreenStatus, Secret, Session, Step,
+    generate_phone_keys, read_pairing_code,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -556,6 +556,85 @@ fn local_phone_names_are_cleaned_and_truncated_on_character_boundaries() {
         });
         assert!(matches!(received(&mut session, &steps).as_slice(),
             [Message::PhoneStatus { status, .. }] if status.name == expected));
+    }
+}
+
+#[test]
+fn volume_requires_negotiation_the_current_player_and_a_level_in_range() {
+    use tether_core::{MEDIA, MEDIA_VOLUME, MediaAction, MediaState, MediaVolume};
+
+    let (desktop, code, channel) = setup();
+    let playing = |session| MediaState {
+        session,
+        title: "Track".into(),
+        artist: String::new(),
+        app: "Player".into(),
+        playing: true,
+        actions: vec![MediaAction::VolumeUp],
+        artwork: None,
+    };
+    let volume = |session, level| {
+        Some(MediaVolume {
+            session,
+            level,
+            max: 15,
+        })
+    };
+    channel.set_media(Some(playing(5)));
+    channel.set_media_volume(volume(5, 6));
+    for (features, agreed) in [
+        (vec![MEDIA, MEDIA_VOLUME], true),
+        (vec![MEDIA], false),
+        (vec![MEDIA_VOLUME], false),
+        (vec![MEDIA, MEDIA_VOLUME], true),
+    ] {
+        let mut session = secured(&desktop, &code, &channel);
+        let set = |session: &mut Session, target, level| {
+            let message = Message::media_set_volume(target, level).unwrap();
+            channel.received_frame(session.send(&message).unwrap())
+        };
+        assert!(set(&mut session, 5, 9).is_empty());
+        let welcome = Message::welcome(features.into_iter().map(String::from).collect()).unwrap();
+        let steps = channel.received_frame(session.send(&welcome).unwrap());
+        let told = received(&mut session, &steps)
+            .into_iter()
+            .any(|message| matches!(message, Message::MediaVolume { .. }));
+        assert_eq!(told, agreed);
+        if !agreed {
+            assert!(set(&mut session, 5, 9).is_empty());
+            assert!(channel.set_media_volume(volume(5, 7)).is_empty());
+            channel.set_media_volume(volume(5, 6));
+            continue;
+        }
+        assert!(set(&mut session, 4, 9).is_empty());
+        assert!(set(&mut session, 5, 16).is_empty());
+        for level in [0, 9, 15] {
+            assert_eq!(
+                set(&mut session, 5, level),
+                vec![Step::SetMediaVolume { session: 5, level }]
+            );
+        }
+        assert!(channel.set_media_volume(volume(5, 6)).is_empty());
+        assert!(matches!(
+            received(&mut session, &channel.set_media_volume(volume(5, 9))).as_slice(),
+            [Message::MediaVolume { volume: Some(now), .. }] if now.level == 9 && now.max == 15
+        ));
+        received(&mut session, &channel.set_media(Some(playing(6))));
+        assert!(set(&mut session, 5, 3).is_empty());
+        assert!(set(&mut session, 6, 3).is_empty());
+        received(&mut session, &channel.set_media_volume(volume(6, 3)));
+        assert_eq!(set(&mut session, 6, 4).len(), 1);
+        assert!(matches!(
+            received(&mut session, &channel.set_media_volume(volume(6, 16))).as_slice(),
+            [Message::MediaVolume { volume: None, .. }]
+        ));
+        assert!(set(&mut session, 6, 4).is_empty());
+        received(&mut session, &channel.set_media_volume(volume(6, 3)));
+        received(&mut session, &channel.set_media(None));
+        assert!(set(&mut session, 6, 4).is_empty());
+        received(&mut session, &channel.set_media(Some(playing(5))));
+        received(&mut session, &channel.set_media_volume(volume(5, 6)));
+        assert_eq!(channel.unacknowledged(), 0);
     }
 }
 

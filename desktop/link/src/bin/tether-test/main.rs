@@ -135,6 +135,7 @@ async fn command(arguments: &[String]) -> Outcome {
                 video: !options.is_empty(),
                 sound: !options.is_empty(),
                 clipboard: true,
+                volume: !options.is_empty(),
             };
             let refresh = mpsc::channel(1).1;
             let timing = Timing::default();
@@ -244,7 +245,7 @@ async fn command(arguments: &[String]) -> Outcome {
                             finder.send(FindCommand::Ring(false)).await?;
                         }
                     }
-                    Update::MediaControl(_) => {}
+                    Update::MediaControl(_) | Update::VolumeControl(_) | Update::Volume(_) => {}
                     Update::Media(Some(state)) => println!("media playing={}", state.playing),
                     Update::Media(None) => println!("media cleared"),
                     Update::DndControl(sender) => dnd_control = Some(sender),

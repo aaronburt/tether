@@ -170,6 +170,8 @@ pub enum Message {
     ForgetReply(String),
     CopyCode(String, String),
     Media(MediaAction),
+    PhoneVolume(f64),
+    SoundVolume(f64),
     Call(CallAction),
     HideProblem,
     PutOffUpdate,
@@ -1022,6 +1024,24 @@ impl Component for Window {
             Message::Media(action) => {
                 if let Some(session) = self.state.media.as_ref().map(|media| media.session) {
                     let done = engine::media_control(self.app(), session, action);
+                    self.run(done);
+                }
+            }
+            Message::PhoneVolume(level) => {
+                let level = level.round() as u32;
+                if self
+                    .state
+                    .volume
+                    .is_some_and(|volume| volume.level != level)
+                {
+                    let done = engine::set_phone_volume(self.app(), level);
+                    self.run(done);
+                }
+            }
+            Message::SoundVolume(percent) => {
+                let percent = percent.round() as u8;
+                if self.state.screen.sound_volume != percent {
+                    let done = engine::set_sound_volume(self.app(), percent);
                     self.run(done);
                 }
             }
