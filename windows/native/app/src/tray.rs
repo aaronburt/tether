@@ -52,7 +52,7 @@ impl Application for Tray {
             },
             bridge::deliver,
         );
-        if !input.hidden {
+        if !input.hidden || bridge::has_files() {
             context.show_window(WINDOW);
         }
         Self {
@@ -69,6 +69,10 @@ impl Application for Tray {
             }
             Message::Signal(Signal::Engine(Event::Show)) | Message::Open => {
                 context.show_window(WINDOW);
+            }
+            Message::Signal(Signal::Files) => {
+                context.show_window(WINDOW);
+                self.session.tell(Signal::Files);
             }
             Message::Signal(Signal::Engine(Event::Quit)) => context.exit(),
             Message::Signal(signal) => self.session.tell(signal),

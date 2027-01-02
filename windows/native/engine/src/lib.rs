@@ -5,6 +5,7 @@ pub mod credits;
 pub mod files;
 mod host;
 mod icons;
+pub mod launch;
 pub mod photos;
 mod player;
 pub mod preferences;
@@ -1151,8 +1152,25 @@ pub fn send_files(app: AppHandle, paths: Vec<PathBuf>) -> Result<(), String> {
     result
 }
 
+pub fn send_files_when_ready(app: AppHandle, paths: Vec<PathBuf>) -> Result<(), String> {
+    let result = {
+        let shared = app.state();
+        let mut inner = shared.0.lock().expect("state lock");
+        let paired = |pairing: &Pairing| pairing.phone.is_some();
+        if inner.pairing.as_ref().is_some_and(paired) {
+            inner.files.send_when_ready(paths)
+        } else {
+            Err("Pair your phone first, then send the files again.".into())
+        }
+    };
+    publish(&app);
+    result
+}
+
 pub fn cancel_file(app: AppHandle, id: u64) -> Result<(), String> {
-    app.state().0.lock().expect("state lock").files.cancel(id)
+    let result = app.state().0.lock().expect("state lock").files.cancel(id);
+    publish(&app);
+    result
 }
 
 pub fn show_file(app: AppHandle, id: u64) -> Result<(), String> {

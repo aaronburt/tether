@@ -732,6 +732,7 @@ impl Component for Window {
         window.refresh();
         let refreshed = engine::refresh_notifications(window.app());
         window.run(refreshed);
+        window.send_waiting_files();
         window
     }
 
@@ -761,6 +762,7 @@ impl Component for Window {
                     context.set_timeout(Duration::from_secs(5), Message::ForgetReply(event.key)),
                 );
             }
+            Message::Signal(Signal::Files) => self.send_waiting_files(),
             Message::Signal(Signal::Focused) => self.count(),
             Message::Signal(Signal::Engine(_)) => {}
             Message::Scheme(scheme) => {

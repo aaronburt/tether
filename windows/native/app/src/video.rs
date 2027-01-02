@@ -67,19 +67,19 @@ impl<'a> Decoder<'a> {
         })
     }
 
-    fn decode(&mut self, packet: &VideoPacket) -> Result<Option<VideoPicture>> {
+    fn decode(&mut self, packet: &VideoPacket) -> Result<Vec<VideoPicture>> {
         let (size, layout) = (self.size, &mut self.layout);
-        let mut latest = None;
+        let mut pictures = Vec::new();
         self.transform.feed(&packet.data, |transform, decoded| {
             match decoded {
                 Decoded::Changed => *layout = choose_output(transform)?,
                 Decoded::Sample(sample) => {
-                    latest = Some(picture(&sample, size, packet.fps, *layout)?);
+                    pictures.push(picture(&sample, size, packet.fps, *layout)?);
                 }
             }
             Ok(())
         })?;
-        Ok(latest)
+        Ok(pictures)
     }
 }
 
@@ -157,16 +157,16 @@ fn watch(
         }
         .and_then(|()| match &mut decoder {
             Some(decoder) => decoder.decode(&packet),
-            None => Ok(None),
+            None => Ok(Vec::new()),
         });
         match decoded {
-            Ok(Some(picture)) => {
+            Ok(pictures) if !pictures.is_empty() => {
                 failures = 0;
                 silent = 0;
-                show(picture);
+                pictures.into_iter().for_each(&show);
                 continue;
             }
-            Ok(None) if silent < SILENT_PACKETS => {
+            Ok(_) if silent < SILENT_PACKETS => {
                 silent += 1;
                 continue;
             }

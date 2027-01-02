@@ -27,6 +27,7 @@ The owner is considering 1.0 as its version.
 | Settings | `%APPDATA%\dev.tether.native` | `%APPDATA%\dev.tether.desktop` |
 | Startup and uninstall entries | `Tether Native` | `Tether` |
 | Update feed | `native-updates` | `desktop-updates` |
+| **Send to** entry in File Explorer | `Tether`, opens whichever was installed last | The same one |
 
 The replacing edition uses what the current app saved, in the same place and
 format. Nothing is copied or converted, so nobody pairs again, and going back
@@ -54,7 +55,8 @@ one.
 The updater only moves to a higher version. Going back means releasing the
 current app again under a higher number. The replacing edition reads the same feed
 and installs it like any update. `desktop/` therefore has to keep building until
-the native app has replaced it on real PCs for a while.
+the native app has replaced it on real PCs for a while. The current app leaves the
+**Send to** entry there but sends nothing from it.
 
 `windows/native/check/replace.sh` runs in CI on Windows. It installs the current
 app, pairs it, lets it update itself to the replacing edition and back to a newer

@@ -214,6 +214,52 @@ try {
             Start-Sleep -Seconds 1
         }
 
+        $process = $null
+        try {
+            $folder = New-Item "$env:TEMP\tether send to" -ItemType Directory -Force
+            $named = foreach ($name in 'Holiday & plans, 100% (1).txt', "Caf$([char]0xE9).txt", 'while it runs.txt') {
+                Set-Content "$folder\$name" 'A file for the phone'
+                "$folder\$name"
+            }
+            $many = foreach ($number in 1..100) {
+                $name = 'A photo from the long summer holiday by the sea, number {0:d3}.txt' -f $number
+                Set-Content "$folder\$name" $number
+                "$folder\$name"
+            }
+            $shortcut = "$folder\Tether.lnk"
+            New-Shortcut $shortcut (Resolve-Path $App).Path '--profile stage --send'
+
+            Send-Files $shortcut $named[0, 1]
+            $until = (Get-Date).AddSeconds(20)
+            while (-not ($process = Get-Process tether-native -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 250 }
+            if (-not $process) { throw 'Send to did not start the app.' }
+            $window = Wait-Window $process
+            foreach ($file in $named[0, 1]) { [void](Find-Part $window "=$(Split-Path $file -Leaf)" 20) }
+            Wait-Parts $window 'Saved on your phone' 2
+            Save-Window $window "$Out/send-to-starts-the-app.png"
+
+            Press-Part $window 'nav-calls'
+            Send-Files $shortcut $named[2]
+            [void](Find-Part $window '=while it runs.txt' 20)
+            Wait-Parts $window 'Saved on your phone' 3
+            Save-Window $window "$Out/send-to-while-it-runs.png"
+
+            Press-Part $window 'nav-calls'
+            Send-Files $shortcut $many
+            foreach ($file in $many[0, 99]) { [void](Find-Part $window "=$(Split-Path $file -Leaf)" 20) }
+            Save-Window $window "$Out/send-to-many.png"
+            if (@(Get-Process tether-native).Count -ne 1) { throw 'Send to left a second copy running.' }
+        }
+        catch {
+            $failures += "send to: $_"
+            Save-Screen "$Out/send-to-failed.png"
+            Save-Crashes "$Out/send-to-crashes.txt"
+        }
+        finally {
+            if ($process) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            Start-Sleep -Seconds 1
+        }
+
         $process = Start-Native $App $Out 'untrusted' 'fresh'
         try {
             $window = Wait-Window $process
