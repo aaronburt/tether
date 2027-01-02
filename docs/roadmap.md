@@ -45,6 +45,10 @@ The owner also requested a native Windows app, released beside the previous one
 at first. The previous one was removed on 2027-01-02. What happens to PCs that still
 have it is in [native-windows.md](native-windows.md).
 
+The owner also requested connecting to the Windows app
+[without a relay](design.md#without-a-relay-testing), as a test behind a warning and
+off by default. The router opens the port through UPnP.
+
 Later, not yet ordered: SMS and a Linux desktop build.
 
 A phone may also pair with services. The first is the

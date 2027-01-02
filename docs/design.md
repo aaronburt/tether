@@ -10,7 +10,8 @@ directly. Android builds it with `cargo-ndk` and calls it from Kotlin through
 UniFFI. Each app does its own WebSocket networking.
 
 The relay is not trusted with content. It routes frames by channel and cannot
-read them.
+read them. The Windows app can also be reached
+[without a relay](#without-a-relay-testing), as a test.
 
 ## Secrets and identifiers
 
@@ -103,6 +104,68 @@ on relay heartbeats, at least 15 seconds apart. The payload is an eight-byte
 sequence number. Only the matching pong updates the PC-to-relay round trip.
 Link uptime starts with the encrypted session. Notification access reflects
 the latest notification refresh result.
+
+## Without a relay (testing)
+
+```
+phone  <-- WebSocket over TCP -->  PC
+```
+
+Off by default in the Windows app, behind a warning. While it is on, the app itself
+listens and the phone connects straight to it. The relay pairing is kept and unused
+until it is turned off again. Only the paired PC changes: the phone's other pairings
+go on through their relays. The relay knows nothing of this.
+
+The QR then holds another code, `tether-direct:1:...`: one to four addresses of the
+PC (IP and port), a channel ID, the desktop public key and the pre-shared secret,
+all new for this pairing. There is no token, as no relay has to be convinced. The
+channel ID is random and only binds the handshake. An older phone app refuses this
+code.
+
+The session is the one above: the same Noise pattern, prologue, `hello` and
+messages. Only the steps before it differ, and nothing is ever sent in the clear
+except the handshake:
+
+1. The PC opens a TCP port it picked at random between 20000 and 45000 and keeps.
+2. The phone opens a WebSocket to every address at once and uses the first that
+   answers. It sends no `join`. Its first frame is the first handshake message.
+3. The PC answers only if that message was made for its public key. Anything else,
+   such as text, a wrong prologue or another key, closes the connection without a
+   reply.
+4. Once the encrypted `hello` decrypts, the connection is proven. The first phone to
+   prove itself is saved, the code disappears and every other key is refused from
+   the first message on.
+5. A newly proven connection of the same phone replaces the old one, so a phone that
+   changes networks is not kept waiting.
+
+Anyone on the internet may be able to reach the port, so the PC gives a connection
+10 seconds to prove itself and holds at most 16 unproven ones, 4 of them from one
+address. More are dropped. Unproven connections never disturb the proven one.
+Someone who fills those 16 places can keep the phone from reconnecting, but cannot
+read or send anything.
+
+The PC pings every 20 seconds, as the relay does, and both sides reconnect after 60
+seconds of silence.
+
+### Reaching the PC
+
+- **Windows Firewall.** Blocks new programs, so the app adds a rule for its own
+  program and its one TCP port. Windows asks for an administrator's approval once.
+  The rule covers private, public and domain networks, as Windows calls many home
+  networks public. Turning the mode off closes the port but leaves the rule, which
+  then lets nothing in. Without approval the mode stays off.
+- **Router.** The app asks it with UPnP to forward the same port for one hour and
+  renews that every 10 minutes. It takes the forward back when the mode is turned
+  off or Tether quits; after a crash it ends by itself within the hour. Some routers
+  take only forwards without an end, which then stay until they are removed. If
+  the port is taken by another device, the app does not replace that forward.
+- **Limits.** If the router does not answer, refuses, or has no public address of
+  its own (a second router, or a provider that shares addresses), the app says that
+  it only works at home and why. A yes from the router is not proof, as the
+  provider can still block the port. Only a try from outside shows it.
+- **Addresses.** The code holds the PC's address at home and the router's public
+  one. When either changes, the phone needs a new code; the app says so. It only
+  works while the PC is awake and Tether is running.
 
 ## Messages
 
@@ -748,6 +811,10 @@ too, also with no relay changes.
 
 ## Android limits
 
+- From Android 17, connecting to an address in the local network needs the **Nearby
+  devices** permission (`ACCESS_LOCAL_NETWORK`). Without it the connection runs into
+  a timeout. Tether asks for it only after scanning a code whose PC or relay has
+  such an address.
 - Android 13 and later may need "Allow restricted settings" before notification
   access, call log or Accessibility access can be granted. Onboarding and the
   toggle hints explain it.
@@ -801,6 +868,7 @@ release.
 | Correct keys | Both sides complete the handshake and exchange messages both ways |
 | Wrong pre-shared secret or desktop key, or a second phone with a copied QR code | The handshake fails |
 | Wrong channel token | The relay refuses the connection |
+| Without a relay: another key, a wrong secret, text, a replayed handshake, silence or too many connections | The PC drops them, and the paired phone stays connected |
 | Altered or truncated message | It is rejected |
 | Replayed or reordered message | It is rejected |
 | New connection | New session keys, and old ciphertext cannot be decrypted |

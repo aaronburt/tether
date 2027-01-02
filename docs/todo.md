@@ -24,6 +24,18 @@ several items on an emulator and with test clients, which does not replace one.
 | Send a link or text from the phone's Share menu to a PC, and from the PC to a notification on the phone | Partly | Core, link and app tests cover refusals; the emulator test covers both directions |
 | Try it with a real phone and Windows PC: Share from a browser, Open and Copy on the phone, Open in browser and Copy on the PC | Open | Requires real hardware |
 
+## Without a relay (testing)
+
+Design is in [design.md](design.md#without-a-relay-testing).
+
+| Item | State | Notes |
+| --- | --- | --- |
+| The phone connects straight to the Windows app, always encrypted | Partly | Built. Core and link tests cover refusals. The emulator test connects the Android app to a desktop test client, and the Windows tour turns the mode on, pairs a pretend phone, restarts and turns it off |
+| The app opens the port on the router, and says so when it can't | Partly | Built. Tested with a pretend router. The owner's router did not answer UPnP on 2027-01-02 |
+| On a real phone and PC: at home, then with Wi-Fi off, after a restart of each and after the PC slept | Open | Requires real hardware and UPnP turned on in the router |
+| On Android 17, the phone asks for **Nearby devices** and connects at home | Open | The emulator in CI is older and does not ask |
+| Decide whether this leaves testing | Undecided | |
+
 ## Clipboard sync
 
 | Item | State | Notes |

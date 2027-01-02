@@ -6,6 +6,8 @@
 flowchart LR
   subgraph Windows
     Setup -->|setup key| Pair[Pair your phone]
+    Setup -->|without a relay, confirm| Pair
+    Settings -->|without a relay, confirm| Pair
     Pair -->|phone scans| List[Notifications]
     List <--> Calls
     List <--> Find[Find phone]
@@ -33,15 +35,15 @@ data. The pairing code is a placeholder.
 
 | Screen | For |
 | --- | --- |
-| Setup | Paste a setup key from the relay's page, once |
-| Pair your phone | Show the code for the phone to scan |
+| Setup | Paste a setup key from the relay's page, once, or connect without a relay (testing) after a warning |
+| Pair your phone | Show the code for the phone to scan. Without a relay, also whether it works away from home, and **Stop testing** |
 | Notifications | Search, filter, group and clear alerts, manage individual apps and refresh from the phone |
 | Links, text and files | Send a link, text or files to the phone, read what it sent and follow the progress of each file |
 | Calls | Recent calls from the phone, newest first, searchable by name or number and filterable by type |
 | Photos | A grid of previews of the phone's latest pictures. One opens in the same view with Back and Save |
 | Find phone | Ring the phone, and ask for its position on an OpenStreetMap map |
 | Screen | View the phone screen after approval on the phone. Mute the phone's sound, pin the window, enter full screen, zoom or pan locally. The mode indicator shows when phone control is active, and the bar under the picture says whether typing goes to the phone. |
-| Settings | Check connection diagnostics and notification access, choose phone alerts, check for updates, mute pop-ups, restore hidden or muted apps, control Do not disturb, sync the clipboard, toggle Start with Windows, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from the foot of the sidebar or the phone avatar) |
+| Settings | Check connection diagnostics and notification access, choose phone alerts, check for updates, mute pop-ups, restore hidden or muted apps, control Do not disturb, sync the clipboard, toggle Start with Windows, unpair, turn connecting without a relay on or off under Testing, see the relay's state (with a warning for `ws://`) and the version (opened from the foot of the sidebar or the phone avatar) |
 | Credits | Opened from About, at the end of Settings. The projects whose code the app uses, each with its licence and a link |
 
 ### Setup

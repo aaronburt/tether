@@ -43,6 +43,16 @@
         "packages": ["getrandom"]
       },
       {
+        "name": "igd-next",
+        "by": "Simon Bernier St-Pierre",
+        "purpose": "Asks your router to open a port",
+        "link": "https://github.com/dariusc93/rust-igd",
+        "licence": "MIT",
+        "text": "igd-next",
+        "apps": ["windows"],
+        "packages": ["igd-next"]
+      },
+      {
         "name": "image",
         "by": "The image-rs developers",
         "purpose": "Reads and writes pictures",

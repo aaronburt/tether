@@ -74,6 +74,37 @@ connection has lasted and the last successful notification sync. Its refresh but
 checks notification access by requesting current notifications. Optional phone
 controls are listed when off or unavailable.
 
+## Connect without a relay (testing)
+
+This is still being tested. Your phone connects straight to this PC, end-to-end
+encrypted as always, and no relay is needed. It works only while the PC is awake and
+Tether is running.
+
+1. Turn it on under **Settings → Testing**, or with **Connect without a relay** on
+   the first screen. Read the warning and choose **Turn on**.
+2. Windows asks for an administrator's approval, to let your phone through its
+   firewall.
+3. Scan the new code with the newest Tether on your phone. Android 17 asks to find
+   nearby devices; allow it, or the phone cannot connect at home.
+
+To connect from outside your home, the router has to open a port. Tether asks it
+through UPnP, which you may have to turn on in the router's settings. The app says
+what came of it:
+
+| It says | Means |
+| --- | --- |
+| **Your router opened the way in** | It should work anywhere. Turn off Wi-Fi on the phone to check |
+| **Only works at home** | The reason is below it, such as a router that didn't answer |
+| **This PC has no network** | Nothing can connect until it is back |
+
+If your home's address changes, the app says that your phone doesn't know it. Unpair
+on both and scan the new code.
+
+**Turn off** closes the port and brings your relay pairing back. The firewall rule
+"Tether direct connection (testing)" stays and lets nothing in while Tether does not
+listen. You can delete it in Windows Defender Firewall, also after you uninstall
+Tether.
+
 ## Media controls
 
 Turn on **Allow media controls** in Tether on Android. When a player is active,
