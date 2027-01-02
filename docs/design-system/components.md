@@ -4,7 +4,7 @@
 
 The logo is two dots joined by a hanging cord: white dots, a `#FF7A45` cord, on a
 `#17324D` rounded square. The source is
-[icon.svg](../../desktop/app/icons/icon.svg).
+[icon.svg](../../windows/native/app/icons/icon.svg).
 
 | Use | Form |
 | --- | --- |

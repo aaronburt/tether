@@ -42,8 +42,8 @@ The owner also requested choosing on the phone whether its sound plays there or 
 PC, without sharing the screen.
 
 The owner also requested a native Windows app, released beside the previous one
-and meant to replace it once it does everything that one does. What that takes is
-in [native-windows.md](native-windows.md).
+at first. The previous one was removed on 2027-01-02. What happens to PCs that still
+have it is in [native-windows.md](native-windows.md).
 
 Later, not yet ordered: SMS and a Linux desktop build.
 

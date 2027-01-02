@@ -1,64 +1,21 @@
-# Replacing the Windows app with the native one
+# PCs with the previous Windows app
 
-The owner wants the [native Windows app](../windows/native/README.md) to replace
-the one in `desktop/`, and new installs already get the native one. Until then both
-are released, side by side. The replacement is built and tested in CI. It has not been
-released, and that needs the owner's word, because it reaches every installed copy.
-The owner is considering 1.0 as its version.
+Tether's first Windows app was made with Tauri and released as `desktop-v`. The owner
+had it removed from this repository on 2027-01-02, in favour of the
+[native app](../windows/native/README.md). Its last version is 0.41, and its source
+stays at the tag `desktop-v0.41`. Its releases and its update feed stay online.
 
-## Before the switch
+- The app keeps working and keeps its pairing. Older versions are still offered 0.41
+  from the `desktop-updates` release, and nothing after that.
+- It gets no fixes or new features, and CI no longer tests it against the relay or the
+  phone app, so a later change to either could break parts of it.
+- To move, install the native app beside it and pair again. The
+  [steps](../windows/native/README.md#move-from-the-previous-app) take a few minutes.
 
-| Needed | Now |
-| --- | --- |
-| Every feature of the current app | All screens and settings of version 0.33 are there, and signed updates |
-| Checked on a real PC and phone | Partly. The open checks are in [todo.md](todo.md#native-windows-app) |
-| An `.msi` | Only an `.exe`. PCs that installed the current app from its `.msi` need one, or have to be told to reinstall |
-| A library that is not a preview | Microsoft calls `windows-reactor` experimental. It is pinned to one revision in `windows/native/reactor-revision` |
+The native app shares nothing with it, so either can be installed or removed
+without the other. CI checks that on Windows with the released 0.41.
 
-## Two editions of one program
-
-`TETHER_EDITION` decides at build time which one comes out:
-
-| | `beside`, released today | `replacing` |
-| --- | --- | --- |
-| Name people see | Tether | Tether |
-| Program | `%LOCALAPPDATA%\Programs\Tether Native\tether-native.exe` | `%LOCALAPPDATA%\Tether\tether-desktop.exe` |
-| Pairing in Credential Manager | `Tether Native` | `Tether` |
-| Settings | `%APPDATA%\dev.tether.native` | `%APPDATA%\dev.tether.desktop` |
-| Startup and uninstall entries | `Tether Native` | `Tether` |
-| Update feed | `native-updates` | `desktop-updates` |
-| **Send to** entry in File Explorer | `Tether`, opens whichever was installed last | The same one |
-
-The replacing edition uses what the current app saved, in the same place and
-format. Nothing is copied or converted, so nobody pairs again, and going back
-finds it all there too. Only the window position, the sidebar and the list view
-start from their defaults.
-
-Someone who also has the `beside` edition keeps it as a second app with its own
-pairing, and can unpair and remove it. Both show the name Tether. The
-[guide](../windows/native/README.md#install) says how to tell them apart.
-
-## Deliver it
-
-Installed copies read `latest.json` from `desktop-updates` and run only an
-installer signed with the project's update key, as the version that was signed.
-The current app starts it with `/P /R /UPDATE`, for progress only and restart
-afterwards, which the native installer understands.
-
-To switch, `release-desktop.sh` has to publish the replacing edition as the next
-`desktop-v` version. PCs that installed the `.msi` need a decision first: that
-entry in `latest.json` can stay on the last current app until there is a native
-one.
-
-## A way back
-
-The updater only moves to a higher version. Going back means releasing the
-current app again under a higher number. The replacing edition reads the same feed
-and installs it like any update. `desktop/` therefore has to keep building until
-the native app has replaced it on real PCs for a while. The current app leaves the
-**Send to** entry there but sends nothing from it.
-
-`windows/native/check/replace.sh` runs in CI on Windows. It installs the current
-app, pairs it, lets it update itself to the replacing edition and back to a newer
-current app, and checks after each step that the pairing, a setting, the startup
-entry and the shortcut are still there.
+An update that would have put the native app in its place, with the pairing kept, was
+built and tested but never released. The owner chose on 2027-01-02 to move PCs by hand
+instead. Its code is in the history, last at the tag `native-v0.19`, under the name
+`replacing`.

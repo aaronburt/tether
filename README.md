@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="desktop/app/icons/icon.svg" width="96" alt="">
+<img src="windows/native/app/icons/icon.svg" width="96" alt="">
 
 # Tether
 
@@ -117,8 +117,8 @@ Android 10 or later.
 5. **Pair the phone.** Follow the [steps on the phone](android/README.md#set-up)
    to allow access, scan the code and pick your apps.
 
-The [previous Windows app](desktop/README.md) is still released and updated until
-the native one [replaces it](docs/native-windows.md) on the PCs that have it.
+If a PC still has the first Windows app, which is no longer updated,
+[move it to this one](windows/native/README.md#move-from-the-previous-app).
 
 To add a second PC, repeat steps 2, 3 and 5. For Home Assistant, follow its
 [own guide](agent/README.md).
@@ -152,7 +152,7 @@ Tether has not had an independent security audit. The
 | --- | --- |
 | [Relay](server/README.md) | Installing, adding devices, settings and limits |
 | [Windows app](windows/native/README.md) | Installing, updating, building and testing it |
-| [Using the Windows app](desktop/README.md#first-use) | Notifications, tray, finding the phone and screen sharing, the same in both Windows apps |
+| [Using the Windows app](docs/using-windows.md) | Notifications, tray, finding the phone and screen sharing |
 | [Android app](android/README.md) | Setup, permissions and updates |
 | [Home Assistant](agent/README.md) | Setup and entities |
 | [Design](docs/design.md) | Pairing, encryption and messages |
@@ -167,7 +167,7 @@ Start with [AGENTS.md](AGENTS.md), then the build steps in each guide.
 | `core/` | Rust: keys, handshake, messages and pairing strings, shared by every app |
 | `server/` | The relay |
 | `windows/native/` | The Windows app |
-| `desktop/` | The previous Windows app, and the connection library that both use |
+| `desktop/` | The connection library that the Windows and Home Assistant apps use |
 | `android/` | The phone app |
 | `agent/` | The Home Assistant app |
 
@@ -177,11 +177,11 @@ cargo test --locked
 
 ### Releases
 
-A merge into `main` builds the previous Windows app's `.exe` and `.msi`, the
-Android `.apk` and the relay image, and the Windows installer when it changed.
+A merge into `main` builds the Android `.apk` and the relay image, and the Windows
+installer when it changed.
 After the tests pass, each is released only if it changed since its last release,
 including changes to `core/`. Each has its own `major.minor` number
-(`native-v0.3`, `desktop-v0.33`, `android-v0.35`, `relay-v0.21`). The minor number
+(`native-v0.19`, `android-v0.48`, `relay-v0.27`). The minor number
 goes up by one per release; the major number is `VERSION_MAJOR` in
 `.github/workflows/ci.yml`.
 

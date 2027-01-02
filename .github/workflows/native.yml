@@ -72,38 +72,6 @@ jobs:
           name: tether-native-update-screens
           path: windows/native/target/check/update
 
-  replace:
-    name: Replaces the current app and gives way to it again
-    needs: test
-    if: ${{ !inputs.updates_passed }}
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v6
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: desktop-installer
-          save-if: false
-      - run: ./fetch-reactor.sh
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: windows/native
-          shared-key: update
-          save-if: false
-      - uses: actions/download-artifact@v7
-        with:
-          name: tether-native-stage
-          path: windows/native/target/debug
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - run: check/replace.sh
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: tether-native-replacement-screens
-          path: windows/native/target/check/replace
-
   package:
     name: Build the installer
     runs-on: windows-latest
@@ -131,11 +99,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "::warning::Installed apps will not be offered this version: the TAURI_SIGNING_PRIVATE_KEY secret is not set (see desktop/README.md)"
+            echo "::warning::Installed apps will not be offered this version: the TAURI_SIGNING_PRIVATE_KEY secret is not set (see windows/native/README.md)"
             exit 0
           fi
           if [ -z "$TETHER_UPDATE_KEY" ]; then
-            echo "::error::TAURI_SIGNING_PRIVATE_KEY is set but the TAURI_UPDATER_PUBKEY variable is not (see desktop/README.md)"
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is set but the TAURI_UPDATER_PUBKEY variable is not (see windows/native/README.md)"
             exit 1
           fi
           installer/sign.sh "$TETHER_VERSION" "target/installer/tether-native-$TETHER_VERSION-setup.exe"
@@ -176,7 +144,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "desktop-v$(<synced-with-version)" --pattern '*-setup.exe' --output target/released-setup.exe
+          gh release download desktop-v0.41 --pattern '*-setup.exe' --output target/released-setup.exe
           gh release download native-v0.2 --pattern '*-setup.exe' --output target/tether-native-released-setup.exe
       - name: Install, upgrade and remove it beside the released app
         shell: pwsh

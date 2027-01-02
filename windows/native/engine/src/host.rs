@@ -28,25 +28,8 @@ pub struct Folders {
     pub downloads: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Edition {
-    Beside,
-    Replacing,
-}
-
-impl Edition {
-    pub fn parse(name: &str) -> Option<Self> {
-        match name {
-            "beside" => Some(Self::Beside),
-            "replacing" => Some(Self::Replacing),
-            _ => None,
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct Identity {
-    pub edition: Edition,
     pub name: String,
     pub id: String,
     pub entry: String,
@@ -55,7 +38,7 @@ pub struct Identity {
 }
 
 impl Identity {
-    pub fn new(edition: Edition, profile: Option<&str>) -> Result<Self, String> {
+    pub fn new(profile: Option<&str>) -> Result<Self, String> {
         let suffix = match profile {
             None => String::new(),
             Some(profile)
@@ -67,20 +50,15 @@ impl Identity {
             }
             Some(_) => return Err("A profile name can only hold letters and digits.".into()),
         };
-        let (entry, id, installer) = match edition {
-            Edition::Beside => ("Tether Native", "dev.tether.native", "tether-native-"),
-            Edition::Replacing => ("Tether", "dev.tether.desktop", "Tether_"),
-        };
-        let id = format!("{id}{suffix}");
+        let id = format!("dev.tether.native{suffix}");
         let folder = |base: Option<PathBuf>| {
             base.map(|base| base.join(&id))
                 .ok_or("Could not find your user folders.")
         };
         Ok(Self {
-            edition,
             name: format!("Tether{}", suffix.replace('.', " ")),
-            entry: format!("{entry}{suffix}"),
-            installer,
+            entry: format!("Tether Native{suffix}"),
+            installer: "tether-native-",
             folders: Folders {
                 config: folder(dirs::config_dir())?,
                 cache: folder(dirs::cache_dir())?,
@@ -192,9 +170,9 @@ mod tests {
     }
 
     #[test]
-    fn the_app_beside_the_current_one_shares_nothing_with_it_or_between_profiles() {
-        let plain = Identity::new(Edition::Beside, None).unwrap();
-        let stage = Identity::new(Edition::Beside, Some("stage")).unwrap();
+    fn the_app_beside_the_previous_one_shares_nothing_with_it_or_between_profiles() {
+        let plain = Identity::new(None).unwrap();
+        let stage = Identity::new(Some("stage")).unwrap();
         for (identity, other) in [(&plain, &stage), (&stage, &plain)] {
             assert_ne!(identity.entry, "Tether");
             assert_ne!(identity.id, "dev.tether.desktop");
@@ -205,27 +183,15 @@ mod tests {
         }
         assert_eq!(plain.name, "Tether");
         for bad in ["", "..", "a/b", "a\\b", "a b"] {
-            assert!(Identity::new(Edition::Beside, Some(bad)).is_err());
+            assert!(Identity::new(Some(bad)).is_err());
         }
     }
 
     #[test]
     fn an_update_from_tether_native_finds_what_it_saved() {
-        let plain = Identity::new(Edition::Beside, None).unwrap();
+        let plain = Identity::new(None).unwrap();
         assert_eq!(plain.entry, "Tether Native");
         assert_eq!(plain.id, "dev.tether.native");
         assert_eq!(plain.installer, "tether-native-");
-    }
-
-    #[test]
-    fn the_app_that_replaces_the_current_one_finds_what_it_saved() {
-        let plain = Identity::new(Edition::Replacing, None).unwrap();
-        assert_eq!(plain.name, "Tether");
-        assert_eq!(plain.entry, "Tether");
-        assert_eq!(plain.id, "dev.tether.desktop");
-        assert!(plain.folders.config.ends_with("dev.tether.desktop"));
-        let stage = Identity::new(Edition::Replacing, Some("stage")).unwrap();
-        assert_ne!(stage.entry, plain.entry);
-        assert_ne!(stage.id, plain.id);
     }
 }

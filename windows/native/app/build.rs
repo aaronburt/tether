@@ -9,15 +9,10 @@ fn main() {
         value
     };
     let version = setting("TETHER_VERSION", "0.0");
-    let feed = match setting("TETHER_EDITION", "beside").as_str() {
-        "beside" => "native-updates",
-        "replacing" => "desktop-updates",
-        other => panic!("there is no edition {other}"),
-    };
     setting("TETHER_UPDATE_KEY", "");
     setting(
         "TETHER_UPDATE_FEED",
-        &format!("{RELEASES}/{feed}/latest.json"),
+        &format!("{RELEASES}/native-updates/latest.json"),
     );
     windows(&version);
 }

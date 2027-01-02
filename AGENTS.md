@@ -13,12 +13,12 @@ changes the code.
 | [docs/roadmap.md](docs/roadmap.md) | What gets built, in what order, and what "done" means |
 | [docs/milestone-2.md](docs/milestone-2.md) | What is in and out of the current milestone |
 | [docs/design.md](docs/design.md) | Pairing, encryption, protocol, relay and Android limits |
-| [docs/native-windows.md](docs/native-windows.md) | What the native Windows app needs before it can replace the current one |
+| [docs/native-windows.md](docs/native-windows.md) | What happens to PCs that still have the previous Windows app |
 | [docs/design-system](docs/design-system/README.md) | Colour, type, layout, components and every screen |
 
 Guides for running each part are in [server](server/README.md),
-[desktop](desktop/README.md), [windows/native](windows/native/README.md) and
-[android](android/README.md).
+[windows/native](windows/native/README.md), [android](android/README.md) and
+[desktop](desktop/README.md), which has the test client.
 
 Where a document and the code disagree about what exists, the code is right.
 Where they disagree about what should exist, ask the owner. Update the document
@@ -106,8 +106,7 @@ Stack a pull request on another one's branch only when it needs that work.
 | `server/` | The relay | Rust, `tokio`, `axum`, Docker |
 | `agent/` | Home Assistant agent, packaged in `homeassistant/` | Rust, `rumqttc`, `axum`, Docker |
 | `desktop/link/` | Connection library and the `tether-test` client, no window | Rust, `tokio-tungstenite` |
-| `desktop/app/` | Previous Windows app, to be replaced by the native one | Tauri 2, plain HTML, CSS and JavaScript |
-| `windows/native/` | Windows app, the default install ([guide](windows/native/README.md)) | Rust, WinUI 3 through `windows-reactor` |
+| `windows/native/` | Windows app ([guide](windows/native/README.md)) | Rust, WinUI 3 through `windows-reactor` |
 | `android/` | Phone app | Kotlin, Jetpack Compose, OkHttp |
 | `credits/` | Whose code the apps use, and the licences, shown in both apps | JSON, text |
 | `scripts/` | Release and end-to-end test scripts used by CI | Bash |
@@ -123,14 +122,13 @@ scripts/check-credits.py
 
 The first three cover `core/`, `server/`, `desktop/link/` and `agent/`. The last
 needs Python 3.11 and checks the [credits](#credit-other-peoples-code). The Windows
-app builds only when named (`cargo build -p tether-desktop`), and CI checks it on
-Windows. The native Windows app is a workspace of its own, see its
+app is a workspace of its own, see its
 [build steps](windows/native/README.md#build-and-run).
 
 For Android, see the [build steps](android/README.md#build), then run
 `cd android && ./gradlew assembleDebug lintDebug`.
 
-[CI](.github/workflows/ci.yml) also builds the installers, checks that Windows
+[CI](.github/workflows/ci.yml) also builds the Windows installer, checks that Windows
 updates install only when signed, starts the relay container and runs
 [scripts/device-test.sh](scripts/device-test.sh) on an emulator: one phone, two
 desktop test clients and a recorder that must not be able to read anything.
