@@ -415,6 +415,7 @@ class EndToEndTest {
         try {
             LinkService.refresh(app)
             SystemClock.sleep(SETTLE)
+            thePhoneGoesQuietAndComesBack()
             TonePlayer.start(::shell)
             for (desktop in app.links.store.load().getOrThrow()) {
                 app.startActivity(
@@ -433,10 +434,13 @@ class EndToEndTest {
                 await("the screen to turn back") { device.isNaturalOrientation }
                 SystemClock.sleep(SETTLE)
                 assertTrue("sharing survives a rotation", ScreenShareService.active)
-                if (!app.links.screenPlaysSound(desktop.id)) soundOfAnotherAppIsCapturedUntilItStops()
+                val playsSound = app.links.screenPlaysSound(desktop.id)
+                assertEquals("only a PC that plays the sound silences the phone", playsSound, phoneIsQuiet())
+                if (!playsSound) soundOfAnotherAppIsCapturedUntilItStops()
                 ScreenShareService.stop(app)
                 await("sharing to stop") { !ScreenShareService.active }
                 SystemClock.sleep(SETTLE)
+                assertFalse("the phone plays again after sharing", phoneIsQuiet())
             }
         } finally {
             TonePlayer.stop(::shell)
@@ -450,8 +454,39 @@ class EndToEndTest {
         }
     }
 
+    private val audio get() = app.getSystemService(AudioManager::class.java)
+
+    private fun phoneIsQuiet() = audio.isStreamMute(AudioManager.STREAM_MUSIC)
+
+    private fun thePhoneGoesQuietAndComesBack() {
+        val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        assertTrue("the phone starts with its volume up", before > 0)
+
+        QuietPhone(app, app.choices).start()
+        assertTrue("the phone goes quiet", phoneIsQuiet())
+        QuietPhone(app, app.choices).end()
+        assertFalse("a restarted app brings the sound back", phoneIsQuiet())
+        assertEquals(before, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+
+        val quiet = QuietPhone(app, app.choices)
+        quiet.start()
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0)
+        quiet.start()
+        assertFalse("volume up brings the sound back during sharing", phoneIsQuiet())
+        quiet.end()
+        assertFalse(phoneIsQuiet())
+
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+        quiet.start()
+        quiet.end()
+        assertTrue("a phone its owner muted stays muted", phoneIsQuiet())
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, before, 0)
+    }
+
     private fun soundOfAnotherAppIsCapturedUntilItStops() {
         val packets = LinkedBlockingQueue<ByteArray>()
+        val audibleBlocks = AtomicInteger()
         var failures = 0
         var sends = true
         val source = checkNotNull(
@@ -459,6 +494,7 @@ class EndToEndTest {
                 checkNotNull(ScreenShareService.currentProjection),
                 wanted = { sends },
                 send = { packets += it },
+                audible = { audibleBlocks.incrementAndGet() },
                 failed = { failures++ },
             ),
         )
@@ -467,13 +503,22 @@ class EndToEndTest {
             val heard = HeardSound.decode(packets.drain())
             Log.i(HeardSound.LOG, "sound played aloud: $heard")
             heard.assertIsTheTone()
+            assertTrue("the tone is audible", audibleBlocks.get() > 0)
 
-            val volume = app.getSystemService(AudioManager::class.java)
-            val before = volume.getStreamVolume(AudioManager.STREAM_MUSIC)
-            volume.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+            app.quietPhone.start()
+            SystemClock.sleep(SETTLE / 4)
+            packets.clear()
+            SystemClock.sleep(SETTLE)
+            val whileQuiet = HeardSound.decode(packets.drain())
+            Log.i(HeardSound.LOG, "sound on a quiet phone: $whileQuiet")
+            whileQuiet.assertIsTheTone()
+            app.quietPhone.end()
+
+            val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
             SystemClock.sleep(SETTLE)
             Log.i(HeardSound.LOG, "sound at volume 0: ${HeardSound.decode(packets.drain())}")
-            volume.setStreamVolume(AudioManager.STREAM_MUSIC, before, 0)
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, before, 0)
 
             sends = false
             SystemClock.sleep(SETTLE / 4)
@@ -487,8 +532,10 @@ class EndToEndTest {
             TonePlayer.stop(::shell)
             SystemClock.sleep(SETTLE)
             packets.clear()
+            audibleBlocks.set(0)
             SystemClock.sleep(SETTLE / 2)
             assertEquals("nothing is sent in silence", 0, packets.size)
+            assertEquals("silence does not quiet the phone", 0, audibleBlocks.get())
             assertEquals(0, failures)
         } finally {
             source.close()

@@ -57,7 +57,8 @@ Design is in [design.md](design.md#file-transfer).
 | Item | State | Notes |
 | --- | --- | --- |
 | While the screen is shared, the native Windows app plays the phone's sound, with **Share phone sound** on the phone and a mute button on the PC | Partly | Built. Core and link tests cover refusals. The emulator test captures a tone from another app and sends it to a desktop test client. CI decodes a recording on Windows and presses the mute button, but has no speaker to play on |
-| Try it with a real phone and PC: music, a video and a game, whether sound fits the picture, changing headphones, mute, a slow link and a turned phone | Open | Requires real hardware |
+| The phone is quiet while the PC plays its sound, and gets its volume back afterwards | Partly | Built. The emulator test checks it for a PC that plays sound and one that doesn't, after a restart of the app and for a phone that was already muted. Needs a try on a real phone |
+| Try it with a real phone and PC: music, a video and a game, whether sound fits the picture, changing headphones, mute, a slow link and a turned phone | Partly | The owner heard YouTube from a real phone on the PC, 2027-01-02. The rest is open |
 
 ## Desktop sidebar
 

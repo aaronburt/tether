@@ -156,8 +156,11 @@ while its screen is shared. It is off by default and needs the
 permission to record audio, because that covers the sound of other apps. Tether
 never uses the microphone.
 
-The phone keeps playing the sound as well. Calls, alarms and notification sounds
-are left out. Apps can refuse to be captured, and those stay silent on the PC.
+The phone mutes its own media volume once the PC starts to play, so you don't hear
+both, and turns it back on when sharing ends. Press volume up to hear the phone
+too. If Tether is closed while sharing, the volume comes back when it next starts.
+Calls, alarms and notification sounds are left out and still play on the phone.
+Apps can refuse to be captured, and those stay silent on the PC.
 
 ## Links and text
 

@@ -62,7 +62,8 @@ Chinese or Japanese, paste the text instead. The previous app cannot type.
 
 Turn on [Share phone sound](../../android/README.md#phone-sound) on the phone, and
 its music, videos and games play on this PC while you watch its screen. The
-speaker button under the picture mutes and unmutes them on this PC only. A
+speaker button under the picture mutes and unmutes them on this PC only. The phone
+itself stays quiet while you share, unless you turn its volume up. A
 crossed-out speaker that says **Phone sound is off** means the switch on the phone
 is off. The sound uses the default output of Windows and has its own slider in the
 volume mixer, under Tether. The previous app plays no sound.

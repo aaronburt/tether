@@ -22,6 +22,7 @@ class SoundSource private constructor(
     private val codec: MediaCodec,
     private val wanted: () -> Boolean,
     private val send: (List<ByteArray>) -> Unit,
+    private val audible: () -> Unit,
     private val failed: (SoundSource) -> Unit,
 ) {
     @Volatile
@@ -46,7 +47,12 @@ class SoundSource private constructor(
         runCatching {
             while (open && readBlock()) {
                 silentBlocks = if (block.all { it == SILENCE }) silentBlocks + 1 else 0
-                if (silentBlocks <= SILENT_BLOCKS_SENT && wanted()) encode() else packets.clear()
+                if (silentBlocks <= SILENT_BLOCKS_SENT && wanted()) {
+                    if (silentBlocks == 0) audible()
+                    encode()
+                } else {
+                    packets.clear()
+                }
             }
         }
         if (open) failed(this)
@@ -113,6 +119,7 @@ class SoundSource private constructor(
             projection: MediaProjection,
             wanted: () -> Boolean,
             send: (List<ByteArray>) -> Unit,
+            audible: () -> Unit,
             failed: (SoundSource) -> Unit,
         ): SoundSource? {
             val record = runCatching { recorder(projection) }.getOrNull() ?: return null
@@ -126,7 +133,7 @@ class SoundSource private constructor(
                 codec?.release()
                 return null
             }
-            return SoundSource(record, codec, wanted, send, failed)
+            return SoundSource(record, codec, wanted, send, audible, failed)
         }
 
         @SuppressLint("MissingPermission")

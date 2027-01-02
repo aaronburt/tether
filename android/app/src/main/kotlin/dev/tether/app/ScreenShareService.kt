@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class ScreenShareService : Service() {
     private val links get() = (application as TetherApp).links
     private val choices get() = (application as TetherApp).choices
+    private val quietPhone get() = (application as TetherApp).quietPhone
     private val mainHandler = Handler(Looper.getMainLooper())
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
@@ -201,6 +202,7 @@ class ScreenShareService : Service() {
                 mediaProjection,
                 wanted = { (source as? VideoSource)?.holding == false },
                 send = { if (choices.shareSound) links.sendSound(targetPcId, it) },
+                audible = quietPhone::start,
                 failed = { broken -> captureHandler?.post { if (sound === broken) closeSound() } },
             )
         }
@@ -209,6 +211,7 @@ class ScreenShareService : Service() {
     private fun closeSound() {
         sound?.close()
         sound = null
+        quietPhone.end()
     }
 
     private fun attachNextSource() {
