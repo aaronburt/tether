@@ -648,7 +648,8 @@ impl Window {
             .title(name.as_str())
             .preferred_height(WindowTitleBarHeight::Tall)
             .is_pane_toggle_button_visible(ready)
-            .on_pane_toggle_requested(ctx.message(Message::ToggleSidebar));
+            .on_pane_toggle_requested(ctx.message(Message::ToggleSidebar))
+            .content(parts::nothing());
         match Icon::image_uri("ms-appx:///icons/icon.png") {
             Ok(icon) => bar.icon(icon).into(),
             Err(_) => bar.into(),
