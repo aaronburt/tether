@@ -7,7 +7,7 @@ use std::{
 };
 
 use tether_native_engine::{
-    SoundPackets, Speaker,
+    Loudness, SoundPackets, Speaker,
     ui::sound::{self, Frame, RATE, SoundBuffer},
 };
 use windows::{
@@ -57,7 +57,7 @@ pub fn speaker() -> Option<Speaker> {
     media::can_decode_with(w!("msauddecmft.dll")).then_some(play as Speaker)
 }
 
-fn play() -> SyncSender<SoundPackets> {
+fn play(loudness: Loudness) -> SyncSender<SoundPackets> {
     let (sender, packets) = sync_channel(WAITING_MESSAGES);
     let speaker = thread::Builder::new().name("phone-sound".into());
     let _ = speaker.spawn(move || {
@@ -68,6 +68,7 @@ fn play() -> SyncSender<SoundPackets> {
                 &packets,
                 |packet| decoder.decode(packet),
                 || Output::open().ok(),
+                || loudness.gain(),
             );
         }
         packets.iter().for_each(drop);

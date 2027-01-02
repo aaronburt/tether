@@ -17,6 +17,7 @@ mod toast;
 pub mod tray;
 pub mod ui;
 mod updates;
+mod volume;
 
 use std::{
     cmp::Reverse,
@@ -37,8 +38,8 @@ use qrcode::{QrCode, types::Color};
 use sharing::{Sharing, SharingView};
 use tether_core::{
     CallAction, CallKind, CallState, DndState, FindState, IncomingCall, LocationFix, MAX_CALLS,
-    MAX_NOTIFICATIONS, MAX_REPLY, MediaAction, MediaState, Notification, NotificationRef,
-    PhoneStatus, ReplyResult, ScreenControl, ScreenState, ScreenStatus, SetupKey,
+    MAX_NOTIFICATIONS, MAX_REPLY, MediaAction, MediaState, MediaVolume, Notification,
+    NotificationRef, PhoneStatus, ReplyResult, ScreenControl, ScreenState, ScreenStatus, SetupKey,
 };
 use tether_link::{
     Extras, FileAccess, FindCommand, Pairing, ReplyCommand, ScreenCommand, Status, Timing, Update,
@@ -46,6 +47,8 @@ use tether_link::{
 };
 use tokio::sync::mpsc;
 pub use updates::{Release, check_for_updates, install_update};
+use volume::PhoneVolume;
+pub use volume::{LOUDEST, Loudness, set_phone_volume, set_sound_volume};
 
 const MAX_ICONS: usize = 200;
 
@@ -295,7 +298,8 @@ pub struct ScreenView {
     pub can_control: bool,
     pub can_type: bool,
     pub sound: SoundView,
-    pub sound_alone: bool,
+    pub sound_here: bool,
+    pub sound_volume: u8,
     pub width: u16,
     pub height: u16,
     pub fps: u32,
@@ -320,6 +324,7 @@ struct ScreenSession {
     sound_playing: bool,
     sound_dropped: Option<Instant>,
     muted: bool,
+    loudness: Loudness,
     state: ScreenState,
     fps: u32,
     window_start: Option<Instant>,
@@ -386,6 +391,10 @@ impl ScreenSession {
         self.live() || self.sound_playing
     }
 
+    fn sound_here(&self) -> bool {
+        self.sends_sound() && matches!(self.sound(), SoundView::On | SoundView::Muted)
+    }
+
     fn record_frame(&mut self) -> u32 {
         let now = Instant::now();
         self.window_frames += 1;
@@ -437,7 +446,8 @@ impl ScreenSession {
             can_control: self.state.can_control,
             can_type: self.can_type && self.state.can_control,
             sound: self.sound(),
-            sound_alone: self.sound_playing,
+            sound_here: self.sound_here(),
+            sound_volume: self.loudness.percent(),
             width: self.state.width,
             height: self.state.height,
             fps: self.fps,
@@ -472,6 +482,7 @@ struct Inner {
     finding: Finding,
     media: Option<MediaState>,
     media_commands: Option<mpsc::Sender<(u32, MediaAction)>>,
+    volume: PhoneVolume,
     dnd: DndControl,
     call_controls: CallControls,
     screen: ScreenSession,
@@ -517,6 +528,7 @@ pub struct View {
     pub calls: Vec<CallView>,
     pub find: FindView,
     pub media: Option<MediaState>,
+    pub volume: Option<MediaVolume>,
     pub dnd: DndView,
     pub incoming: CallState,
     pub screen: ScreenView,
@@ -605,6 +617,9 @@ fn compose(inner: &Inner, autostart: bool) -> View {
         } else {
             inner.media.clone()
         },
+        volume: inner
+            .volume
+            .view(inner.media.as_ref().map(|media| media.session)),
         dnd: inner.dnd.view(),
         incoming: inner.call_controls.view(inner.preferences.privacy),
         screen: inner.screen.view(),
@@ -667,6 +682,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     inner.finding.disconnected();
                     inner.media = None;
                     inner.media_commands = None;
+                    inner.volume = PhoneVolume::default();
                     inner.dnd.disconnected();
                     inner.call_controls.disconnected();
                     inner.screen.disconnected();
@@ -774,6 +790,8 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
             }
             Update::MediaControl(sender) => inner.media_commands = Some(sender),
             Update::Media(state) => inner.media = state,
+            Update::VolumeControl(sender) => inner.volume.control = Some(sender),
+            Update::Volume(volume) => inner.volume.reported = volume,
             Update::DndControl(sender) => inner.dnd.commands = Some(sender),
             Update::Dnd(state) => inner.dnd.state = state,
             Update::CallControl(sender) => inner.call_controls.commands = Some(sender),
@@ -825,7 +843,9 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     && inner.screen.sound() == SoundView::On
                     && let Some(speaker) = app.players().sound
                 {
-                    inner.screen.speaking.speak(packets, speaker);
+                    let loudness = inner.screen.loudness.clone();
+                    let open = || speaker(loudness);
+                    inner.screen.speaking.speak(packets, open);
                 }
                 publish_view = false;
             }
@@ -932,6 +952,7 @@ fn connect(app: &AppHandle, inner: &mut Inner, pairing: Pairing) {
         video: players.video.is_some() && !inner.unplayable,
         sound: players.sound.is_some(),
         clipboard: true,
+        volume: true,
     };
     let link = StopOnDrop(spawn(run_with_extras(
         pairing,
@@ -1008,7 +1029,9 @@ pub fn locate_phone(app: AppHandle) -> Result<(), String> {
 pub fn media_control(app: AppHandle, session: u32, action: MediaAction) -> Result<(), String> {
     let shared = app.state();
     let inner = shared.0.lock().expect("state lock");
+    let moves_volume = matches!(action, MediaAction::VolumeDown | MediaAction::VolumeUp);
     if inner.preferences.privacy
+        || (moves_volume && inner.screen.sound_here())
         || !inner
             .media
             .as_ref()
@@ -1428,6 +1451,8 @@ pub fn start(
     {
         let mut inner = app.state().0.lock().expect("state lock");
         inner.preferences = preferences::load(&app);
+        let volume = inner.preferences.sound_volume.unwrap_or(LOUDEST);
+        inner.screen.loudness.set(volume);
         match store::load(app.identity()) {
             Ok(Some(pairing)) => connect(&app, &mut inner, pairing),
             Ok(None) => {}
@@ -1551,7 +1576,7 @@ mod tests {
             assert!(!screen.sends_sound());
             screen.sound_alone(true);
             assert!(screen.sends_sound());
-            assert!(screen.view().sound_alone);
+            assert!(screen.view().sound_here);
             assert_eq!(screen.sound(), SoundView::On);
             assert!(screen.mute(true).is_ok());
             assert_eq!(screen.sound(), SoundView::Muted);
@@ -1564,6 +1589,26 @@ mod tests {
         screen.disconnected();
         assert!(!screen.sends_sound());
         assert_eq!(screen.sound(), SoundView::Unavailable);
+    }
+
+    #[test]
+    fn sound_is_here_while_it_arrives_with_the_screen_or_alone() {
+        let mut screen = ScreenSession {
+            sound_allowed: Some(true),
+            ..ScreenSession::default()
+        };
+        assert!(!screen.sound_here());
+        screen.state.allowed = true;
+        screen.state.status = ScreenStatus::Live;
+        assert!(screen.sound_here());
+        screen.mute(true).unwrap();
+        assert!(screen.sound_here());
+        screen.sound_allowed = Some(false);
+        assert!(!screen.sound_here());
+        screen.sound_alone(true);
+        assert!(screen.sound_here());
+        screen.sound_alone(false);
+        assert!(!screen.sound_here());
     }
 
     #[test]

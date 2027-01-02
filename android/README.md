@@ -108,7 +108,8 @@ Media notifications stay out of the mirrored notification list.
 
 Tether uses Android's highest-priority playing session and falls back to a
 paused player. Each PC can use supported playback controls and adjust the
-player's volume, including a remote output when supported. Turn off the
+player's volume, including a remote output when supported. While the phone's
+sound plays on a PC, no PC can change the phone's own volume. Turn off the
 switch to remove the player and stop accepting commands.
 
 ## Recent photos
@@ -157,8 +158,8 @@ permission to record audio, because that covers the sound of other apps. Tether
 never uses the microphone.
 
 The phone mutes its own media volume once the PC starts to play, so you don't hear
-both, and turns it back on when sharing ends. Press volume up to hear the phone
-too. If Tether is closed while sharing, the volume comes back when it next starts.
+both, and turns it back on when sharing ends. Press volume up on the phone to hear
+it too. If Tether is closed while sharing, the volume comes back when it next starts.
 Calls, alarms and notification sounds are left out and still play on the phone.
 Apps can refuse to be captured, and those stay silent on the PC.
 

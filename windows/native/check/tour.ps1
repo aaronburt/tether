@@ -65,6 +65,8 @@ try {
                     'code-copied' {
                         [void](Find-Part $window '=Copied 482913')
                         if ((Get-Clipboard) -ne '482913') { throw 'The code is not on the clipboard.' }
+                        Move-Slider $window '=Phone volume' 5
+                        if ((Send-Cue 'volume') -ne 5) { throw 'The phone was not sent its volume.' }
                     }
                     'files' {
                         Send-Cue 'file'
@@ -77,6 +79,8 @@ try {
                     'sound-alone' {
                         Send-Cue 'sound'
                         [void](Find-Part $window '=Phone sound plays here')
+                        Move-Slider $window '=Volume on this PC' 60
+                        if ((Send-Cue 'volume') -ne 5) { throw 'The PC changed the volume of a quiet phone.' }
                     }
                     'links-and-text' { Send-Cue 'sound-ends' }
                     'sound-alone-muted' { [void](Find-Part $window '=Phone sound is muted') }

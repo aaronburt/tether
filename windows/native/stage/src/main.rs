@@ -56,6 +56,7 @@ fn controls(
     certificate: String,
     typed: Words,
     copied: Words,
+    loud: Words,
 ) -> Router {
     let key = move || async move {
         setup_key(&relay, "A second PC", SECURE_RELAY)
@@ -75,6 +76,10 @@ fn controls(
         .route(
             "/stage/copied",
             get(move || async move { copied.lock().expect("copied text").clone() }),
+        )
+        .route(
+            "/stage/volume",
+            get(move || async move { loud.lock().expect("volume").clone() }),
         )
         .route(
             "/stage/{cue}",
@@ -107,12 +112,14 @@ async fn main() -> Result<(), Problem> {
     let (secure, certificate) = Secure::new(TcpListener::bind(SECURE_ADDRESS).await?)?;
     let typed = Words::default();
     let copied = Words::default();
+    let loud = Words::default();
     let router = relay.router(None).merge(controls(
         cues.clone(),
         relay.clone(),
         certificate,
         typed.clone(),
         copied.clone(),
+        loud.clone(),
     ));
     let secured = relay.router(None);
     tokio::spawn(async move { axum::serve(secure, secured).await });
@@ -122,7 +129,8 @@ async fn main() -> Result<(), Problem> {
         let pairing =
             Pairing::create(&setup_key(&relay, &vault, &format!("ws://{ADDRESS}/"))?).await?;
         save(&vault, &pairing)?;
-        tokio::spawn(Phone::new(&pairing, typed.clone(), copied.clone()).run(cues.clone()));
+        let phone = Phone::new(&pairing, typed.clone(), copied.clone(), loud.clone());
+        tokio::spawn(phone.run(cues.clone()));
         println!("paired {vault}");
     }
     println!("ready");

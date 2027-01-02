@@ -33,6 +33,8 @@ pub struct SoundBuffer {
     window: usize,
     calm: usize,
     idle: usize,
+    gain: Option<f32>,
+    wanted_gain: f32,
 }
 
 impl Default for SoundBuffer {
@@ -46,6 +48,8 @@ impl Default for SoundBuffer {
             window: 0,
             calm: 0,
             idle: 0,
+            gain: None,
+            wanted_gain: 1.0,
         }
     }
 }
@@ -59,6 +63,10 @@ impl SoundBuffer {
         }
     }
 
+    pub fn set_gain(&mut self, gain: f32) {
+        self.wanted_gain = gain;
+    }
+
     pub fn fill(&mut self, out: &mut [Frame]) {
         self.idle += out.len();
         if !self.playing && self.waiting.len() >= self.enough() {
@@ -70,6 +78,17 @@ impl SoundBuffer {
         }
         if self.playing {
             self.watch(out.len());
+        }
+        self.soften(out);
+    }
+
+    fn soften(&mut self, out: &mut [Frame]) {
+        let wanted = self.wanted_gain;
+        let before = self.gain.replace(wanted).unwrap_or(wanted);
+        let length = out.len() as f32;
+        for (at, frame) in out.iter_mut().enumerate() {
+            let gain = before + (wanted - before) * (at + 1) as f32 / length;
+            *frame = frame.map(|side| side * gain);
         }
     }
 
@@ -145,6 +164,7 @@ pub fn speak<O: Output>(
     packets: &Receiver<SoundPackets>,
     mut decode: impl FnMut(&[u8]) -> Vec<Frame>,
     mut open: impl FnMut() -> Option<O>,
+    gain: impl Fn() -> f32,
 ) {
     while let Ok(first) = packets.recv() {
         let mut buffer = SoundBuffer::default();
@@ -156,6 +176,7 @@ pub fn speak<O: Output>(
         hear(&mut buffer, first);
         let ending = open().map_or(Ending::Lost, |mut output| {
             loop {
+                buffer.set_gain(gain());
                 match packets.try_recv() {
                     Ok(message) => hear(&mut buffer, message),
                     Err(TryRecvError::Disconnected) => return Ending::Closed,
@@ -313,6 +334,25 @@ mod tests {
     }
 
     #[test]
+    fn the_volume_glides_to_a_new_level_without_a_click() {
+        let mut buffer = SoundBuffer::default();
+        buffer.add([[0.8; 2]; SENT * 4]);
+        let mut play = |gain| {
+            buffer.set_gain(gain);
+            let mut out = vec![Frame::default(); TICK];
+            buffer.fill(&mut out);
+            out
+        };
+        assert!(play(0.5).iter().all(|frame| frame[0] == 0.4));
+        let down = play(0.0);
+        assert!(down[0][0] > 0.39 && down[TICK - 1] == [0.0; 2]);
+        assert!(down.windows(2).all(|pair| pair[1][0] < pair[0][0]));
+        assert!(play(0.0).iter().all(|frame| *frame == [0.0; 2]));
+        let up = play(1.0);
+        assert!(up[0][0] < 0.01 && up[TICK - 1] == [0.8; 2]);
+    }
+
+    #[test]
     fn sound_that_ends_in_silence_is_not_a_gap() {
         let mut buffer = SoundBuffer::default();
         buffer.add((0..SENT * 2).map(marked));
@@ -387,6 +427,7 @@ mod tests {
             &packets,
             |packet| vec![[f32::from(packet[0]) / 100.0; 2]; 1_024],
             open,
+            || 1.0,
         );
         Rc::into_inner(room).unwrap().into_inner()
     }
@@ -430,6 +471,7 @@ mod tests {
                 tries += 1;
                 None::<Speaker>
             },
+            || 1.0,
         );
         assert_eq!(tries, 4);
         assert!(packets.recv().is_err());

@@ -306,6 +306,7 @@ impl Handset {
                 | Step::Ring { .. }
                 | Step::Locate { .. }
                 | Step::MediaControl { .. }
+                | Step::SetMediaVolume { .. }
                 | Step::SetDnd { .. }
                 | Step::CallControl { .. }
                 | Step::StartScreen
@@ -969,14 +970,25 @@ async fn unsolicited_media_is_ignored_without_acknowledgement() {
         actions: vec![tether_core::MediaAction::Pause],
     }))
     .unwrap();
-    let frame = phone.session.send(&message).unwrap();
-    phone.socket.send(Frame::binary(frame)).await.unwrap();
+    let volume = Message::media_volume(Some(tether_core::MediaVolume {
+        session: 1,
+        level: 6,
+        max: 15,
+    }))
+    .unwrap();
+    for message in [message, volume] {
+        let frame = phone.session.send(&message).unwrap();
+        phone.socket.send(Frame::binary(frame)).await.unwrap();
+    }
     phone
         .deliver(&Message::phone_colors(vec![1]).unwrap())
         .await;
     loop {
         match desktop.next().await {
-            Update::Media(_) | Update::MediaControl(_) => panic!("accepted unnegotiated media"),
+            Update::Media(_)
+            | Update::MediaControl(_)
+            | Update::Volume(_)
+            | Update::VolumeControl(_) => panic!("accepted unnegotiated media"),
             Update::Colors(_) => break,
             _ => {}
         }
@@ -1026,6 +1038,83 @@ async fn media_controls_follow_the_active_player_and_clear_on_stop() {
     }
     handset.perform(&channel.set_media(None)).await;
     while !matches!(desktop.next().await, Update::Media(None)) {}
+}
+
+#[tokio::test]
+async fn the_volume_follows_the_active_player_and_the_last_level_wins() {
+    use tether_core::{MediaAction, MediaState, MediaVolume};
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = start_with(
+        pairing.clone(),
+        Extras {
+            volume: true,
+            ..Extras::default()
+        },
+    );
+    let channel = channel_for(&pairing);
+    let mut handset = Handset::connect(channel.clone()).await;
+    handset.answer_pull(None).await;
+    let sender = loop {
+        if let Update::VolumeControl(sender) = desktop.next().await {
+            break sender;
+        }
+    };
+    handset
+        .perform(&channel.set_media(Some(MediaState {
+            session: 7,
+            app: "Player".into(),
+            title: "Track".into(),
+            artist: "Artist".into(),
+            playing: true,
+            artwork: None,
+            actions: vec![MediaAction::VolumeUp],
+        })))
+        .await;
+    let volume = MediaVolume {
+        session: 7,
+        level: 6,
+        max: 15,
+    };
+    channel.set_media_volume(Some(volume));
+    handset.turn().await;
+    loop {
+        if let Update::Volume(Some(current)) = desktop.next().await {
+            assert_eq!(current, volume);
+            break;
+        }
+    }
+    for level in 7..=15 {
+        sender.send(Some((7, level))).unwrap();
+    }
+    let mut level = 6;
+    while level != 15 {
+        let [
+            Step::SetMediaVolume {
+                session: 7,
+                level: wanted,
+            },
+        ] = handset.turn().await[..]
+        else {
+            panic!("the phone was sent something else");
+        };
+        assert!(wanted > level);
+        level = wanted;
+    }
+    sender.send(Some((7, 16))).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    sender.send(Some((6, 3))).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    sender.send(Some((7, 3))).unwrap();
+    assert_eq!(
+        handset.turn().await,
+        vec![Step::SetMediaVolume {
+            session: 7,
+            level: 3
+        }]
+    );
+    handset.perform(&channel.set_media_volume(None)).await;
+    while !matches!(desktop.next().await, Update::Volume(None)) {}
 }
 
 #[tokio::test]
