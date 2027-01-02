@@ -490,6 +490,64 @@ mod tests {
     }
 
     #[test]
+    fn measure_when_pictures_come_out() {
+        use std::io::Write;
+
+        let say = |line: String| {
+            let _ = std::io::stderr().write_all(format!("MEASURED {line}\n").as_bytes());
+        };
+        let begun = std::time::Instant::now();
+        let (mut rounds, mut odd) = (0, 0);
+        while begun.elapsed().as_secs() < 40 {
+            rounds += 1;
+            let session = MediaSession::start().unwrap();
+            let mut decoder = Decoder::new(&session, SIZE).unwrap();
+            let mut sent = recorded();
+            sent.truncate(10);
+            sent.extend(recorded());
+            let mut notes = Vec::new();
+            let mut total = 0;
+            let mut drain = |decoder: &mut Decoder| {
+                let mut reds = Vec::new();
+                loop {
+                    match decoder.output() {
+                        Ok(sample) => {
+                            reds.push(sky(&decoder.unpacked(&sample, 30).unwrap())[0]);
+                        }
+                        Err(problem) if problem.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
+                            decoder.layout = choose_output(&decoder.transform).unwrap();
+                        }
+                        Err(_) => break,
+                    }
+                }
+                total += reds.len();
+                reds
+            };
+            for (at, packet) in sent.iter().enumerate() {
+                let sample = decoder.packed(&packet.data).unwrap();
+                let accepted = unsafe { decoder.transform.ProcessInput(0, &sample, 0) };
+                if accepted.is_err() {
+                    notes.push(format!("{at}: refused, held {:?}", drain(&mut decoder)));
+                    unsafe { decoder.transform.ProcessInput(0, &sample, 0) }.unwrap();
+                }
+                let reds = drain(&mut decoder);
+                if reds.len() != 1 {
+                    notes.push(format!("{at}: gave {reds:?}"));
+                }
+            }
+            thread::sleep(std::time::Duration::from_millis(50));
+            let late = drain(&mut decoder);
+            if !notes.is_empty() || !late.is_empty() {
+                odd += 1;
+                say(format!(
+                    "round {rounds}: {notes:?}, late {late:?}, total {total}"
+                ));
+            }
+        }
+        say(format!("{odd} odd of {rounds} rounds"));
+    }
+
+    #[test]
     fn a_video_that_never_plays_is_given_up_after_asking_for_fresh_pictures() {
         let noise: Vec<u8> = b"\0\0\0\x01\x67".iter().copied().chain(0..200).collect();
         let sent = (0..4 * SILENT_PACKETS).map(|_| packet(&noise, true, SIZE));
