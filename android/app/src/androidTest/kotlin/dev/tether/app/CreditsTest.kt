@@ -1,6 +1,7 @@
 package dev.tether.app
 
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -80,6 +81,7 @@ class CreditsTest {
 
     private fun picture(name: String) {
         device.waitForIdle()
+        SystemClock.sleep(DRAWN)
         output?.let {
             File(it).mkdirs()
             device.takeScreenshot(File(it, "$name.png"))
@@ -89,5 +91,6 @@ class CreditsTest {
     private companion object {
         const val LISTENER = "dev.tether.app/dev.tether.app.NotificationForwarder"
         const val PATIENCE = 15_000L
+        const val DRAWN = 1_000L
     }
 }

@@ -82,7 +82,8 @@ try {
                     }
                     'startup' { Show-Part $window 'autostart' }
                     'licence' {
-                        Show-Part $window '=Hide the licence of Snow'
+                        [void](Find-Part $window '=Hide the licence of Snow')
+                        Show-Part $window '=Licence of thiserror'
                         $terms = (Find-Part $window 'licence').Current.Name
                         if ($terms -notmatch 'Jake McGinty') { throw 'The licence of Snow is not shown.' }
                     }
