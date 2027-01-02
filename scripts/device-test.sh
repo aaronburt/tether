@@ -187,6 +187,7 @@ if grep -q '^sound allowed' "$work/desktop-b.log"; then exit 1; fi
 grep -q '^sound allowed=true$' "$work/desktop-a.log"
 adb logcat -d -v raw -s TetherSoundData:I | grep '^sound played aloud'
 adb logcat -d -v raw -s TetherSoundData:I | grep '^sound at volume 0'
+adb logcat -d -v raw -s TetherSoundData:I | grep '^sound on a quiet phone'
 messages=$(grep -c '^sound 2 packets$' "$work/desktop-a.log")
 echo "desktop a received $messages sound messages"
 test "$messages" -ge 100

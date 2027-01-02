@@ -554,8 +554,15 @@ is sent only while **Share phone sound** is on, which is off by default.
 - The PC keeps 40 to 160 ms of sound in hand to cover uneven delivery, and skips
   ahead when it falls behind. It gives the speaker back after 2 seconds without
   sound. Mute is local to the PC, and the phone is not told.
-- The phone goes on playing the sound itself. Sound comes only with video, never
-  with separate pictures.
+- The phone mutes its own media volume when the first sound that is not silence
+  goes to the PC, so the two don't echo. Capture is not affected by the volume. A
+  phone that plays nothing the PC can get, such as an app that refuses capture,
+  stays audible. Volume up on the phone or from the PC's media controls brings the
+  sound back for the rest of that session. Mute on the PC leaves the phone quiet.
+- The phone unmutes when sharing or **Share phone sound** ends or the connection
+  drops. It saves that it muted the phone before doing so, and unmutes when Tether
+  next starts if it was closed partway. A phone that was already muted is left alone.
+- Sound comes only with video, never with separate pictures.
 
 ## Links and text
 
