@@ -127,7 +127,7 @@ try {
                 'calls-end' = @()
                 'sound-alone' = @()
                 'sound-alone-muted' = @('=Mute phone sound')
-                'links-and-text' = @('nav-shared')
+                'links-and-text' = @('=Unmute phone sound', 'nav-shared')
                 'files' = @()
                 'photos' = @('nav-photos')
                 'photos-end' = @()

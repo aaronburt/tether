@@ -278,6 +278,8 @@ fn caller(incoming: &IncomingCall) -> String {
 pub const CANNOT_TYPE: &str =
     "Typing needs Android 13 or later and the newest Tether on your phone.";
 
+const SOUND_RESUMES_WITHIN: Duration = Duration::from_secs(20);
+
 const SOUND_IS_OFF: &str = "Turn on Share phone sound on your phone.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -319,6 +321,7 @@ struct ScreenSession {
     speaking: player::Speaking,
     sound_allowed: Option<bool>,
     sound_playing: bool,
+    sound_dropped: Option<Instant>,
     muted: bool,
     state: ScreenState,
     fps: u32,
@@ -339,7 +342,9 @@ impl ScreenSession {
         self.commands = None;
         self.can_type = false;
         self.sound_allowed = None;
-        self.sound_playing = false;
+        if std::mem::take(&mut self.sound_playing) {
+            self.sound_dropped = Some(Instant::now());
+        }
         self.state = ScreenState::default();
         self.ended();
     }
@@ -373,7 +378,9 @@ impl ScreenSession {
     fn sound_alone(&mut self, playing: bool) {
         self.sound_playing = playing;
         self.speaking = player::Speaking::default();
-        if playing {
+        let dropped = self.sound_dropped.take();
+        let resumed = dropped.is_some_and(|at| at.elapsed() < SOUND_RESUMES_WITHIN);
+        if playing && !resumed {
             self.muted = false;
         }
     }
@@ -1562,6 +1569,21 @@ mod tests {
         screen.disconnected();
         assert!(!screen.sends_sound());
         assert_eq!(screen.sound(), SoundView::Unavailable);
+    }
+
+    #[test]
+    fn a_short_drop_keeps_sound_without_the_screen_muted() {
+        let mut screen = ScreenSession::default();
+        screen.sound_alone(true);
+        assert!(screen.mute(true).is_ok());
+        screen.disconnected();
+        screen.disconnected();
+        screen.sound_alone(true);
+        assert_eq!(screen.sound(), SoundView::Muted);
+        screen.disconnected();
+        screen.sound_dropped = Instant::now().checked_sub(SOUND_RESUMES_WITHIN);
+        screen.sound_alone(true);
+        assert_eq!(screen.sound(), SoundView::On);
     }
 
     #[test]
