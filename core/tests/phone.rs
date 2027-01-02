@@ -1,11 +1,11 @@
 use tether_core::{
-    CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallKind, CallState, ChannelId, DND,
-    DndState, FindState, IncomingCall, KeyPair, LOCATION, LinkState, LocationFix, MAX_CALLS,
-    MAX_PHOTO_BYTES, MAX_SCREEN_CHUNK, MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_STATUS,
-    PHOTO_CHUNK, PHOTOS, PairingCode, PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY,
-    RING, ReplyResult, Responder, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING,
-    SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenKey, ScreenState, ScreenStatus, Secret, Step,
-    generate_phone_keys,
+    CALL_CONTROL, CALLS, CLIPBOARD, COLORS, CallAction, CallEntry, CallKind, CallState, ChannelId,
+    ClipboardState, DND, DndState, FindState, IncomingCall, KeyPair, LOCATION, LinkState,
+    LocationFix, MAX_CALLS, MAX_CLIPBOARD_TEXT, MAX_PHOTO_BYTES, MAX_SCREEN_CHUNK,
+    MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_STATUS, PHOTO_CHUNK, PHOTOS, PairingCode,
+    PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY, RING, ReplyResult, Responder,
+    SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl,
+    ScreenKey, ScreenState, ScreenStatus, Secret, Step, generate_phone_keys,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -2022,4 +2022,168 @@ fn screen_feedback_needs_negotiated_video_and_a_live_screen() {
         channel.received_frame(session.send(&refresh).unwrap()),
         vec![Step::RefreshScreen]
     );
+}
+
+fn welcome_clipboard(session: &mut tether_core::Session, channel: &PhoneChannel) -> Vec<Message> {
+    let welcome = Message::welcome(vec![CLIPBOARD.into()]).unwrap();
+    let steps = channel.received_frame(session.send(&welcome).unwrap());
+    received(session, &steps)
+}
+
+fn clipboard_states(messages: &[Message]) -> Vec<(bool, bool)> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::ClipboardState { send, receive, .. } => Some((*send, *receive)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn copied_texts(messages: &[Message]) -> Vec<String> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::ClipboardText { data, .. } => Message::clipboard_text_of(data),
+            _ => None,
+        })
+        .collect()
+}
+
+fn pc_clipboard(
+    session: &mut tether_core::Session,
+    channel: &PhoneChannel,
+    send: bool,
+    receive: bool,
+) {
+    let state = Message::clipboard_state(ClipboardState { send, receive }).unwrap();
+    let steps = channel.received_frame(session.send(&state).unwrap());
+    assert!(steps.is_empty(), "{steps:?}");
+}
+
+const BOTH_WAYS: ClipboardState = ClipboardState {
+    send: true,
+    receive: true,
+};
+
+#[test]
+fn the_phone_says_how_it_shares_the_clipboard_once_asked() {
+    let (desktop, code, channel) = setup();
+    assert!(channel.set_clipboard(BOTH_WAYS).is_empty());
+    let mut session = secured(&desktop, &code, &channel);
+    let only_taking = ClipboardState {
+        send: false,
+        receive: true,
+    };
+    assert!(channel.set_clipboard(only_taking).is_empty());
+    assert_eq!(
+        clipboard_states(&welcome_clipboard(&mut session, &channel)),
+        [(false, true)]
+    );
+    assert!(welcome_clipboard(&mut session, &channel).is_empty());
+    assert!(channel.set_clipboard(only_taking).is_empty());
+    let steps = channel.set_clipboard(ClipboardState::default());
+    assert_eq!(
+        clipboard_states(&received(&mut session, &steps)),
+        [(false, false)]
+    );
+}
+
+#[test]
+fn copied_text_leaves_only_while_both_sides_allow_it() {
+    let (desktop, code, channel) = setup();
+    channel.set_clipboard(BOTH_WAYS);
+    assert!(channel.share_clipboard("offline".into()).is_empty());
+    let mut session = secured(&desktop, &code, &channel);
+    assert!(channel.share_clipboard("before asking".into()).is_empty());
+    welcome_clipboard(&mut session, &channel);
+    assert!(channel.share_clipboard("before the PC".into()).is_empty());
+    pc_clipboard(&mut session, &channel, true, false);
+    assert!(
+        channel
+            .share_clipboard("PC does not take".into())
+            .is_empty()
+    );
+    pc_clipboard(&mut session, &channel, false, true);
+    let steps = channel.share_clipboard("one\ntwo".into());
+    assert_eq!(
+        copied_texts(&received(&mut session, &steps)),
+        ["one\ntwo".to_string()]
+    );
+    assert_eq!(channel.unacknowledged(), 0);
+
+    for text in [
+        String::new(),
+        "a\0b".into(),
+        "x".repeat(MAX_CLIPBOARD_TEXT + 1),
+    ] {
+        assert!(channel.share_clipboard(text).is_empty());
+    }
+    let whole = channel.share_clipboard("x".repeat(MAX_CLIPBOARD_TEXT));
+    assert_eq!(copied_texts(&received(&mut session, &whole)).len(), 1);
+
+    let off = channel.set_clipboard(ClipboardState {
+        send: false,
+        receive: true,
+    });
+    received(&mut session, &off);
+    assert!(channel.share_clipboard("switched off".into()).is_empty());
+}
+
+#[test]
+fn text_from_a_pc_changes_the_clipboard_only_while_the_phone_takes_it() {
+    let (desktop, code, channel) = setup();
+    let mut session = secured(&desktop, &code, &channel);
+    welcome_clipboard(&mut session, &channel);
+    let text = Message::clipboard_text("from the PC").unwrap();
+    assert!(
+        channel
+            .received_frame(session.send(&text).unwrap())
+            .is_empty()
+    );
+    let on = channel.set_clipboard(ClipboardState {
+        send: false,
+        receive: true,
+    });
+    received(&mut session, &on);
+    assert_eq!(
+        channel.received_frame(session.send(&text).unwrap()),
+        vec![Step::SetClipboard {
+            text: "from the PC".into()
+        }]
+    );
+    let off = channel.set_clipboard(ClipboardState {
+        send: true,
+        receive: false,
+    });
+    received(&mut session, &off);
+    assert!(
+        channel
+            .received_frame(session.send(&text).unwrap())
+            .is_empty()
+    );
+}
+
+#[test]
+fn clipboard_needs_negotiation_on_each_connection() {
+    let (desktop, code, channel) = setup();
+    channel.set_clipboard(BOTH_WAYS);
+    let text = Message::clipboard_text("hello").unwrap();
+    let state = Message::clipboard_state(BOTH_WAYS).unwrap();
+    for message in [&text, &state] {
+        let mut session = secured(&desktop, &code, &channel);
+        assert_eq!(
+            channel.received_frame(session.send(message).unwrap()),
+            vec![Step::Reconnect]
+        );
+    }
+    let mut session = secured(&desktop, &code, &channel);
+    welcome_clipboard(&mut session, &channel);
+    pc_clipboard(&mut session, &channel, true, true);
+    assert_eq!(channel.share_clipboard("first".into()).len(), 1);
+
+    let mut next = secured(&desktop, &code, &channel);
+    assert!(channel.share_clipboard("second".into()).is_empty());
+    welcome_clipboard(&mut next, &channel);
+    assert!(channel.share_clipboard("third".into()).is_empty());
 }

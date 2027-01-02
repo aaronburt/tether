@@ -56,6 +56,7 @@ pub enum Setting {
     Mute(bool),
     Alerts(AlertSettings),
     Dnd(bool),
+    Clipboard(bool),
     Autostart(bool),
     AskUnpair,
     Answer(bool),
@@ -106,6 +107,10 @@ impl Window {
             }
             Setting::Dnd(on) => {
                 let done = engine::set_dnd(self.app(), on);
+                self.run(done);
+            }
+            Setting::Clipboard(enabled) => {
+                let done = engine::set_clipboard(self.app(), enabled);
                 self.run(done);
             }
             Setting::Autostart(enabled) => {
@@ -605,6 +610,14 @@ impl Window {
             self.secured() && dnd.available && (!dnd.on || dnd.can_turn_off),
             Setting::Dnd,
         );
+        let clipboard = self.switch(
+            ctx,
+            "Sync clipboard",
+            "clipboard",
+            state.preferences.clipboard,
+            true,
+            Setting::Clipboard,
+        );
         let startup = self.switch(
             ctx,
             "Start with Windows",
@@ -623,6 +636,17 @@ impl Window {
                             .into(),
                     ],
                 quiet,
+            )),
+            self.row(self.line_of(
+                glyphs::COPY,
+                vec![
+                        parts::text("Sync clipboard", p.ink).into(),
+                        self.note(text::clipboard(state))
+                            .automation_id("clipboard-status")
+                            .automation_live_setting(AutomationLiveSetting::Polite)
+                            .into(),
+                    ],
+                clipboard,
             )),
             self.row(self.line(
                 glyphs::POWER,

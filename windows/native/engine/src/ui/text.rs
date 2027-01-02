@@ -174,6 +174,28 @@ pub fn dnd(view: &View) -> &'static str {
     }
 }
 
+pub fn clipboard(view: &View) -> &'static str {
+    let clipboard = &view.clipboard;
+    if !view.preferences.clipboard {
+        "Copy text on your phone or this PC and paste it on the other."
+    } else if view.link != "secured" {
+        "Connect your phone to sync the clipboard."
+    } else if !clipboard.available {
+        "Update Tether on your phone to sync the clipboard."
+    } else {
+        match (clipboard.phone_receives, clipboard.phone_sends) {
+            (true, true) => "On, both ways.",
+            (true, false) => {
+                "On from this PC to your phone. For the other way, turn on Share clipboard under Dangerous on your phone."
+            }
+            (false, true) => {
+                "On from your phone to this PC. For the other way, turn on Receive clipboard on your phone."
+            }
+            (false, false) => "Turn on Receive clipboard on your phone.",
+        }
+    }
+}
+
 pub fn phone_summary(view: &View) -> String {
     let connection = format!("{} · {}", status(view.link), detail(view));
     let Some(phone) = view
@@ -413,6 +435,24 @@ mod tests {
         assert!(can_refresh(&view));
         assert_eq!(sync(&view, 0), ("Sync timed out".into(), true));
         assert!(unavailable(&view).starts_with("Off or unavailable on your phone — location, "));
+    }
+
+    #[test]
+    fn clipboard_sync_names_what_is_missing() {
+        let mut view = View::empty();
+        assert!(clipboard(&view).starts_with("Copy text"));
+        view.preferences.clipboard = true;
+        assert!(clipboard(&view).starts_with("Connect your phone"));
+        view.link = "secured";
+        assert!(clipboard(&view).starts_with("Update Tether"));
+        view.clipboard.available = true;
+        assert_eq!(clipboard(&view), "Turn on Receive clipboard on your phone.");
+        view.clipboard.phone_receives = true;
+        assert!(clipboard(&view).contains("Share clipboard under Dangerous"));
+        view.clipboard.phone_sends = true;
+        assert_eq!(clipboard(&view), "On, both ways.");
+        view.clipboard.phone_receives = false;
+        assert!(clipboard(&view).ends_with("turn on Receive clipboard on your phone."));
     }
 
     #[test]

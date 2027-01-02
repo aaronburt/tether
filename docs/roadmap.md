@@ -19,7 +19,11 @@ The owner also requested optional media controls for the paired desktop.
 They use Android's existing notification access.
 
 The owner also requested sending links and short text between the phone and the
-desktop. Clipboard sync is not part of it.
+desktop.
+
+The owner also requested clipboard sync, both ways, between the phone and the
+native Windows app. It has its own switches, apart from links and text. Reading
+the phone's clipboard goes through Shizuku.
 
 The owner also requested recent photos on the desktop: previews, and one full
 picture when it is opened or saved. Sending other files is milestone 6.

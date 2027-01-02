@@ -9,12 +9,12 @@ use std::{
 
 use sha2::{Digest, Sha256};
 use tether_core::{
-    CallAction, CallEntry, CallKind, KeyPair, Message, Notification, PairingCode, PublicKey,
-    Secret, SetupKey,
+    CallAction, CallEntry, CallKind, ClipboardState, KeyPair, Message, Notification, PairingCode,
+    PublicKey, Secret, SetupKey,
 };
 use tether_link::{
-    Extras, FileAccess, FileCommand, FileUpdate, FindCommand, Pairing, PhotoCommand, PhotoUpdate,
-    TestPhone, Timing, Update, run_with_extras,
+    ClipboardCommand, ClipboardUpdate, Extras, FileAccess, FileCommand, FileUpdate, FindCommand,
+    Pairing, PhotoCommand, PhotoUpdate, TestPhone, Timing, Update, run_with_extras,
 };
 use tokio::sync::mpsc;
 
@@ -117,6 +117,7 @@ async fn command(arguments: &[String]) -> Outcome {
                     }),
                     video: !options.is_empty(),
                     sound: !options.is_empty(),
+                    clipboard: true,
                 },
             ));
             let mut file_sent = false;
@@ -127,6 +128,8 @@ async fn command(arguments: &[String]) -> Outcome {
             let (mut dnd_on_sent, mut dnd_off_sent) = (false, false);
             let mut texts: Option<mpsc::Sender<(u64, String)>> = None;
             let mut text_sent = false;
+            let mut clipboard: Option<mpsc::Sender<ClipboardCommand>> = None;
+            let mut clipboard_sent = false;
             let mut call_control: Option<mpsc::Sender<(u32, CallAction)>> = None;
             let mut asked = std::collections::HashSet::new();
             while let Some(update) = received.recv().await {
@@ -310,6 +313,28 @@ async fn command(arguments: &[String]) -> Outcome {
                         } => println!("file not received {result:?}"),
                         FileUpdate::Sending { .. } | FileUpdate::Receiving { .. } => {}
                     },
+                    Update::ClipboardCommands(sender) => {
+                        let both_ways = ClipboardState {
+                            send: true,
+                            receive: true,
+                        };
+                        sender.send(ClipboardCommand::Allow(both_ways)).await?;
+                        clipboard = Some(sender);
+                    }
+                    Update::Clipboard(ClipboardUpdate::Phone(state)) => {
+                        println!("clipboard send={} receive={}", state.send, state.receive);
+                        let Some(clipboard) = &clipboard else {
+                            continue;
+                        };
+                        if state.receive && !clipboard_sent {
+                            clipboard_sent = true;
+                            let text = "tether-secret-phrase copied on the desktop".into();
+                            clipboard.send(ClipboardCommand::Copied(text)).await?;
+                        }
+                    }
+                    Update::Clipboard(ClipboardUpdate::Copied(text)) => {
+                        println!("clipboard copied {text}");
+                    }
                     Update::ScreenCommands(_) => {}
                     Update::ScreenTyping => println!("screen_typing"),
                     Update::ScreenVideo(video) => println!(

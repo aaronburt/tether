@@ -13,7 +13,7 @@ use windows_sys::{
     Win32::{
         Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM},
         System::{
-            DataExchange::COPYDATASTRUCT,
+            DataExchange::{AddClipboardFormatListener, COPYDATASTRUCT},
             LibraryLoader::GetModuleHandleW,
             Threading::{CreateMutexW, GetCurrentProcessId},
         },
@@ -23,7 +23,7 @@ use windows_sys::{
                 ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW,
                 EVENT_SYSTEM_FOREGROUND, FindWindowExW, HWND_MESSAGE, MB_ICONWARNING, MessageBoxW,
                 PostMessageW, RegisterClassW, SMTO_NORMAL, SendMessageTimeoutW,
-                WINEVENT_OUTOFCONTEXT, WM_APP, WM_COPYDATA, WNDCLASSW,
+                WINEVENT_OUTOFCONTEXT, WM_APP, WM_CLIPBOARDUPDATE, WM_COPYDATA, WNDCLASSW,
             },
         },
     },
@@ -52,6 +52,7 @@ pub enum Signal {
     Video(Arc<VideoPicture>),
     Files,
     Focused,
+    Clipboard,
 }
 
 #[derive(Default)]
@@ -202,6 +203,10 @@ unsafe extern "system" fn receive(window: HWND, message: u32, w: WPARAM, l: LPAR
         tell(Signal::Engine(Event::Quit));
         return 0;
     }
+    if message == WM_CLIPBOARDUPDATE {
+        tell(Signal::Clipboard);
+        return 0;
+    }
     if message == WM_COPYDATA {
         let data = unsafe { (l as *const COPYDATASTRUCT).as_ref() };
         return data.is_some_and(|data| accept(window, data)).into();
@@ -291,6 +296,7 @@ pub fn open(name: &str, files: Vec<PathBuf>) -> Opening {
         )
     };
     assert!(!window.is_null(), "Tether could not listen for events");
+    unsafe { AddClipboardFormatListener(window) };
     let _ = TARGET.set(window as usize);
     Opening::First
 }

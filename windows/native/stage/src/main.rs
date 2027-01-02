@@ -5,7 +5,7 @@ mod sound;
 mod video;
 
 use axum::{Router, extract::Path, http::StatusCode, routing::get};
-use phone::{Cue, Phone, Typed};
+use phone::{Cue, Phone, Words};
 use secure::Secure;
 use tether_core::SetupKey;
 use tether_link::Pairing;
@@ -53,7 +53,8 @@ fn controls(
     cues: broadcast::Sender<Cue>,
     relay: Relay,
     certificate: String,
-    typed: Typed,
+    typed: Words,
+    copied: Words,
 ) -> Router {
     let key = move || async move {
         setup_key(&relay, "A second PC", SECURE_RELAY)
@@ -71,6 +72,10 @@ fn controls(
             get(move || async move { typed.lock().expect("typed text").clone() }),
         )
         .route(
+            "/stage/copied",
+            get(move || async move { copied.lock().expect("copied text").clone() }),
+        )
+        .route(
             "/stage/{cue}",
             get(move |Path(name): Path<String>| async move {
                 let cue = match name.as_str() {
@@ -78,6 +83,7 @@ fn controls(
                     "call" => Cue::Call,
                     "call-ends" => Cue::CallEnds,
                     "file" => Cue::File,
+                    "copy" => Cue::Copy,
                     _ => return StatusCode::NOT_FOUND,
                 };
                 match cues.send(cue) {
@@ -96,12 +102,14 @@ async fn main() -> Result<(), Problem> {
     let (cues, _) = broadcast::channel(16);
     let listener = TcpListener::bind(ADDRESS).await?;
     let (secure, certificate) = Secure::new(TcpListener::bind(SECURE_ADDRESS).await?)?;
-    let typed = Typed::default();
+    let typed = Words::default();
+    let copied = Words::default();
     let router = relay.router(None).merge(controls(
         cues.clone(),
         relay.clone(),
         certificate,
         typed.clone(),
+        copied.clone(),
     ));
     let secured = relay.router(None);
     tokio::spawn(async move { axum::serve(secure, secured).await });
@@ -111,7 +119,7 @@ async fn main() -> Result<(), Problem> {
         let pairing =
             Pairing::create(&setup_key(&relay, &vault, &format!("ws://{ADDRESS}/"))?).await?;
         save(&vault, &pairing)?;
-        tokio::spawn(Phone::new(&pairing, typed.clone()).run(cues.clone()));
+        tokio::spawn(Phone::new(&pairing, typed.clone(), copied.clone()).run(cues.clone()));
         println!("paired {vault}");
     }
     println!("ready");

@@ -5,18 +5,19 @@ use std::{
 };
 
 use tether_core::{
-    CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallState, ClientRequest, DISMISS, DND,
-    DndState, FILES, FindState, ICONS, LOCATION, LocationFix, MAX_DISMISS, MAX_NOTIFICATIONS,
-    MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX, NOTIFICATION_PULL,
-    Notification, NotificationRef, PHONE_STATUS, PHOTOS, PROTOCOL_VERSION, PendingPeer,
-    PhoneStatus, Photo, REPLY, RING, Refusal, RelayEvent, ReplyResult, Responder, Role, SCREEN,
-    SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenState,
-    ScreenStatus, Session,
+    CALL_CONTROL, CALLS, CLIPBOARD, COLORS, CallAction, CallEntry, CallState, ClientRequest,
+    DISMISS, DND, DndState, FILES, FindState, ICONS, LOCATION, LocationFix, MAX_DISMISS,
+    MAX_NOTIFICATIONS, MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX,
+    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PHOTOS, PROTOCOL_VERSION,
+    PendingPeer, PhoneStatus, Photo, REPLY, RING, Refusal, RelayEvent, ReplyResult, Responder,
+    Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT,
+    ScreenState, ScreenStatus, Session,
 };
 use tokio::{sync::mpsc, time::Instant};
 
 use crate::{
     LinkError, Pairing,
+    clipboard::{Clipboard, ClipboardCommand, ClipboardUpdate},
     files::{
         FILE_PACE, FILE_PACE_WHILE_WATCHING, FileAccess, FileCommand, FileUpdate, Files, Turn,
     },
@@ -100,6 +101,8 @@ pub enum Update {
     PhotoCommands(mpsc::Sender<PhotoCommand>),
     Photos(PhotoUpdate),
     File(FileUpdate),
+    ClipboardCommands(mpsc::Sender<ClipboardCommand>),
+    Clipboard(ClipboardUpdate),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,6 +215,9 @@ struct SecuredPhone {
     can_photos: bool,
     photos: Photos,
     can_files: bool,
+    clipboard_commands: mpsc::Receiver<ClipboardCommand>,
+    can_clipboard: bool,
+    clipboard: Clipboard,
 }
 
 fn closed<T>() -> mpsc::Receiver<T> {
@@ -261,6 +267,9 @@ impl SecuredPhone {
             can_photos: false,
             photos: Photos::default(),
             can_files: false,
+            clipboard_commands: closed(),
+            can_clipboard: false,
+            clipboard: Clipboard::default(),
         }
     }
 
@@ -449,6 +458,7 @@ impl Kind {
                 FILES,
                 SCREEN_TYPING,
                 SCREEN_SOUND,
+                CLIPBOARD,
             ],
             Self::Service(_) => &[CALLS, PHONE_STATUS, RING, LOCATION, DND],
         }
@@ -494,6 +504,7 @@ struct Desktop {
     refresh: mpsc::Receiver<()>,
     files: Option<Files>,
     file_commands: mpsc::Receiver<FileCommand>,
+    clipboard: bool,
 }
 
 async fn expiry(deadline: Option<Instant>) {
@@ -521,6 +532,7 @@ pub struct Extras {
     pub files: Option<FileAccess>,
     pub video: bool,
     pub sound: bool,
+    pub clipboard: bool,
 }
 
 pub async fn run_with_extras(
@@ -534,7 +546,7 @@ pub async fn run_with_extras(
         video: extras.video,
         sound: extras.sound,
     };
-    drive(kind, pairing, updates, timing, refresh, extras.files).await
+    drive(kind, pairing, updates, timing, refresh, extras).await
 }
 
 pub async fn run_service(
@@ -549,7 +561,7 @@ pub async fn run_service(
         updates,
         timing,
         closed(),
-        None,
+        Extras::default(),
     )
     .await
 }
@@ -560,9 +572,9 @@ async fn drive(
     updates: mpsc::Sender<Update>,
     timing: Timing,
     refresh: mpsc::Receiver<()>,
-    files: Option<FileAccess>,
+    extras: Extras,
 ) -> Infallible {
-    let (files, file_commands) = match files {
+    let (files, file_commands) = match extras.files {
         Some(FileAccess { folder, commands }) => (Some(Files::new(folder)), commands),
         None => (None, closed()),
     };
@@ -575,6 +587,7 @@ async fn drive(
         refresh,
         files,
         file_commands,
+        clipboard: extras.clipboard,
     };
     let mut wait = desktop.timing.first_retry;
     loop {
@@ -737,6 +750,12 @@ impl Desktop {
                         phone.photo_command(&mut socket, command).await?;
                         continue;
                     }
+                    Some(command) = phone.clipboard_commands.recv() => {
+                        if let Some(message) = phone.clipboard.command(command)? {
+                            socket.send(phone.session.send(&message)?).await?;
+                        }
+                        continue;
+                    }
                     () = expiry(phone.photos.deadline()) => {
                         let (message, updates) = phone.photos.expire(Instant::now())?;
                         if let Some(message) = message {
@@ -822,6 +841,7 @@ impl Desktop {
             .filter(|feature| !self.kind.lacks(feature))
             .filter(|feature| offered.iter().any(|name| name == feature) && !phone.has(feature))
             .filter(|feature| *feature != FILES || self.files.is_some())
+            .filter(|feature| *feature != CLIPBOARD || self.clipboard)
             .collect();
         let mut welcome: Vec<String> = added.iter().copied().map(String::from).collect();
         if let Kind::Service(name) = &self.kind
@@ -854,6 +874,7 @@ impl Desktop {
         phone.can_play_sound = phone.can_play_video && phone.has(SCREEN_SOUND);
         phone.can_share_text = phone.has(SHARE_TEXT);
         phone.can_files = phone.has(FILES);
+        phone.can_clipboard = phone.has(CLIPBOARD);
 
         if adds(DISMISS) {
             let (sender, receiver) = mpsc::channel(1);
@@ -902,6 +923,11 @@ impl Desktop {
             let (sender, receiver) = mpsc::channel(8);
             phone.text_commands = receiver;
             self.tell(Update::TextSender(sender)).await;
+        }
+        if adds(CLIPBOARD) {
+            let (sender, receiver) = mpsc::channel(8);
+            phone.clipboard_commands = receiver;
+            self.tell(Update::ClipboardCommands(sender)).await;
         }
         if adds(FILES)
             && let Some(files) = &mut self.files
@@ -1262,6 +1288,14 @@ impl Desktop {
                     | Message::FileDigest { .. }
                     | Message::FileEnd { .. }) => {
                         self.file_message(socket, &mut phone, message).await?;
+                        return Ok(Phone::Secured(phone));
+                    }
+                    message @ (Message::ClipboardState { .. } | Message::ClipboardText { .. }) => {
+                        if phone.can_clipboard
+                            && let Some(update) = phone.clipboard.receive(message)
+                        {
+                            self.tell(Update::Clipboard(update)).await;
+                        }
                         return Ok(Phone::Secured(phone));
                     }
                     other => other,

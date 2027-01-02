@@ -5,10 +5,10 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
-    CallEntry, CallKind, CallState, DndState, FindState, IncomingCall, LocationFix, MAX_CALLS,
-    MAX_PHOTOS, MediaAction, MediaState, Notification, PhoneChannel, PhoneNetwork, PhoneStatus,
-    Photo, PowerState, ReplyResult, ScreenControl, ScreenKey, ScreenState, ScreenStatus, Step,
-    generate_phone_keys,
+    CallEntry, CallKind, CallState, ClipboardState, DndState, FindState, IncomingCall, LocationFix,
+    MAX_CALLS, MAX_PHOTOS, MediaAction, MediaState, Notification, PhoneChannel, PhoneNetwork,
+    PhoneStatus, Photo, PowerState, ReplyResult, ScreenControl, ScreenKey, ScreenState,
+    ScreenStatus, Step, generate_phone_keys,
 };
 use tether_link::Pairing;
 use tokio::{
@@ -32,6 +32,7 @@ pub enum Cue {
     Call,
     CallEnds,
     File,
+    Copy,
 }
 
 pub struct Phone {
@@ -41,12 +42,13 @@ pub struct Phone {
     find: FindState,
     streamed: Option<u32>,
     played: usize,
-    typed: Typed,
+    typed: Words,
+    copied: Words,
     sent: u64,
     fresh: bool,
 }
 
-pub type Typed = Arc<Mutex<String>>;
+pub type Words = Arc<Mutex<String>>;
 
 fn draw(id: u32) -> JoinHandle<Vec<u8>> {
     spawn_blocking(move || {
@@ -163,7 +165,7 @@ fn incoming() -> IncomingCall {
 }
 
 impl Phone {
-    pub fn new(pairing: &Pairing, typed: Typed) -> Self {
+    pub fn new(pairing: &Pairing, typed: Words, copied: Words) -> Self {
         let keys = generate_phone_keys().expect("no phone keys");
         let channel = PhoneChannel::new(pairing.code().encode(), keys.private_key, keys.public_key)
             .expect("the pairing code was refused");
@@ -194,6 +196,7 @@ impl Phone {
             streamed: None,
             played: 0,
             typed,
+            copied,
             sent: 0,
             fresh: false,
         };
@@ -245,6 +248,10 @@ impl Phone {
         channel.allow_files(true);
         channel.offer_typing(true);
         channel.allow_sound(true);
+        channel.set_clipboard(ClipboardState {
+            send: true,
+            receive: true,
+        });
     }
 
     fn write(&self, control: ScreenControl) {
@@ -338,6 +345,9 @@ impl Phone {
             }
             Cue::Call => self.call(Some(incoming())),
             Cue::CallEnds => self.call(None),
+            Cue::Copy => self
+                .channel
+                .share_clipboard("Copied on the phone\non two lines".into()),
             Cue::File => {
                 self.sent += 1;
                 self.channel
@@ -456,6 +466,10 @@ impl Phone {
                     allowed: true,
                     ..ScreenState::default()
                 })
+            }
+            Step::SetClipboard { text } => {
+                *self.copied.lock().expect("copied text") = text;
+                Vec::new()
             }
             Step::ShowText { request, .. } => channel.text_shown(request, true),
             Step::PullPhotos { request } => channel.recent_photos(

@@ -58,6 +58,14 @@ class Choices(context: Context) {
         get() = preferences.getBoolean("receive_files", false)
         set(value) = preferences.edit().putBoolean("receive_files", value).apply()
 
+    var receiveClipboard: Boolean
+        get() = preferences.getBoolean("receive_clipboard", false)
+        set(value) = preferences.edit().putBoolean("receive_clipboard", value).apply()
+
+    var shareClipboard: Boolean
+        get() = preferences.getBoolean("share_clipboard", false)
+        set(value) = preferences.edit().putBoolean("share_clipboard", value).apply()
+
     var allowScreen: Boolean
         get() = preferences.getBoolean("allow_screen", false)
         set(value) = preferences.edit().putBoolean("allow_screen", value).apply()

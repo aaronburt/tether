@@ -108,8 +108,9 @@ the latest notification refresh result.
 
 JSON inside the encrypted frame, one message per frame, within Noise's
 65,535-byte limit. Every message has a random `id`. Unknown types and unknown
-fields are rejected, and each side may send only its own types. The `file.*`
-types except `file.state` are the only ones that both sides may send.
+fields are rejected, and each side may send only its own types. The
+`clipboard.*` types and the `file.*` types except `file.state` are the only ones
+that both sides may send.
 
 | `type` | Direction | Other fields |
 | --- | --- | --- |
@@ -159,6 +160,8 @@ types except `file.state` are the only ones that both sides may send.
 | `photos.get` | Desktop to phone | `photo`, `from` (chunk number), `count` (1–8) |
 | `photos.chunk` | Phone to desktop | `of`, `chunk`, `total`, `data` (base64, at most 45 KiB decoded) |
 | `photos.failed` | Phone to desktop | `of` |
+| `clipboard.state` | Both ways | `send`, `receive` (booleans), from the sender's point of view |
+| `clipboard.text` | Both ways | `data` (UTF-8 text in base64, 1 byte to 45 KiB decoded) |
 | `file.state` | Phone to desktop | `receive` (boolean) |
 | `file.offer` | Both ways | `file` (32 hex digits), `name` (at most 255 bytes, no path), `size` (at most 64 GiB) |
 | `file.get` | Receiver to sender | `file`, `from` (chunk number), `count` (1–12) |
@@ -579,8 +582,54 @@ Longer text is refused, never cut.
 - A phone that receives `text.send` without `"share-text"` negotiated ends the
   session.
 
-Android does not let an app read the clipboard in the background, so there is no
-clipboard sync.
+Text that is only copied travels separately, see [Clipboard sync](#clipboard-sync).
+
+## Clipboard sync
+
+What one side copies can be pasted on the other without a tap. It is negotiated
+as `"clipboard"` and has nothing to do with the relay, which sees only encrypted
+frames. Home Assistant and the previous Windows app never ask for it.
+
+- Each direction needs a yes from both sides, and everything is off until
+  switched on. On the PC, **Sync clipboard** covers both directions. On the
+  phone, **Receive clipboard** lets a PC change the phone's clipboard, and
+  **Share clipboard** sends what is copied there. Both phone switches apply to
+  every paired PC.
+- `clipboard.state` tells the other side what this one sends and takes, after
+  `welcome` and on every change. Text goes out only while this side sends and the
+  other one takes, and a side that does not take drops what arrives, so a switch
+  that was just turned off holds even for text already on its way.
+- Only text travels, at most 45 KiB. Longer text stays where it is and is never
+  cut. Pictures and files are not synced.
+- **Nothing that is marked private leaves.** On the phone that is a clip with
+  Android's sensitive mark. On the PC it is a clip with
+  `ExcludeClipboardContentFromMonitorProcessing` or `Clipboard Viewer Ignore`, or
+  one that sets `CanIncludeInClipboardHistory` or `CanUploadToCloudClipboard` to
+  0. Password managers set these marks. A password copied from an app that sets
+  none is sent like any other text, and the phone warns about that before
+  **Share clipboard** turns on.
+- Each side marks what Tether put on its clipboard, and never sends a marked
+  clip. So nothing goes back and forth, and what one PC copies reaches the phone
+  but no other PC. The Windows app also keeps text from the phone out of Windows'
+  cloud clipboard.
+- Nothing is queued, resent, stored or logged. Only copying after the link is up
+  counts. What was on the clipboard before is not sent.
+- A phone that receives `clipboard.*` without `"clipboard"` negotiated ends the
+  session.
+
+Android lets an app write the clipboard at any time, but read it only while it is
+on screen. **Share clipboard** therefore sits in the **Dangerous** menu and needs
+[Shizuku](https://shizuku.rikka.app/) to keep running. Shizuku starts a small part
+of Tether with the rights of Android's `shell`, which may read the clipboard in
+the background. That part looks at the description first, and reads the text only
+when it is not marked. It passes the text to the app over Binder, has no network
+code and ends when the switch goes off. If Shizuku stops, for example after a
+restart, sharing stops, the PC is told and the row says so. It starts again with
+Shizuku.
+
+Android 12 and later show "Shell pasted from your clipboard" each time the
+text is read. Tether leaves that message alone. The user can turn it off for all
+apps in Android's privacy settings.
 
 ## File transfer
 
@@ -676,7 +725,8 @@ too, also with no relay changes.
 - Android 15 hides sensitive notification content, such as two-factor codes,
   from ordinary listeners. **Show sensitive notifications** is off by default,
   warns before it turns on and sits in the **Dangerous** menu, which holds
-  every setting that uses Shizuku. Turning it on or off uses
+  every setting that uses Shizuku, also
+  [**Share clipboard**](#clipboard-sync). Turning it on or off uses
   [Shizuku](https://shizuku.rikka.app/) to run one fixed command,
   `cmd appops set dev.tether.app RECEIVE_SENSITIVE_NOTIFICATIONS allow` (or
   `default`), then reconnects the notification listener, which is when Android

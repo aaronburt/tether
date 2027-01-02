@@ -82,6 +82,20 @@ try {
                         Assert-Typed "pasted`ntext"
                         [void](Find-Part $window '=Typing on')
                     }
+                    'clipboard' {
+                        Show-Part $window 'clipboard'
+                        Switch-On $window 'clipboard'
+                        [void](Find-Part $window '=On, both ways.')
+                        Set-Clipboard "Copied on this PC`r`n$look"
+                        Assert-Copied "Copied on this PC`n$look"
+                        Set-PrivateClipboard 'A password'
+                        Start-Sleep -Seconds 1
+                        Assert-Copied "Copied on this PC`n$look"
+                        Send-Cue 'copy'
+                        $pasted = Get-Clipboard -Raw
+                        if ($pasted -cne "Copied on the phone`r`non two lines") { throw "This PC's clipboard holds '$pasted'." }
+                        Assert-Copied "Copied on this PC`n$look"
+                    }
                     'small' {
                         [void][Desktop]::SetWindowPos($window, [IntPtr]::Zero, 0, 0, 780, 540, 0x0006)
                         Start-Sleep -Seconds 1
@@ -117,6 +131,7 @@ try {
                 'full-screen' = @('=Unmute phone sound', '=Full screen')
                 'screen-stopped' = @('=Exit full screen', 'screen-toggle')
                 'settings' = @('nav-settings')
+                'clipboard' = @()
                 'startup' = @()
                 'credits' = @('open-credits')
                 'licence' = @('=Licence of Snow')

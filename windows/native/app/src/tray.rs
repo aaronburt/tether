@@ -75,6 +75,7 @@ impl Application for Tray {
                 self.session.tell(Signal::Files);
             }
             Message::Signal(Signal::Engine(Event::Quit)) => context.exit(),
+            Message::Signal(Signal::Clipboard) => engine::clipboard_changed(&self.session.app),
             Message::Signal(signal) => self.session.tell(signal),
             Message::Chosen(key) => {
                 if let Some(id) = key.as_str() {

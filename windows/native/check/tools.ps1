@@ -223,6 +223,28 @@ function Assert-Typed($Expected) {
     throw "the phone was sent '$typed', not '$Expected'"
 }
 
+function Switch-On($Window, $Id) {
+    $switch = (Find-Part $Window $Id).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    if ($switch.Current.ToggleState -ne 'On') { $switch.Toggle() }
+    Start-Sleep -Milliseconds 600
+}
+
+function Set-PrivateClipboard($Text) {
+    $data = [Windows.Forms.DataObject]::new()
+    $data.SetText($Text)
+    $data.SetData('ExcludeClipboardContentFromMonitorProcessing', [IO.MemoryStream]::new([byte[]](1, 0, 0, 0)))
+    [Windows.Forms.Clipboard]::SetDataObject($data, $true)
+}
+
+function Assert-Copied($Expected) {
+    $until = (Get-Date).AddSeconds(5)
+    do {
+        $copied = Send-Cue 'copied'
+        if ($copied -ceq $Expected) { return }
+    } while ((Get-Date) -lt $until)
+    throw "the phone's clipboard holds '$copied', not '$Expected'"
+}
+
 function Get-Box($Window, $Id) { (Find-Part $Window $Id).Current.BoundingRectangle }
 
 function Show-Part($Window, $Id) {

@@ -33,6 +33,7 @@ a small server that you run and that cannot read any of it.
 | **Media controls** | See artwork and control playback and volume from the sidebar when enabled on Android | Preview |
 | **Links and text** | Share a link or text from the phone to a PC, or send one from the PC to the phone | Preview |
 | **Files** | Share files from the phone to a PC's Downloads, or send them from the PC to the phone. A dropped connection carries on where it stopped | Preview |
+| **Clipboard** | Copy text on one and paste it on the other. From the phone it needs [Shizuku](https://shizuku.rikka.app/) | Preview |
 | **Find phone** | Ring the phone, even on silent, and see it on a map | Ready |
 | **Incoming calls** | See who is calling and silence or decline the call from the PC | Preview |
 | **Do not disturb** | Switch it on and off from the PC | Preview |
@@ -46,8 +47,8 @@ there. **Preview** features are in the current releases but have not had that
 check yet. The [to do list](docs/todo.md) has the details.
 
 Paired PCs receive basic phone status automatically. Pick which apps can send
-notifications. Replies, media controls and files from a PC have their own switches
-and are off by default.
+notifications. Replies, media controls, files from a PC and
+the clipboard have their own switches and are off by default.
 
 ### Find your phone
 
