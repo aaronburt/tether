@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use tether_core::{MediaAction, PhoneNetwork, PowerState};
+use tether_core::{MediaAction, PhoneNetwork, PhoneStatus, PowerState};
 use tether_native_engine::ui::text;
 use windows_reactor::*;
 
@@ -23,222 +23,201 @@ fn luminance(color: u32) -> f64 {
     0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
 }
 
+pub const PANE: f64 = 280.0;
+pub const COMPACT: f64 = 48.0;
+
 impl Window {
     pub fn sidebar_width(&self) -> f64 {
-        match (self.session.layout.borrow().collapsed, self.narrow()) {
-            (true, _) => 61.0,
-            (_, true) => 216.0,
-            _ => 256.0,
-        }
+        if self.pane_inline() { PANE } else { COMPACT }
     }
 
     pub fn sidebar(&self, ctx: &ViewContext<Self>) -> View {
+        if self.pane_over() {
+            return Border::new().width(COMPACT).into();
+        }
+        self.pane(ctx, self.pane_inline())
+    }
+
+    pub fn sidebar_over(&self, ctx: &ViewContext<Self>) -> View {
         let p = &self.p;
-        let collapsed = self.session.layout.borrow().collapsed;
-        let gap = match (collapsed, self.short()) {
-            (_, true) => 8.0,
-            (true, _) => 12.0,
-            _ => 16.0,
-        };
-        let width = self.sidebar_width();
-        let edge = if collapsed { 8.0 } else { 16.0 };
-        let (top, bottom) = if self.short() {
-            (12.0, 8.0)
-        } else {
-            (16.0, 16.0)
-        };
-        Border::new()
-            .width(width)
-            .background(p.bg)
-            .border_brush(p.line)
-            .border_thickness(Thickness::new(0.0, 0.0, 1.0, 0.0))
-            .padding(Thickness::new(edge, top, edge, bottom))
-            .automation_name("Sections")
-            .content(
-                Grid::new()
-                    .rows([GridLength::Auto, GridLength::STAR, GridLength::Auto])
-                    .row_spacing(gap)
-                    .children((
-                        self.phone(ctx, collapsed, gap),
-                        ScrollViewer::new()
-                            .grid_row(1)
-                            .content(self.places(ctx, collapsed)),
-                        parts::down(gap - 4.0)
-                            .grid_row(2)
-                            .children((self.media(ctx, collapsed), self.tools(ctx, collapsed))),
-                    )),
-            )
+        Grid::new()
+            .children((
+                Border::new()
+                    .background(CLEAR)
+                    .on_pointer_pressed(ctx.callback(|_: PointerEventInfo| Message::ToggleSidebar)),
+                parts::flyout(p)
+                    .corner_radius(CornerRadius::new(0.0, 8.0, 8.0, 0.0))
+                    .horizontal_alignment(HorizontalAlignment::Left)
+                    .content(self.pane(ctx, true)),
+            ))
             .into()
     }
 
-    fn avatar(&self, ctx: &ViewContext<Self>) -> View {
+    fn pane(&self, ctx: &ViewContext<Self>, open: bool) -> View {
+        Grid::new()
+            .width(if open { PANE } else { COMPACT })
+            .rows([GridLength::Auto, GridLength::STAR, GridLength::Auto])
+            .automation_name("Sections")
+            .children((
+                self.phone(ctx, open),
+                ScrollViewer::new()
+                    .grid_row(1)
+                    .content(self.places(ctx, open)),
+                StackPanel::new().grid_row(2).children((
+                    self.media(ctx, open),
+                    parts::divider(&self.p).margin(Thickness::new(0.0, 0.0, 0.0, 2.0)),
+                    self.place(
+                        ctx,
+                        Section::Settings,
+                        (glyphs::GEAR, "Settings"),
+                        None,
+                        "nav-settings",
+                        open,
+                    ),
+                    Border::new().height(4.0),
+                )),
+            ))
+            .into()
+    }
+
+    fn avatar(&self) -> View {
         let p = &self.p;
         let state = &self.state;
         let colors = &state.colors;
         let middle = colors.get(colors.len() / 2).copied();
-        let back = middle.map_or(p.act, hex);
         let ink = match middle.map(luminance) {
             None => p.on_act,
             Some(light) if light > 0.18 => hex(0x17212b),
             Some(_) => WHITE,
         };
         let dot = match state.link {
-            "secured" => theme::SUCCESS,
+            "secured" => p.success,
             "waiting" | "connecting" => theme::WAITING,
             _ => theme::APART,
         };
-        let current = self.section() == Section::Settings;
-        let looks = ["", "PointerOver", "Pressed"].into_iter().fold(
-            ResourceOverrides::new()
-                .set("ControlCornerRadius", CornerRadius::uniform(20.0))
-                .set("ButtonBorderThemeThickness", Thickness::uniform(0.0)),
-            |looks, state| {
-                looks
-                    .set(format!("ButtonBackground{state}"), back)
-                    .set(format!("ButtonBorderBrush{state}"), CLEAR)
-            },
-        );
+        let face = Border::new()
+            .width(40.0)
+            .height(40.0)
+            .corner_radius(20.0)
+            .content(parts::icon(glyphs::PHONE, 20.0, ink));
         Grid::new()
-            .width(44.0)
-            .height(44.0)
-            .margin(Thickness::uniform(-2.0))
+            .width(40.0)
+            .height(40.0)
             .children((
-                Ellipse::new()
-                    .stroke(if current { p.act } else { CLEAR })
-                    .stroke_thickness(2.0),
-                Button::new()
-                    .width(if current { 36.0 } else { 40.0 })
-                    .height(if current { 36.0 } else { 40.0 })
-                    .padding(0.0)
-                    .background(back)
-                    .resource_overrides(looks)
-                    .horizontal_alignment(HorizontalAlignment::Center)
-                    .vertical_alignment(VerticalAlignment::Center)
-                    .automation_name("Settings")
-                    .automation_id("avatar")
-                    .automation_help_text(summary(state))
-                    .on_click(ctx.message(Message::ToggleSettings))
-                    .content(parts::icon(glyphs::PHONE, 18.0, ink))
-                    .tooltip(summary(state)),
+                match middle {
+                    Some(color) => face.background(hex(color)),
+                    None => face.background(ThemeBrush::Accent),
+                },
                 Border::new()
-                    .width(12.0)
-                    .height(12.0)
-                    .corner_radius(6.0)
+                    .width(14.0)
+                    .height(14.0)
+                    .corner_radius(7.0)
                     .background(dot)
                     .border_brush(p.bg)
                     .border_thickness(2.0)
-                    .is_hit_test_visible(false)
                     .horizontal_alignment(HorizontalAlignment::Right)
                     .vertical_alignment(VerticalAlignment::Bottom),
             ))
             .into()
     }
 
-    fn phone(&self, ctx: &ViewContext<Self>, collapsed: bool, gap: f64) -> View {
+    fn phone(&self, ctx: &ViewContext<Self>, open: bool) -> View {
         let p = &self.p;
         let state = &self.state;
         let phone = state.phone_status.as_ref().filter(|_| self.secured());
-        let battery = phone.map(|phone| {
-            let low = phone.battery.is_some_and(|level| level <= 20);
-            let charging = matches!(phone.power, PowerState::Charging | PowerState::Full);
-            let ink = match (charging, low) {
-                (true, _) => p.charging,
-                (_, true) => p.warning,
-                _ => p.soft,
-            };
-            let level = phone
-                .battery
-                .map_or_else(|| "—".into(), |level| format!("{level}%"));
-            (ink, level, low, f64::from(phone.battery.unwrap_or(0)))
-        });
-        let mut rows = Vec::new();
-        if collapsed {
-            rows.push(keyed(
-                "avatar",
-                Border::new()
-                    .horizontal_alignment(HorizontalAlignment::Center)
-                    .content(self.avatar(ctx)),
-            ));
-            if let Some((_, level, low, _)) = &battery {
-                rows.push(keyed(
-                    "level",
-                    parts::mono(level, if *low { p.warning } else { p.ink })
-                        .horizontal_alignment(HorizontalAlignment::Center),
-                ));
-            }
-        } else {
+        let mut words = Vec::new();
+        if open {
             let name = phone.map_or_else(|| text::status(state.link), |phone| phone.name.as_str());
-            let detail = if phone.is_some() {
-                "Connected · Encrypted".into()
+            let detail = if self.secured() {
+                text::status(state.link).into()
             } else {
                 text::detail(state)
             };
-            rows.push(keyed(
-                "phone",
-                Grid::new()
-                    .columns([GridLength::Auto, GridLength::STAR])
-                    .column_spacing(gap.min(12.0))
-                    .children((
-                        self.avatar(ctx),
-                        parts::down(0.0)
-                            .grid_column(1)
-                            .vertical_alignment(VerticalAlignment::Center)
-                            .children((
-                                parts::strong(name, p.ink)
-                                    .automation_id("phone")
-                                    .automation_live_setting(AutomationLiveSetting::Polite),
-                                parts::small(detail, p.soft)
-                                    .text_wrapping(TextWrapping::Wrap)
-                                    .text_trimming(TextTrimming::CharacterEllipsis),
-                            )),
-                    )),
-            ));
-            if let Some((phone, (ink, level, low, share))) = phone.zip(battery) {
-                let glyph = match phone.network {
-                    PhoneNetwork::Wifi => glyphs::WIFI,
-                    PhoneNetwork::Mobile => glyphs::MOBILE,
-                    _ => glyphs::NETWORK,
-                };
-                rows.push(keyed(
-                    "readings",
-                    Border::new()
-                        .background(p.card)
-                        .border_brush(p.line)
-                        .border_thickness(1.0)
-                        .corner_radius(4.0)
-                        .padding(Thickness::xy(8.0, 4.0))
-                        .content(
-                            Grid::new()
-                                .columns([GridLength::Auto, GridLength::STAR])
-                                .column_spacing(8.0)
-                                .children((
-                                    parts::across(4.0).children((
-                                        self.cell(ink, share),
-                                        parts::mono(level, if low { p.warning } else { p.ink })
-                                            .automation_id("battery"),
-                                        parts::small(text::power(phone.power), p.soft),
-                                    )),
-                                    parts::across(4.0)
-                                        .grid_column(1)
-                                        .horizontal_alignment(HorizontalAlignment::Right)
-                                        .children((
-                                            parts::icon(glyph, 15.0, p.soft),
-                                            parts::small(text::network(phone.network), p.soft),
-                                        )),
-                                )),
-                        ),
-                ));
+            words.extend([
+                keyed(
+                    "name",
+                    parts::strong(name, p.ink)
+                        .automation_id("phone")
+                        .automation_live_setting(AutomationLiveSetting::Polite),
+                ),
+                keyed(
+                    "detail",
+                    parts::caption(detail, p.soft)
+                        .text_wrapping(TextWrapping::Wrap)
+                        .max_lines(2)
+                        .text_trimming(TextTrimming::CharacterEllipsis),
+                ),
+            ]);
+            if let Some(phone) = phone {
+                words.push(keyed("readings", self.readings(phone)));
             }
         }
-        Border::new()
-            .border_brush(p.line)
-            .border_thickness(Thickness::new(0.0, 0.0, 0.0, 1.0))
-            .padding(Thickness::new(0.0, 0.0, 0.0, gap))
-            .content(
+        let content = Grid::new()
+            .columns([GridLength::Auto, GridLength::STAR])
+            .column_spacing(12.0)
+            .margin(if open {
+                Thickness::xy(8.0, 8.0)
+            } else {
+                Thickness::xy(0.0, 4.0)
+            })
+            .is_hit_test_visible(false)
+            .children((
+                self.avatar(),
                 StackPanel::new()
-                    .spacing(if collapsed { 4.0 } else { gap.min(12.0) })
-                    .keyed_children(rows),
-            )
+                    .grid_column(1)
+                    .vertical_alignment(VerticalAlignment::Center)
+                    .keyed_children(words),
+            ));
+        Grid::new()
+            .margin(Thickness::new(4.0, 4.0, 4.0, 8.0))
+            .children((
+                parts::plain_button(Kind::Subtle, true)
+                    .horizontal_alignment(HorizontalAlignment::Stretch)
+                    .vertical_alignment(VerticalAlignment::Stretch)
+                    .automation_id("avatar")
+                    .automation_name("Open settings")
+                    .automation_help_text(summary(state))
+                    .on_click(ctx.message(Message::ToggleSettings))
+                    .tooltip(summary(state)),
+                content,
+            ))
+            .into()
+    }
+
+    fn readings(&self, phone: &PhoneStatus) -> View {
+        let p = &self.p;
+        let low = phone.battery.is_some_and(|level| level <= 20);
+        let charging = matches!(phone.power, PowerState::Charging | PowerState::Full);
+        let ink = match (charging, low) {
+            (true, _) => p.success,
+            (_, true) => p.warning,
+            _ => p.soft,
+        };
+        let level = phone
+            .battery
+            .map_or_else(|| "—".into(), |level| format!("{level}%"));
+        let glyph = match phone.network {
+            PhoneNetwork::Wifi => glyphs::WIFI,
+            PhoneNetwork::Mobile => glyphs::MOBILE,
+            _ => glyphs::NETWORK,
+        };
+        parts::across(4.0)
+            .margin(Thickness::new(0.0, 4.0, 0.0, 0.0))
+            .children((
+                self.cell(ink, f64::from(phone.battery.unwrap_or(0))),
+                parts::caption(level, if low { p.warning } else { p.soft })
+                    .automation_id("battery"),
+                parts::caption(
+                    match phone.power {
+                        PowerState::OnBattery | PowerState::Unknown => String::new(),
+                        power => text::power(power).to_lowercase(),
+                    },
+                    p.soft,
+                ),
+                Border::new().width(4.0),
+                parts::icon(glyph, 12.0, p.soft),
+                parts::caption(text::network(phone.network), p.soft),
+            ))
             .into()
     }
 
@@ -270,55 +249,49 @@ impl Window {
             .into()
     }
 
-    fn places(&self, ctx: &ViewContext<Self>, collapsed: bool) -> View {
+    fn places(&self, ctx: &ViewContext<Self>, open: bool) -> View {
         let pairing = self.state.qr.is_some();
         let badges = self.badges;
         let live = self.state.screen.status == tether_core::ScreenStatus::Live;
         let count = |count: usize| (count > 0).then(|| count.to_string());
         let home = if pairing {
-            (glyphs::PHONE, glyphs::PHONE_FILL, "Pair your phone")
+            (glyphs::PHONE, "Pair your phone")
         } else {
-            (glyphs::BELL, glyphs::BELL_FILL, "Notifications")
+            (glyphs::BELL, "Notifications")
         };
         let mut places = vec![(Section::Home, home, count(badges.unread), "nav-home")];
         if !pairing {
             places.extend([
                 (
                     Section::Calls,
-                    (glyphs::CALL, glyphs::CALL_FILL, "Calls"),
+                    (glyphs::CALL, "Calls"),
                     count(badges.missed),
                     "nav-calls",
                 ),
-                (
-                    Section::Find,
-                    (glyphs::PIN, glyphs::PIN_FILL, "Find phone"),
-                    None,
-                    "nav-find",
-                ),
+                (Section::Find, (glyphs::PIN, "Find phone"), None, "nav-find"),
                 (
                     Section::Screen,
-                    (glyphs::SCREEN, glyphs::SCREEN_FILL, "Screen"),
+                    (glyphs::SCREEN, "Screen"),
                     live.then(|| "Live".into()),
                     "nav-screen",
                 ),
                 (
                     Section::Shared,
-                    (glyphs::SHARE, glyphs::SHARE_FILL, "Links, text and files"),
+                    (glyphs::SHARE, "Links, text and files"),
                     count(badges.shared),
                     "nav-shared",
                 ),
                 (
                     Section::Photos,
-                    (glyphs::PHOTOS, glyphs::PHOTOS_FILL, "Photos"),
+                    (glyphs::PHOTOS, "Photos"),
                     None,
                     "nav-photos",
                 ),
             ]);
         }
         StackPanel::new()
-            .spacing(if self.short() { 2.0 } else { 4.0 })
             .keyed_children(places.into_iter().map(|(section, look, badge, id)| {
-                keyed(id, self.place(ctx, section, look, badge, id, collapsed))
+                keyed(id, self.place(ctx, section, look, badge, id, open))
             }))
             .into()
     }
@@ -327,99 +300,104 @@ impl Window {
         &self,
         ctx: &ViewContext<Self>,
         section: Section,
-        (outline, filled, name): (&str, &str, &str),
+        (glyph, name): (&str, &str),
         badge: Option<String>,
         id: &str,
-        collapsed: bool,
+        open: bool,
     ) -> View {
         let p = &self.p;
         let current = self.section() == section;
-        let glyph = if current {
-            parts::icon(filled, 20.0, p.act)
-        } else {
-            parts::icon(outline, 20.0, p.soft)
-        };
         let bar = Rectangle::new()
-            .width(4.0)
+            .width(3.0)
             .height(16.0)
-            .radius_x(2.0)
-            .radius_y(2.0)
-            .fill(if current { p.act } else { CLEAR })
+            .radius_x(1.5)
+            .radius_y(1.5)
+            .fill(ThemeBrush::Accent)
+            .opacity(if current { 1.0 } else { 0.0 })
             .horizontal_alignment(HorizontalAlignment::Left)
+            .vertical_alignment(VerticalAlignment::Center)
             .is_hit_test_visible(false);
-        let content: View = if collapsed {
-            Grid::new()
-                .children((
-                    bar,
-                    glyph,
-                    badge.as_ref().map_or_else(parts::nothing, |badge| {
-                        self.badge(badge, 10.0)
-                            .horizontal_alignment(HorizontalAlignment::Right)
-                            .vertical_alignment(VerticalAlignment::Top)
-                            .into()
-                    }),
-                ))
-                .into()
-        } else {
+        let content: View = if open {
             Grid::new()
                 .columns([
-                    GridLength::Pixel(12.0),
-                    GridLength::Auto,
+                    GridLength::Pixel(40.0),
                     GridLength::STAR,
                     GridLength::Auto,
                     GridLength::Pixel(12.0),
                 ])
                 .children((
                     bar,
-                    glyph.grid_column(1),
-                    parts::label(name, if current { p.ink } else { p.soft })
-                        .grid_column(2)
-                        .margin(Thickness::xy(12.0, 0.0))
+                    parts::icon(glyph, 16.0, p.ink),
+                    parts::line(name, p.ink)
+                        .grid_column(1)
+                        .margin(Thickness::new(4.0, 0.0, 8.0, 0.0))
                         .vertical_alignment(VerticalAlignment::Center),
                     badge.as_ref().map_or_else(parts::nothing, |badge| {
-                        self.badge(badge, 12.0)
-                            .grid_column(3)
+                        self.badge(badge)
+                            .grid_column(2)
                             .vertical_alignment(VerticalAlignment::Center)
                             .into()
                     }),
                 ))
                 .into()
+        } else {
+            Grid::new()
+                .children((
+                    bar,
+                    parts::icon(glyph, 16.0, p.ink),
+                    badge.as_ref().map_or_else(parts::nothing, |badge| {
+                        if badge.parse::<usize>().is_ok() {
+                            self.badge(badge)
+                        } else {
+                            Border::new()
+                                .width(8.0)
+                                .height(8.0)
+                                .corner_radius(4.0)
+                                .background(ThemeBrush::Accent)
+                        }
+                        .horizontal_alignment(HorizontalAlignment::Right)
+                        .vertical_alignment(VerticalAlignment::Top)
+                        .margin(2.0)
+                        .into()
+                    }),
+                ))
+                .into()
         };
-        let height = if self.short() { 32.0 } else { 36.0 };
-        let button = parts::bare_button(p, Kind::Bare, true)
+        let button = parts::plain_button(Kind::Subtle, true)
             .background(if current { p.sel } else { CLEAR })
-            .height(height)
+            .height(36.0)
+            .margin(Thickness::xy(4.0, 2.0))
             .padding(0.0)
+            .horizontal_alignment(HorizontalAlignment::Stretch)
             .horizontal_content_alignment(HorizontalAlignment::Stretch)
             .vertical_content_alignment(VerticalAlignment::Stretch)
             .automation_id(id)
             .automation_name(name)
             .on_click(ctx.message(Message::Go(section)))
             .content(content);
-        if collapsed {
-            button.width(40.0).tooltip(name)
+        if open {
+            button.into()
         } else {
-            button
-                .horizontal_alignment(HorizontalAlignment::Stretch)
-                .into()
+            button.tooltip(name)
         }
     }
 
-    fn badge(&self, value: &str, size: f64) -> Border {
-        let p = &self.p;
+    fn badge(&self, value: &str) -> Border {
         Border::new()
-            .min_width(size + 8.0)
-            .corner_radius(size / 2.0 + 4.0)
-            .background(p.act)
-            .padding(Thickness::xy(size / 2.0, (size - 10.0) / 2.0 + 1.0))
+            .min_width(16.0)
+            .height(16.0)
+            .corner_radius(8.0)
+            .background(ThemeBrush::Accent)
+            .padding(Thickness::xy(4.0, 0.0))
             .content(
-                parts::small(value, p.on_act)
-                    .font_size(size)
-                    .horizontal_alignment(HorizontalAlignment::Center),
+                parts::caption(value, self.p.on_act)
+                    .font_size(11.0)
+                    .horizontal_alignment(HorizontalAlignment::Center)
+                    .vertical_alignment(VerticalAlignment::Center),
             )
     }
 
-    fn media(&self, ctx: &ViewContext<Self>, collapsed: bool) -> View {
+    fn media(&self, ctx: &ViewContext<Self>, open: bool) -> View {
         let p = &self.p;
         let Some(media) = self
             .state
@@ -446,77 +424,74 @@ impl Window {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
-        let control = |action, glyph, name: &str| -> View {
-            parts::icon_button(p, glyph, 32.0, name, media.actions.contains(&action))
-                .on_click(ctx.message(Message::Media(action)))
-                .content(parts::icon(glyph, 18.0, p.soft))
-                .tooltip(name)
-        };
         let (action, glyph, name) = if media.playing {
             (MediaAction::Pause, glyphs::PAUSE, "Pause")
         } else {
             (MediaAction::Play, glyphs::PLAY, "Play")
         };
-        let size = if self.short() { 32.0 } else { 36.0 };
-        let play = parts::bare_button(p, Kind::Primary, media.actions.contains(&action))
-            .resource_overrides(
-                ResourceOverrides::new()
-                    .set("ControlCornerRadius", CornerRadius::uniform(size / 2.0))
-                    .set("ButtonBorderThemeThickness", Thickness::uniform(0.0))
-                    .set("ButtonBackgroundPointerOver", p.act)
-                    .set("ButtonBackgroundPressed", p.act)
-                    .set("ButtonBackgroundDisabled", p.act),
-            )
-            .width(size)
-            .height(size)
-            .padding(0.0)
-            .horizontal_alignment(HorizontalAlignment::Center)
-            .automation_name(name)
-            .on_click(ctx.message(Message::Media(action)))
-            .content(parts::icon(glyph, 18.0, p.on_act))
-            .tooltip(name);
-        if collapsed {
-            return play;
-        }
-        let (cover_size, title_line, below_line) = if self.short() {
-            (32.0, 16.0, 16.0)
-        } else {
-            (40.0, 20.0, 18.0)
+        let control = |action, glyph, name: &str| {
+            parts::icon_button(glyph, name, media.actions.contains(&action))
+                .on_click(ctx.message(Message::Media(action)))
         };
+        if !open {
+            return control(action, glyph, name)
+                .width(40.0)
+                .height(36.0)
+                .margin(Thickness::xy(4.0, 2.0))
+                .tooltip(format!("{name} {title}"));
+        }
         let cover: View = match text::artwork(media.artwork.as_deref()) {
             Some(png) => Image::new()
                 .source_data(EncodedImage::new(Arc::<[u8]>::from(png)))
                 .stretch(Stretch::UniformToFill)
                 .into(),
-            None => parts::icon(glyphs::MUSIC, 20.0, p.on_blue).into(),
+            None => parts::icon(glyphs::MUSIC, 16.0, p.on_blue).into(),
         };
+        let about = Grid::new()
+            .columns([GridLength::Auto, GridLength::STAR])
+            .column_spacing(12.0)
+            .children((
+                Border::new()
+                    .width(40.0)
+                    .height(40.0)
+                    .corner_radius(4.0)
+                    .background(p.blue)
+                    .content(cover),
+                parts::down(0.0)
+                    .grid_column(1)
+                    .vertical_alignment(VerticalAlignment::Center)
+                    .children((
+                        parts::strong(title, p.ink),
+                        parts::caption(&below, p.soft)
+                            .text_trimming(TextTrimming::CharacterEllipsis),
+                    )),
+            ))
+            .tooltip(format!("{title} · {below}"));
+        let play = parts::plain_button(Kind::Standard, media.actions.contains(&action))
+            .width(48.0)
+            .height(32.0)
+            .padding(0.0)
+            .automation_name(name)
+            .on_click(ctx.message(Message::Media(action)))
+            .content(parts::glyph(glyph, 16.0))
+            .tooltip(name);
+        let spread = [
+            control(MediaAction::VolumeDown, glyphs::VOLUME_DOWN, "Volume down")
+                .tooltip("Volume down"),
+            control(MediaAction::Previous, glyphs::PREVIOUS, "Previous track")
+                .tooltip("Previous track"),
+            play,
+            control(MediaAction::Next, glyphs::SKIP, "Next track").tooltip("Next track"),
+            control(MediaAction::VolumeUp, glyphs::VOLUME_UP, "Volume up").tooltip("Volume up"),
+        ];
         parts::card(p)
-            .padding(if self.short() { 8.0 } else { 12.0 })
+            .corner_radius(8.0)
+            .margin(Thickness::new(8.0, 4.0, 8.0, 8.0))
+            .padding(12.0)
             .automation_name("Phone media")
             .content(
-                parts::down(if self.short() { 4.0 } else { 12.0 }).children((
-                    Grid::new()
-                        .columns([GridLength::Auto, GridLength::STAR])
-                        .column_spacing(12.0)
-                        .children((
-                            Border::new()
-                                .width(cover_size)
-                                .height(cover_size)
-                                .corner_radius(4.0)
-                                .background(p.blue)
-                                .content(cover),
-                            parts::down(0.0)
-                                .grid_column(1)
-                                .vertical_alignment(VerticalAlignment::Center)
-                                .children((
-                                    parts::strong(title, p.ink).line_height(title_line),
-                                    parts::note(&below, p.soft)
-                                        .line_height(below_line)
-                                        .text_wrapping(TextWrapping::NoWrap)
-                                        .text_trimming(TextTrimming::CharacterEllipsis),
-                                )),
-                        ))
-                        .tooltip(format!("{title} · {below}")),
+                parts::down(8.0).children((
+                    about,
                     Grid::new()
                         .columns(std::array::from_fn::<_, 9, _>(|column| {
                             if column % 2 == 0 {
@@ -525,107 +500,20 @@ impl Window {
                                 GridLength::STAR
                             }
                         }))
-                        .children((
-                            control(MediaAction::VolumeDown, glyphs::VOLUME, "Volume down"),
-                            Border::new().grid_column(2).content(control(
-                                MediaAction::Previous,
-                                glyphs::PREVIOUS,
-                                "Previous track",
-                            )),
-                            Border::new().grid_column(4).content(play),
-                            Border::new().grid_column(6).content(control(
-                                MediaAction::Next,
-                                glyphs::SKIP,
-                                "Next track",
-                            )),
-                            Border::new().grid_column(8).content(control(
-                                MediaAction::VolumeUp,
-                                glyphs::VOLUME_UP,
-                                "Volume up",
-                            )),
-                        )),
+                        .children(
+                            spread
+                                .into_iter()
+                                .enumerate()
+                                .map(|(index, view)| {
+                                    Border::new()
+                                        .grid_column(index as i32 * 2)
+                                        .content(view)
+                                        .into()
+                                })
+                                .collect::<Vec<View>>(),
+                        ),
                 )),
             )
-            .into()
-    }
-
-    fn tools(&self, ctx: &ViewContext<Self>, collapsed: bool) -> View {
-        let p = &self.p;
-        let private = self.private();
-        let settings = self.section() == Section::Settings;
-        let tool = |glyph, on: bool, name: &str, id: &str, message| -> View {
-            parts::icon_button(p, glyph, 36.0, name, true)
-                .height(if !self.short() {
-                    36.0
-                } else if collapsed {
-                    30.0
-                } else {
-                    32.0
-                })
-                .background(if on { p.sel } else { CLEAR })
-                .horizontal_alignment(HorizontalAlignment::Center)
-                .automation_id(id)
-                .on_click(ctx.message(message))
-                .content(parts::icon(glyph, 18.0, if on { p.act } else { p.soft }))
-                .tooltip(name)
-        };
-        let buttons = [
-            tool(
-                glyphs::PRIVACY,
-                private,
-                if private {
-                    "Privacy mode is on. Show message previews, caller details and media"
-                } else {
-                    "Privacy mode. Hide message previews, caller details and media"
-                },
-                "privacy",
-                Message::TogglePrivacy,
-            ),
-            tool(
-                glyphs::GEAR,
-                settings,
-                "Settings",
-                "nav-settings",
-                Message::Go(Section::Settings),
-            ),
-            tool(
-                glyphs::SIDEBAR,
-                false,
-                if collapsed {
-                    "Expand sidebar"
-                } else {
-                    "Collapse sidebar"
-                },
-                "collapse",
-                Message::ToggleSidebar,
-            ),
-        ];
-        let content: View = if collapsed {
-            StackPanel::new().children(buttons).into()
-        } else {
-            let [privacy, gear, sidebar] = buttons;
-            Grid::new()
-                .children((
-                    Border::new()
-                        .horizontal_alignment(HorizontalAlignment::Left)
-                        .content(privacy),
-                    gear,
-                    Border::new()
-                        .horizontal_alignment(HorizontalAlignment::Right)
-                        .content(sidebar),
-                ))
-                .into()
-        };
-        Border::new()
-            .border_brush(p.line)
-            .border_thickness(Thickness::new(0.0, 1.0, 0.0, 0.0))
-            .padding(Thickness::new(
-                0.0,
-                if self.short() { 4.0 } else { 8.0 },
-                0.0,
-                0.0,
-            ))
-            .content(content)
             .into()
     }
 }

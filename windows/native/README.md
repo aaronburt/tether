@@ -185,8 +185,8 @@ git fetch origin main
 ```
 
 The script merges changes in `desktop/app/src` into `engine/src` and lists
-changed screen files, which have to be repeated by hand. After a change to the
-fonts or symbols, run `app/build-fonts.py`.
+changed screen files, which have to be repeated by hand. The app uses the fonts
+and symbols that come with Windows, so there are none to build.
 
 ## Checks and releases
 

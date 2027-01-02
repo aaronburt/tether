@@ -17,7 +17,8 @@ use crate::{
     window::{Message, Window},
 };
 
-const PANEL: f64 = 288.0;
+const PANEL: f64 = 280.0;
+const INSET: f64 = 12.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Finding {
@@ -158,7 +159,7 @@ impl Window {
         Border::new()
             .width(width)
             .height(height)
-            .background(p.hover)
+            .background(p.bg)
             .capture_pointer_on_press(true)
             .automation_id("map")
             .automation_name("Map showing where the phone is")
@@ -193,65 +194,38 @@ impl Window {
             .into()
     }
 
-    fn finder_panel(&self, ctx: &ViewContext<Self>) -> View {
+    fn finder_panel(&self) -> View {
         let p = &self.p;
         let find = &self.state.find;
         let linked = self.secured();
         let (title, body) = text::find(find, linked, clock::now());
-        let note = text::ring(find, linked);
-        let action = |kind, name: &str, id: &str, enabled, act| -> View {
-            parts::button(p, kind, name, enabled)
-                .horizontal_alignment(HorizontalAlignment::Stretch)
-                .automation_id(id)
-                .on_click(ctx.message(Message::Find(act)))
-                .into()
+        let note = if find.ringing {
+            ""
+        } else {
+            text::ring(find, linked)
         };
-        parts::card(p)
-            .width(PANEL)
-            .margin(self.side())
-            .padding(16.0)
+        parts::flyout(p)
+            .max_width(PANEL)
+            .margin(INSET)
+            .padding(Thickness::xy(16.0, 12.0))
             .horizontal_alignment(HorizontalAlignment::Left)
-            .vertical_alignment(VerticalAlignment::Top)
+            .vertical_alignment(VerticalAlignment::Bottom)
             .content(
-                parts::down(8.0).children(parts::shown([
+                parts::down(0.0).children(parts::shown([
                     Some(parts::strong(title, p.ink).into()),
                     Some(
-                        parts::note(body, p.soft)
-                            .margin(Thickness::new(0.0, 0.0, 0.0, 4.0))
+                        parts::caption(body, p.soft)
+                            .text_wrapping(TextWrapping::Wrap)
                             .automation_id("find-text")
                             .automation_live_setting(AutomationLiveSetting::Polite)
                             .into(),
                     ),
-                    Some(action(
-                        Kind::Primary,
-                        if find.ringing {
-                            "Stop ringing"
-                        } else {
-                            "Ring phone"
-                        },
-                        "ring",
-                        linked && (find.can_ring || find.ringing),
-                        Finding::Ring,
-                    )),
-                    Some(action(
-                        Kind::Quiet,
-                        if find.locating {
-                            "Locating"
-                        } else {
-                            "Update location"
-                        },
-                        "locate",
-                        linked && find.can_locate && !find.locating,
-                        Finding::Locate,
-                    )),
-                    Some(action(
-                        Kind::Quiet,
-                        "Centre to device",
-                        "center",
-                        find.fix.is_some(),
-                        Finding::Center,
-                    )),
-                    (!note.is_empty()).then(|| parts::note(note, p.soft).into()),
+                    (!note.is_empty()).then(|| {
+                        parts::caption(note, p.soft)
+                            .text_wrapping(TextWrapping::Wrap)
+                            .margin(Thickness::new(0.0, 4.0, 0.0, 0.0))
+                            .into()
+                    }),
                 ])),
             )
             .into()
@@ -259,45 +233,86 @@ impl Window {
 
     pub fn finding(&self, ctx: &ViewContext<Self>) -> View {
         let p = &self.p;
-        let known = self.state.find.fix.is_some();
+        let find = &self.state.find;
+        let linked = self.secured();
+        let known = find.fix.is_some();
         let size = self.stage(0.0);
-        let zoom = |glyph, name: &str, id: &str, step| -> View {
-            parts::icon_button(p, glyph, 36.0, name, true)
+        let tool = |glyph, name: &str, id: &str, act| -> View {
+            parts::icon_button(glyph, name, true)
                 .automation_id(id)
-                .on_click(ctx.message(Message::Find(Finding::Zoom(step))))
+                .on_click(ctx.message(Message::Find(act)))
                 .tooltip(name)
         };
-        let stage = Grid::new().grid_row(1).children((
+        let tools = parts::when(known, || {
+            parts::flyout(p)
+                .margin(INSET)
+                .padding(2.0)
+                .horizontal_alignment(HorizontalAlignment::Right)
+                .vertical_alignment(VerticalAlignment::Top)
+                .content(parts::down(0.0).children((
+                    tool(glyphs::ADD, "Zoom in", "zoom-in", Finding::Zoom(1)),
+                    tool(glyphs::MINUS, "Zoom out", "zoom-out", Finding::Zoom(-1)),
+                    tool(
+                        glyphs::LOCATION,
+                        "Centre to device",
+                        "center",
+                        Finding::Center,
+                    ),
+                )))
+                .into()
+        });
+        let credit = parts::when(known, || {
+            Border::new()
+                .background(p.flyout)
+                .corner_radius(CornerRadius::new(4.0, 0.0, 8.0, 0.0))
+                .padding(Thickness::xy(8.0, 2.0))
+                .horizontal_alignment(HorizontalAlignment::Right)
+                .vertical_alignment(VerticalAlignment::Bottom)
+                .content(parts::caption(
+                    "© OpenStreetMap contributors (openstreetmap.org/copyright)",
+                    p.soft,
+                ))
+                .into()
+        });
+        let map = Grid::new().children((
             self.clip(self.map(ctx, size)),
-            self.finder_panel(ctx),
-            parts::when(known, || {
-                parts::card(p)
-                    .margin(self.side())
-                    .horizontal_alignment(HorizontalAlignment::Right)
-                    .vertical_alignment(VerticalAlignment::Top)
-                    .content(parts::down(0.0).children((
-                        zoom(glyphs::PLUS, "Zoom in", "zoom-in", 1),
-                        zoom(glyphs::MINUS, "Zoom out", "zoom-out", -1),
-                    )))
-                    .into()
-            }),
-            parts::when(known, || {
-                parts::card(p)
-                    .corner_radius(4.0)
-                    .margin(12.0)
-                    .padding(Thickness::xy(8.0, 4.0))
-                    .horizontal_alignment(HorizontalAlignment::Right)
-                    .vertical_alignment(VerticalAlignment::Bottom)
-                    .content(parts::small(
-                        "© OpenStreetMap contributors (openstreetmap.org/copyright)",
-                        p.soft,
-                    ))
-                    .into()
-            }),
+            self.finder_panel(),
+            tools,
+            credit,
         ));
-        Grid::new()
-            .rows([GridLength::Auto, GridLength::STAR])
-            .children((self.header(glyphs::PIN, "Find phone", Vec::new()), stage))
-            .into()
+        let action = |kind, name: &str, id: &str, enabled, act| -> View {
+            parts::button(kind, name, enabled)
+                .automation_id(id)
+                .on_click(ctx.message(Message::Find(act)))
+                .into()
+        };
+        let header = self.header(
+            "Find phone",
+            vec![
+                action(
+                    Kind::Standard,
+                    if find.locating {
+                        "Locating"
+                    } else {
+                        "Update location"
+                    },
+                    "locate",
+                    linked && find.can_locate && !find.locating,
+                    Finding::Locate,
+                ),
+                action(
+                    Kind::Accent,
+                    if find.ringing {
+                        "Stop ringing"
+                    } else {
+                        "Ring phone"
+                    },
+                    "ring",
+                    linked && (find.can_ring || find.ringing),
+                    Finding::Ring,
+                ),
+            ],
+        );
+        self.sheet(header, parts::nothing(), self.framed(map.into()))
     }
 }

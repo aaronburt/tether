@@ -23,8 +23,35 @@ const DELAYS: [(u8, &str); 6] = [
     (30, "30 minutes"),
 ];
 
+const WIDEST: f64 = 1000.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fold {
+    Relay,
+    Battery,
+    Apps,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Folds {
+    relay: bool,
+    battery: bool,
+    apps: bool,
+}
+
+impl Default for Folds {
+    fn default() -> Self {
+        Self {
+            relay: true,
+            battery: true,
+            apps: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Setting {
+    Fold(Fold, bool),
     Mute(bool),
     Alerts(AlertSettings),
     Dnd(bool),
@@ -60,6 +87,14 @@ pub enum Updating {
 impl Window {
     pub fn set(&mut self, setting: Setting, context: &ComponentContext<Self>) {
         match setting {
+            Setting::Fold(fold, open) => {
+                let folds = &mut self.folds;
+                match fold {
+                    Fold::Relay => folds.relay = open,
+                    Fold::Battery => folds.battery = open,
+                    Fold::Apps => folds.apps = open,
+                }
+            }
             Setting::Mute(muted) => {
                 let done = engine::set_muted(self.app(), muted);
                 self.run(done);
@@ -179,14 +214,24 @@ impl Window {
             }))
     }
 
-    fn line(&self, glyph: &str, words: Vec<View>, control: View) -> Grid {
+    fn line(&self, glyph: &str, name: &str, note: &str, control: View) -> Grid {
+        self.line_of(
+            glyph,
+            vec![parts::text(name, self.p.ink).into(), self.note(note).into()],
+            control,
+        )
+    }
+
+    fn line_of(&self, glyph: &str, words: Vec<View>, control: View) -> Grid {
         Grid::new()
-            .columns([GridLength::Auto, GridLength::STAR, GridLength::Auto])
+            .min_height(68.0)
+            .columns([GridLength::Pixel(20.0), GridLength::STAR, GridLength::Auto])
             .column_spacing(16.0)
             .children((
-                parts::icon(glyph, 20.0, self.p.soft),
+                parts::icon(glyph, 20.0, self.p.ink),
                 parts::down(0.0)
                     .grid_column(1)
+                    .margin(Thickness::xy(0.0, 12.0))
                     .vertical_alignment(VerticalAlignment::Center)
                     .children(words),
                 Border::new()
@@ -196,10 +241,66 @@ impl Window {
             ))
     }
 
-    fn row(&self, glyph: &str, words: Vec<View>, control: View) -> View {
+    fn note(&self, value: &str) -> TextBlock {
+        parts::caption(value, self.p.soft).text_wrapping(TextWrapping::Wrap)
+    }
+
+    fn row(&self, line: Grid) -> View {
         parts::card(&self.p)
-            .padding(Thickness::xy(16.0, 14.0))
-            .content(self.line(glyph, words, control))
+            .padding(Thickness::xy(16.0, 0.0))
+            .content(line)
+            .into()
+    }
+
+    fn fold(
+        &self,
+        ctx: &ViewContext<Self>,
+        fold: Fold,
+        name: &str,
+        open: bool,
+        header: Grid,
+        rows: Vec<View>,
+    ) -> View {
+        let p = &self.p;
+        let rows: Vec<View> = rows
+            .into_iter()
+            .map(|row| {
+                Border::new()
+                    .border_brush(p.divider)
+                    .border_thickness(Thickness::new(0.0, 1.0, 0.0, 0.0))
+                    .padding(Thickness::new(52.0, 0.0, 16.0, 0.0))
+                    .content(row)
+                    .into()
+            })
+            .collect();
+        Expander::new()
+            .is_expanded(open)
+            .horizontal_alignment(HorizontalAlignment::Stretch)
+            .horizontal_content_alignment(HorizontalAlignment::Stretch)
+            .automation_name(name)
+            .on_is_expanded_changed(
+                ctx.callback(move |open| Message::Setting(Setting::Fold(fold, open))),
+            )
+            .header(header)
+            .content(parts::down(0.0).margin(-16.0).children(rows))
+            .into()
+    }
+
+    fn inside(&self, words: impl Into<View>, control: impl Into<View>) -> View {
+        Grid::new()
+            .min_height(44.0)
+            .columns([GridLength::STAR, GridLength::Auto])
+            .column_spacing(16.0)
+            .children((
+                Border::new()
+                    .margin(Thickness::xy(0.0, 8.0))
+                    .vertical_alignment(VerticalAlignment::Center)
+                    .content(words),
+                Border::new()
+                    .grid_column(1)
+                    .vertical_alignment(VerticalAlignment::Center)
+                    .content(control),
+            ))
             .into()
     }
 
@@ -212,61 +313,64 @@ impl Window {
         enabled: bool,
         message: fn(bool) -> Setting,
     ) -> View {
-        ToggleSwitch::new()
-            .is_on(on)
-            .is_enabled(enabled)
-            .min_width(0.0)
-            .width(40.0)
-            .on_content(parts::nothing())
-            .off_content(parts::nothing())
-            .automation_id(id)
-            .automation_name(name)
-            .on_toggled(ctx.callback(move |on| Message::Setting(message(on))))
+        parts::across(12.0)
+            .children((
+                parts::words(if on { "On" } else { "Off" }),
+                ToggleSwitch::new()
+                    .is_on(on)
+                    .is_enabled(enabled)
+                    .min_width(0.0)
+                    .width(40.0)
+                    .on_content(parts::nothing())
+                    .off_content(parts::nothing())
+                    .automation_id(id)
+                    .automation_name(name)
+                    .on_toggled(ctx.callback(move |on| Message::Setting(message(on)))),
+            ))
             .into()
     }
 
     fn group(&self, name: &str, rows: Vec<View>) -> View {
-        parts::down(8.0)
+        parts::down(4.0)
             .children((
-                parts::strong(name, self.p.ink)
-                    .automation_heading_level(AutomationHeadingLevel::Level2),
+                parts::section(name, &self.p).margin(Thickness::new(0.0, 0.0, 0.0, 4.0)),
                 parts::down(4.0).children(rows),
             ))
             .into()
     }
 
-    fn relay_card(&self, ctx: &ViewContext<Self>) -> View {
+    fn phone_row(&self, ctx: &ViewContext<Self>) -> View {
+        let state = &self.state;
+        let working = self.leaving == Leaving::Working;
+        let (name, note) = if state.paired {
+            (
+                state
+                    .phone_status
+                    .as_ref()
+                    .map_or("Your phone", |phone| phone.name.as_str()),
+                "Paired with this PC. Unpair to stop receiving its notifications.",
+            )
+        } else {
+            (
+                "No phone paired yet",
+                "Unpair to start again with a new setup key.",
+            )
+        };
+        let unpair = parts::button(
+            Kind::Standard,
+            if working { "Unpairing" } else { "Unpair" },
+            !working,
+        )
+        .automation_id("unpair")
+        .on_click(ctx.message(Message::Setting(Setting::AskUnpair)));
+        self.row(self.line(glyphs::PHONE, name, note, unpair.into()))
+    }
+
+    fn relay_rows(&self, ctx: &ViewContext<Self>) -> View {
         let p = &self.p;
         let state = &self.state;
         let relay = state.relay.as_deref().unwrap_or_default();
-        let detail = text::detail(state);
-        let heading = Grid::new()
-            .columns([GridLength::STAR, GridLength::Auto])
-            .column_spacing(12.0)
-            .children((
-                parts::strong(text::relay(state.link), p.ink),
-                Border::new()
-                    .grid_column(1)
-                    .content(parts::when(!detail.is_empty(), || {
-                        parts::pill(&detail, p.sel, p.soft).into()
-                    })),
-            ));
-        let words = vec![
-            heading.into(),
-            parts::mono(relay, p.ink)
-                .is_text_selection_enabled(true)
-                .into(),
-            parts::when(relay.to_lowercase().starts_with("ws://"), || {
-                parts::note("This relay uses ws://, which sends your channel token unencrypted. Use wss:// outside a trusted LAN. Notifications and calls stay encrypted by Noise.", p.warning).into()
-            }),
-            parts::note(
-                "To use a different relay, unpair and paste a setup key from it.",
-                p.soft,
-            )
-            .into(),
-        ];
-        let secured = self.secured();
-        let uptime = state.uptime_ms.filter(|_| secured).map(|shown| {
+        let uptime = state.uptime_ms.filter(|_| self.secured()).map(|shown| {
             let length = text::duration((shown + self.read_at.elapsed().as_millis() as u64) / 1000);
             if length.is_empty() {
                 "0:00".to_owned()
@@ -278,325 +382,305 @@ impl Window {
             || "None yet".to_owned(),
             |time| clock::when(time as i64, clock::now()),
         );
-        let reading = |column, name: &str, value: String| {
-            parts::down(4.0)
-                .grid_column(column)
-                .children((parts::small(name, p.soft), parts::heading(value, p.ink)))
+        let reading = |name: &str, value: String| {
+            self.inside(parts::text(name, p.ink), parts::text(value, p.soft))
         };
         let (access, warn) = text::access(state);
         let missing = text::unavailable(state);
-        let check = "Check notification access";
-        let rule = || {
-            Border::new()
-                .border_brush(p.line)
-                .border_thickness(Thickness::new(0.0, 1.0, 0.0, 0.0))
-        };
-        parts::card(p)
-            .content(
-                parts::down(0.0).children((
-                    Border::new()
-                        .padding(Thickness::xy(16.0, 14.0))
-                        .content(self.line(glyphs::HUB, words, parts::nothing())),
-                    rule().padding(Thickness::xy(16.0, 14.0)).content(
-                        parts::down(12.0).children((
-                            Grid::new()
-                                .columns([GridLength::STAR, GridLength::STAR, GridLength::STAR])
-                                .column_spacing(16.0)
-                                .children((
-                                    reading(
-                                        0,
-                                        "Relay latency",
-                                        text::latency(state.relay_latency_ms),
-                                    ),
-                                    reading(1, "Link uptime", uptime.unwrap_or_else(|| "—".into())),
-                                    reading(2, "Last sync", last),
-                                )),
-                            rule().padding(Thickness::new(0.0, 8.0, 0.0, 0.0)).content(
-                                Grid::new()
-                                    .columns([GridLength::STAR, GridLength::Auto])
-                                    .column_spacing(12.0)
-                                    .children((
-                                        parts::down(0.0)
-                                            .vertical_alignment(VerticalAlignment::Center)
-                                            .children((
-                                                parts::note(
-                                                    access,
-                                                    if warn { p.warning } else { p.soft },
-                                                )
-                                                .automation_live_setting(
-                                                    AutomationLiveSetting::Polite,
-                                                ),
-                                                parts::when(!missing.is_empty(), || {
-                                                    parts::note(&missing, p.soft).into()
-                                                }),
-                                            )),
-                                        Border::new().grid_column(1).content(
-                                            parts::icon_button(
-                                                p,
-                                                glyphs::REFRESH,
-                                                36.0,
-                                                check,
-                                                text::can_refresh(state),
-                                            )
-                                            .on_click(ctx.message(Message::Refresh))
-                                            .tooltip("Refresh notifications to check access"),
-                                        ),
-                                    )),
-                            ),
-                        )),
-                    ),
+        let check = parts::icon_button(
+            glyphs::REFRESH,
+            "Check notification access",
+            text::can_refresh(state),
+        )
+        .on_click(ctx.message(Message::Refresh))
+        .tooltip("Refresh notifications to check access");
+        let access = parts::down(0.0).children(parts::shown([
+            Some(parts::text("Notification access", p.ink).into()),
+            Some(
+                parts::caption(access, if warn { p.warning } else { p.soft })
+                    .text_wrapping(TextWrapping::Wrap)
+                    .automation_live_setting(AutomationLiveSetting::Polite)
+                    .into(),
+            ),
+            (!missing.is_empty()).then(|| self.note(&missing).into()),
+        ]));
+        let open = relay.to_lowercase().starts_with("ws://").then(|| {
+            let warning = parts::text("This relay uses ws://, which sends your channel token unencrypted. Use wss:// outside a trusted LAN. Notifications and calls stay encrypted by Noise.", p.warning);
+            self.inside(warning, parts::nothing())
+        });
+        let header = self.line_of(
+            glyphs::HUB,
+            vec![
+                parts::text(text::relay(state.link), p.ink).into(),
+                self.note(relay).is_text_selection_enabled(true).into(),
+            ],
+            parts::caption(text::detail(state), p.soft).into(),
+        );
+        self.fold(
+            ctx,
+            Fold::Relay,
+            "Relay",
+            self.folds.relay,
+            header,
+            parts::shown([
+                open,
+                Some(reading(
+                    "Relay latency",
+                    text::latency(state.relay_latency_ms),
                 )),
-            )
-            .into()
+                Some(reading("Link uptime", uptime.unwrap_or_else(|| "—".into()))),
+                Some(reading("Last sync", last)),
+                Some(self.inside(access, check)),
+                Some(self.inside(
+                    self.note("To use a different relay, unpair and paste a setup key from it."),
+                    parts::nothing(),
+                )),
+            ]),
+        )
+    }
+
+    fn battery_rows(&self, ctx: &ViewContext<Self>) -> View {
+        let alerts = self.state.preferences.alerts;
+        let tick = |level: &str, when: &str, on: bool, change: fn(&mut AlertSettings, bool)| {
+            CheckBox::new()
+                .is_checked(Some(on))
+                .min_width(0.0)
+                .min_height(44.0)
+                .automation_name(format!("Battery alert at {level}"))
+                .on_is_checked_changed(ctx.callback(move |checked: Option<bool>| {
+                    let mut next = alerts;
+                    change(&mut next, checked == Some(true));
+                    Message::Setting(Setting::Alerts(next))
+                }))
+                .content(parts::words(&format!("At {level} when {when}")))
+                .into()
+        };
+        let chosen: Vec<&str> = [
+            (alerts.low, "15%"),
+            (alerts.charged, "80%"),
+            (alerts.full, "100%"),
+        ]
+        .into_iter()
+        .filter_map(|(on, level)| on.then_some(level))
+        .collect();
+        let chosen = if chosen.is_empty() {
+            "Off".to_owned()
+        } else {
+            chosen.join(", ")
+        };
+        self.fold(
+            ctx,
+            Fold::Battery,
+            "Battery alerts",
+            self.folds.battery,
+            self.line(
+                glyphs::BATTERY,
+                "Battery alerts",
+                "Get a pop-up when the phone is low or has charged.",
+                parts::caption(chosen, self.p.soft).into(),
+            ),
+            vec![
+                tick("15%", "low", alerts.low, |alerts, on| alerts.low = on),
+                tick("80%", "charging", alerts.charged, |alerts, on| {
+                    alerts.charged = on;
+                }),
+                tick("100%", "charging", alerts.full, |alerts, on| {
+                    alerts.full = on;
+                }),
+            ],
+        )
     }
 
     fn alert_rows(&self, ctx: &ViewContext<Self>) -> Vec<View> {
         let p = &self.p;
         let state = &self.state;
         let alerts = state.preferences.alerts;
-        let tick = |name: &str, on: bool, change: fn(&mut AlertSettings, bool)| -> View {
-            CheckBox::new()
-                .is_checked(Some(on))
-                .min_width(0.0)
-                .automation_name(format!("Battery alert at {name}"))
-                .on_is_checked_changed(ctx.callback(move |checked: Option<bool>| {
-                    let mut next = alerts;
-                    change(&mut next, checked == Some(true));
-                    Message::Setting(Setting::Alerts(next))
-                }))
-                .content(parts::mono(name, p.ink))
-                .into()
-        };
         let delay = DELAYS
             .iter()
             .position(|(minutes, _)| *minutes == alerts.disconnect_minutes)
             .unwrap_or(0);
+        let mute = self.switch(
+            ctx,
+            "Mute pop-ups",
+            "mute-popups",
+            state.preferences.muted,
+            true,
+            Setting::Mute,
+        );
+        let mut notes = vec![
+            parts::text("Mute pop-ups", p.ink).into(),
+            self.note("Notifications still appear in the list, without Windows pop-ups.")
+                .into(),
+        ];
+        if state.paused {
+            notes.push(
+                self.note("Pop-ups are temporarily muted from the tray.")
+                    .into(),
+            );
+        }
+        if state.preferences.muted || state.paused {
+            notes.push(
+                self.note("Phone alerts are paused while pop-ups are muted.")
+                    .into(),
+            );
+        }
+        let wait = ComboBox::new()
+            .min_width(130.0)
+            .automation_id("disconnect-delay")
+            .automation_name("Phone disconnected")
+            .items_source(DELAYS.map(|(_, name)| name.to_owned()).to_vec())
+            .selected_index(delay)
+            .on_selection_changed(ctx.callback(move |index: Option<usize>| {
+                let (minutes, _) = DELAYS[index.unwrap_or(0).min(DELAYS.len() - 1)];
+                Message::Setting(Setting::Alerts(AlertSettings {
+                    disconnect_minutes: minutes,
+                    ..alerts
+                }))
+            }));
         vec![
-            self.row(
-                glyphs::BELL_OFF,
-                vec![
-                    parts::strong("Mute pop-ups", p.ink).into(),
-                    parts::when(state.paused, || {
-                        parts::note("Pop-ups are temporarily muted from the tray.", p.soft).into()
-                    }),
-                    parts::note(
-                        "Notifications still appear in the list, without Windows toast pop-ups.",
-                        p.soft,
-                    )
-                    .into(),
-                ],
-                self.switch(
-                    ctx,
-                    "Mute pop-ups",
-                    "mute-popups",
-                    state.preferences.muted,
-                    true,
-                    Setting::Mute,
-                ),
-            ),
-            self.row(
-                glyphs::BATTERY,
-                vec![
-                    parts::strong("Battery alerts", p.ink).into(),
-                    parts::note(
-                        "Get a pop-up at 15% when low or at 80% and 100% when charging.",
-                        p.soft,
-                    )
-                    .into(),
-                ],
-                parts::across(16.0)
-                    .children((
-                        tick("15%", alerts.low, |alerts, on| alerts.low = on),
-                        tick("80%", alerts.charged, |alerts, on| alerts.charged = on),
-                        tick("100%", alerts.full, |alerts, on| alerts.full = on),
-                    ))
-                    .into(),
-            ),
-            self.row(
+            self.row(self.line_of(glyphs::BELL_OFF, notes, mute)),
+            self.battery_rows(ctx),
+            self.row(self.line(
                 glyphs::UNLINKED,
-                vec![
-                    parts::strong("Phone disconnected", p.ink).into(),
-                    parts::note(
-                        "Get a pop-up if the phone stays disconnected for this long.",
-                        p.soft,
-                    )
-                    .into(),
-                ],
-                ComboBox::new()
-                    .min_width(130.0)
-                    .height(36.0)
-                    .automation_id("disconnect-delay")
-                    .automation_name("Phone disconnected")
-                    .items_source(DELAYS.map(|(_, name)| name.to_owned()).to_vec())
-                    .selected_index(delay)
-                    .on_selection_changed(ctx.callback(move |index: Option<usize>| {
-                        let (minutes, _) = DELAYS[index.unwrap_or(0).min(DELAYS.len() - 1)];
-                        Message::Setting(Setting::Alerts(AlertSettings {
-                            disconnect_minutes: minutes,
-                            ..alerts
-                        }))
-                    }))
-                    .into(),
-            ),
-            parts::when(state.preferences.muted || state.paused, || {
-                parts::note("Phone alerts are paused while pop-ups are muted.", p.soft)
-                    .margin(Thickness::new(0.0, 4.0, 0.0, 0.0))
-                    .into()
-            }),
+                "Phone disconnected",
+                "Get a pop-up if the phone stays disconnected for this long.",
+                wait.into(),
+            )),
+            self.app_rows(ctx),
         ]
     }
 
-    fn app_rows(&self, ctx: &ViewContext<Self>) -> Vec<View> {
+    fn app_rows(&self, ctx: &ViewContext<Self>) -> View {
         let p = &self.p;
-        let mut rows = vec![self.row(
-            glyphs::APPS,
-            vec![parts::note("Right-click a notification to mute or hide it here. Apps with the same name share a setting.", p.soft).into()],
-            parts::nothing(),
-        )];
-        rows.extend(self.state.preferences.apps.iter().map(|(app, rule)| {
-            let note = match rule {
-                AppRule::Mute => "Pop-ups muted",
-                AppRule::Hide => "Hidden",
-            };
-            parts::card(p)
-                .padding(Thickness::xy(16.0, 14.0))
-                .content(
-                    Grid::new()
-                        .columns([GridLength::STAR, GridLength::Auto])
-                        .column_spacing(16.0)
-                        .children((
-                            parts::down(0.0)
-                                .children((parts::strong(app, p.ink), parts::note(note, p.soft))),
-                            parts::button(p, Kind::Quiet, "Restore", true)
-                                .grid_column(1)
-                                .automation_name(format!("Restore {app}"))
-                                .on_click(ctx.message(Message::Rule(app.clone(), None))),
-                        )),
+        let apps = &self.state.preferences.apps;
+        let count = match apps.len() {
+            0 => "None".to_owned(),
+            1 => "1 app".to_owned(),
+            count => format!("{count} apps"),
+        };
+        let mut rows: Vec<View> = apps
+            .iter()
+            .map(|(app, rule)| {
+                let note = match rule {
+                    AppRule::Mute => "Pop-ups muted",
+                    AppRule::Hide => "Hidden",
+                };
+                self.inside(
+                    parts::down(0.0).children((parts::text(app, p.ink), self.note(note))),
+                    parts::button(Kind::Standard, "Restore", true)
+                        .automation_name(format!("Restore {app}"))
+                        .on_click(ctx.message(Message::Rule(app.clone(), None))),
                 )
-                .into()
-        }));
-        rows
+            })
+            .collect();
+        rows.push(self.inside(
+            self.note("Apps with the same name share a setting."),
+            parts::nothing(),
+        ));
+        self.fold(
+            ctx,
+            Fold::Apps,
+            "Muted and hidden apps",
+            self.folds.apps,
+            self.line(
+                glyphs::APPS,
+                "Muted and hidden apps",
+                "Right-click a notification to mute or hide its app on this PC.",
+                parts::caption(count, p.soft).into(),
+            ),
+            rows,
+        )
+    }
+
+    fn general_rows(&self, ctx: &ViewContext<Self>) -> Vec<View> {
+        let p = &self.p;
+        let state = &self.state;
+        let dnd = &state.dnd;
+        let quiet = self.switch(
+            ctx,
+            "Do not disturb",
+            "dnd-toggle",
+            dnd.on,
+            self.secured() && dnd.available && (!dnd.on || dnd.can_turn_off),
+            Setting::Dnd,
+        );
+        let startup = self.switch(
+            ctx,
+            "Start with Windows",
+            "autostart",
+            state.autostart,
+            true,
+            Setting::Autostart,
+        );
+        vec![
+            self.row(self.line_of(
+                glyphs::DND,
+                vec![
+                        parts::text("Do not disturb", p.ink).into(),
+                        self.note(text::dnd(state))
+                            .automation_live_setting(AutomationLiveSetting::Polite)
+                            .into(),
+                    ],
+                quiet,
+            )),
+            self.row(self.line(
+                glyphs::POWER,
+                "Start with Windows",
+                "Starts minimized in the tray when you sign in.",
+                startup,
+            )),
+        ]
+    }
+
+    fn about_row(&self, ctx: &ViewContext<Self>) -> View {
+        let status = match (&self.state.update, self.updating) {
+            (Some(version), _) => format!("Version {version} is available."),
+            (None, Updating::Latest) => {
+                "You're up to date. Closing the window leaves Tether in the tray.".into()
+            }
+            _ => "Closing the window leaves Tether in the tray.".into(),
+        };
+        let check = parts::button(
+            Kind::Standard,
+            if self.updating == Updating::Checking {
+                "Checking"
+            } else {
+                "Check for updates"
+            },
+            matches!(self.updating, Updating::Idle | Updating::Latest),
+        )
+        .automation_id("check-updates")
+        .on_click(ctx.message(Message::Setting(Setting::CheckForUpdates)));
+        self.row(self.line_of(
+            glyphs::INFO,
+            vec![
+                    parts::text(self.about(), self.p.ink).into(),
+                    self.note(&status)
+                        .automation_id("update-status")
+                        .automation_live_setting(AutomationLiveSetting::Polite)
+                        .into(),
+                ],
+            check.into(),
+        ))
     }
 
     pub fn settings(&self, ctx: &ViewContext<Self>) -> View {
-        let p = &self.p;
-        let state = &self.state;
-        let working = self.leaving == Leaving::Working;
-        let dnd = &state.dnd;
-        let phone = self.row(
-            glyphs::PHONE,
-            vec![
-                parts::strong(
-                    if state.paired {
-                        "Your phone is paired"
-                    } else {
-                        "No phone paired yet"
-                    },
-                    p.ink,
-                )
-                .into(),
-                parts::note(
-                    if state.paired {
-                        "Unpair to stop receiving its notifications."
-                    } else {
-                        "Unpair to start again with a new setup key."
-                    },
-                    p.soft,
-                )
-                .into(),
-            ],
-            parts::button(
-                p,
-                Kind::Danger,
-                if working { "Unpairing" } else { "Unpair" },
-                !working,
-            )
-            .automation_id("unpair")
-            .on_click(ctx.message(Message::Setting(Setting::AskUnpair)))
-            .into(),
-        );
-        let quiet = self.row(
-            glyphs::DND,
-            vec![
-                parts::strong("Do not disturb", p.ink).into(),
-                parts::note(text::dnd(state), p.soft)
-                    .automation_live_setting(AutomationLiveSetting::Polite)
-                    .into(),
-            ],
-            self.switch(
-                ctx,
-                "Do not disturb",
-                "dnd-toggle",
-                dnd.on,
-                self.secured() && dnd.available && (!dnd.on || dnd.can_turn_off),
-                Setting::Dnd,
-            ),
-        );
-        let startup = self.row(
-            glyphs::POWER,
-            vec![
-                parts::strong("Start with Windows", p.ink).into(),
-                parts::note("Starts minimized in the tray when you sign in.", p.soft).into(),
-            ],
-            self.switch(
-                ctx,
-                "Start with Windows",
-                "autostart",
-                state.autostart,
-                true,
-                Setting::Autostart,
-            ),
-        );
-        let about = self.row(
-            glyphs::INFO,
-            vec![
-                parts::strong(self.about(), p.ink).into(),
-                parts::note(
-                    match (&state.update, self.updating) {
-                        (Some(version), _) => format!("Version {version} is available."),
-                        (None, Updating::Latest) => "You're up to date.".into(),
-                        _ => "Closing the window leaves Tether in the tray.".into(),
-                    },
-                    p.soft,
-                )
-                .automation_id("update-status")
-                .automation_live_setting(AutomationLiveSetting::Polite)
-                .into(),
-            ],
-            parts::button(
-                p,
-                Kind::Primary,
-                if self.updating == Updating::Checking {
-                    "Checking"
-                } else {
-                    "Check for updates"
-                },
-                matches!(self.updating, Updating::Idle | Updating::Latest),
-            )
-            .automation_id("check-updates")
-            .on_click(ctx.message(Message::Setting(Setting::CheckForUpdates)))
-            .into(),
-        );
         let page = parts::down(24.0).automation_id("settings").children(vec![
-            self.group("Phone", vec![phone]),
-            self.group("Relay & connection", vec![self.relay_card(ctx)]),
-            self.group("Pop-ups & phone alerts", self.alert_rows(ctx)),
-            self.group("Apps on this PC", self.app_rows(ctx)),
-            self.group("Do not disturb & startup", vec![quiet, startup]),
-            self.group("About", vec![about]),
+            self.group("Phone", vec![self.phone_row(ctx), self.relay_rows(ctx)]),
+            self.group("Pop-ups and alerts", self.alert_rows(ctx)),
+            self.group("General", self.general_rows(ctx)),
+            self.group("About", vec![self.about_row(ctx)]),
         ]);
-        Grid::new()
-            .rows([GridLength::Auto, GridLength::STAR])
-            .children((
-                self.header(glyphs::GEAR, "Settings", Vec::new()),
-                ScrollViewer::new().grid_row(1).content(
-                    Border::new()
-                        .width(self.sheet_width())
-                        .margin(Thickness::xy(self.side(), 24.0))
-                        .horizontal_alignment(HorizontalAlignment::Left)
-                        .content(page),
-                ),
-            ))
-            .into()
+        self.sheet(
+            self.header("Settings", Vec::new()),
+            parts::nothing(),
+            self.scroll(
+                Border::new()
+                    .width(self.sheet_width().min(WIDEST))
+                    .horizontal_alignment(HorizontalAlignment::Left)
+                    .content(page)
+                    .into(),
+            ),
+        )
     }
 }

@@ -4,7 +4,6 @@ mod bridge;
 mod calls;
 mod desktop;
 mod find;
-#[allow(dead_code)]
 mod glyphs;
 mod inbox;
 mod pairing;

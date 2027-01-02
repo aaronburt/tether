@@ -1,3 +1,5 @@
+const DAY: i64 = 86_400_000;
+
 #[cfg(windows)]
 pub fn when(milliseconds: i64, now: i64) -> String {
     let Some(moment) = local(milliseconds) else {
@@ -11,6 +13,36 @@ pub fn when(milliseconds: i64, now: i64) -> String {
         time
     } else {
         format!("{}, {time}", date(&moment, &day_picture()))
+    }
+}
+
+#[cfg(windows)]
+pub fn at(milliseconds: i64) -> String {
+    local(milliseconds).map_or_else(String::new, |moment| time(&moment))
+}
+
+#[cfg(windows)]
+pub fn day(milliseconds: i64, now: i64) -> String {
+    let Some(moment) = local(milliseconds) else {
+        return String::new();
+    };
+    let is = |other: i64| {
+        local(other).is_some_and(|other| {
+            (other.wYear, other.wMonth, other.wDay) == (moment.wYear, moment.wMonth, moment.wDay)
+        })
+    };
+    if is(now) {
+        return "Today".into();
+    }
+    if is(now - DAY) {
+        return "Yesterday".into();
+    }
+    let this_year = local(now).is_some_and(|now| now.wYear == moment.wYear);
+    let picture = setting(LOCALE_SMONTHDAY);
+    if this_year && !picture.is_empty() {
+        date(&moment, &picture)
+    } else {
+        date(&moment, "d MMMM yyyy")
     }
 }
 
@@ -138,6 +170,20 @@ pub fn when(milliseconds: i64, _: i64) -> String {
 }
 
 #[cfg(not(windows))]
+pub fn at(milliseconds: i64) -> String {
+    when(milliseconds, 0)
+}
+
+#[cfg(not(windows))]
+pub fn day(milliseconds: i64, now: i64) -> String {
+    match now.div_euclid(DAY) - milliseconds.div_euclid(DAY) {
+        0 => "Today".into(),
+        1 => "Yesterday".into(),
+        days => format!("{days} days ago"),
+    }
+}
+
+#[cfg(not(windows))]
 pub fn full(milliseconds: i64) -> String {
     when(milliseconds, 0)
 }
@@ -159,6 +205,16 @@ mod tests {
         assert_eq!(two_digit_hour("HH:mm"), "HH:mm");
         assert_eq!(short_month("MMMM d"), "MMM d");
         assert_eq!(short_month("dd MMMM"), "d MMM");
+    }
+
+    #[test]
+    fn days_near_now_have_names() {
+        let moment = 1_767_096_000_000;
+        assert_eq!(day(moment, moment), "Today");
+        assert_eq!(day(moment, moment + DAY), "Yesterday");
+        let earlier = day(moment, moment + 3 * DAY);
+        assert!(!earlier.is_empty() && earlier != "Today" && earlier != "Yesterday");
+        assert!(when(moment, moment).ends_with(&at(moment)));
     }
 
     #[cfg(windows)]

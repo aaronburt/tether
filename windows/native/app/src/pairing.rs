@@ -3,9 +3,8 @@ use tether_native_engine::Qr;
 use windows_reactor::*;
 
 use crate::{
-    glyphs,
     parts::{self, Kind},
-    theme::{WHITE, hex},
+    theme::WHITE,
     window::{Message, Window},
 };
 
@@ -45,115 +44,108 @@ impl Window {
     pub fn setup(&self, ctx: &ViewContext<Self>) -> View {
         let p = &self.p;
         let ready = !self.connecting && !self.setup_key.trim().is_empty();
-        let card = parts::card(p)
-            .width(448.0)
-            .margin(16.0)
-            .padding(32.0)
+        let label = "Setup key from your relay's page";
+        let form = parts::down(8.0).children((
+            parts::text(label, p.ink),
+            TextBox::new()
+                .text(&self.setup_key)
+                .placeholder_text("Paste it here")
+                .accepts_return(true)
+                .text_wrapping(TextWrapping::Wrap)
+                .is_enabled(!self.connecting)
+                .height(88.0)
+                .automation_id("setup-key")
+                .automation_name(label)
+                .on_text_changed(
+                    ctx.callback(|text: std::rc::Rc<str>| Message::SetupKey(text.to_string())),
+                ),
+        ));
+        let page = parts::down(20.0)
+            .width(400.0)
+            .margin(Thickness::new(24.0, 0.0, 24.0, 48.0))
             .horizontal_alignment(HorizontalAlignment::Center)
             .vertical_alignment(VerticalAlignment::Center)
-            .content(
-                parts::down(8.0).children((
-                    parts::title("Connect this PC to your relay", p.ink)
-                        .horizontal_alignment(HorizontalAlignment::Center)
+            .children((
+                parts::down(4.0).children((
+                    parts::title("Connect to your relay", p.ink)
                         .automation_heading_level(AutomationHeadingLevel::Level1),
                     parts::text(
                         "Your phone's notifications travel through it, encrypted.",
                         p.soft,
-                    )
-                    .text_alignment(TextAlignment::Center),
-                    parts::label("Setup key from your relay's page", p.ink)
-                        .margin(Thickness::new(0.0, 12.0, 0.0, 0.0)),
-                    TextBox::new()
-                        .text(&self.setup_key)
-                        .placeholder_text("Paste it here")
-                        .accepts_return(true)
-                        .text_wrapping(TextWrapping::Wrap)
-                        .is_enabled(!self.connecting)
-                        .height(96.0)
-                        .automation_id("setup-key")
-                        .automation_name("Setup key from your relay's page")
-                        .on_text_changed(ctx.callback(|text: std::rc::Rc<str>| {
-                            Message::SetupKey(text.to_string())
-                        })),
-                    parts::button(
-                        p,
-                        Kind::Primary,
-                        if self.connecting {
-                            "Connecting"
-                        } else {
-                            "Continue"
-                        },
-                        ready,
-                    )
-                    .horizontal_alignment(HorizontalAlignment::Stretch)
-                    .margin(Thickness::new(0.0, 8.0, 0.0, 0.0))
-                    .automation_id("setup-submit")
-                    .on_click(ctx.message(Message::SetUp)),
+                    ),
                 )),
-            );
-        ScrollViewer::new().content(card).into()
+                form,
+                parts::button(
+                    Kind::Accent,
+                    if self.connecting {
+                        "Connecting"
+                    } else {
+                        "Continue"
+                    },
+                    ready,
+                )
+                .min_width(120.0)
+                .horizontal_alignment(HorizontalAlignment::Right)
+                .automation_id("setup-submit")
+                .on_click(ctx.message(Message::SetUp)),
+            ));
+        ScrollViewer::new().content(page).into()
     }
 
     pub fn pairing(&self, qr: &Qr) -> View {
         let p = &self.p;
         let side = (self.size.1 * 0.44).min(256.0);
         let waits = !matches!(self.state.link, "waiting" | "secured");
-        let card = parts::card(p)
-            .padding(Thickness::xy(32.0, 16.0))
-            .margin(16.0)
-            .max_width(480.0)
-            .horizontal_alignment(HorizontalAlignment::Center)
+        let code = parts::card(p)
+            .background(WHITE)
+            .corner_radius(8.0)
+            .padding(16.0)
             .vertical_alignment(VerticalAlignment::Center)
             .content(
-                parts::down(8.0).children(parts::shown([
-                    Some(
-                        Border::new()
-                            .background(WHITE)
-                            .corner_radius(8.0)
-                            .padding(12.0)
-                            .margin(Thickness::new(0.0, 0.0, 0.0, 8.0))
-                            .horizontal_alignment(HorizontalAlignment::Center)
-                            .content(
-                                Image::new()
-                                    .source_svg(self.drawn(qr))
-                                    .stretch(Stretch::Uniform)
-                                    .width(side)
-                                    .height(side)
-                                    .automation_id("qr")
-                                    .automation_name("Pairing code"),
-                            )
-                            .into(),
-                    ),
-                    Some(
-                        parts::heading("Scan this with Tether on your phone", p.ink)
-                            .horizontal_alignment(HorizontalAlignment::Center)
-                            .automation_heading_level(AutomationHeadingLevel::Level2)
-                            .into(),
-                    ),
-                    Some(
-                        parts::text(
-                            "It links this one phone to this PC. Don't share a picture of it.",
-                            p.soft,
-                        )
-                        .text_alignment(TextAlignment::Center)
-                        .into(),
-                    ),
-                    waits.then(|| {
-                        parts::text(
-                            "The code starts working once this PC reaches your relay.",
-                            if p.dark { p.warning } else { hex(0x8a5a00) },
-                        )
-                        .text_alignment(TextAlignment::Center)
-                        .into()
-                    }),
-                ])),
+                Image::new()
+                    .source_svg(self.drawn(qr))
+                    .stretch(Stretch::Uniform)
+                    .width(side)
+                    .height(side)
+                    .automation_id("qr")
+                    .automation_name("Pairing code"),
             );
-        Grid::new()
-            .rows([GridLength::Auto, GridLength::STAR])
-            .children((
-                self.header(glyphs::PHONE, "Pair your phone", Vec::new()),
-                ScrollViewer::new().grid_row(1).content(card),
-            ))
+        let words = parts::down(8.0)
+            .grid_column(1)
+            .vertical_alignment(VerticalAlignment::Center)
+            .children(parts::shown([
+                Some(
+                    parts::title("Pair your phone", p.ink)
+                        .automation_heading_level(AutomationHeadingLevel::Level1)
+                        .into(),
+                ),
+                Some(parts::text("Scan this with Tether on your phone.", p.ink).into()),
+                Some(
+                    parts::text(
+                        "It links this one phone to this PC. Don't share a picture of it.",
+                        p.soft,
+                    )
+                    .into(),
+                ),
+                waits.then(|| {
+                    parts::text(
+                        "The code starts working once this PC reaches your relay.",
+                        p.warning,
+                    )
+                    .into()
+                }),
+            ]));
+        ScrollViewer::new()
+            .content(
+                Grid::new()
+                    .max_width(720.0)
+                    .margin(24.0)
+                    .columns([GridLength::Auto, GridLength::STAR])
+                    .column_spacing(40.0)
+                    .horizontal_alignment(HorizontalAlignment::Center)
+                    .vertical_alignment(VerticalAlignment::Center)
+                    .children((code, words)),
+            )
             .into()
     }
 

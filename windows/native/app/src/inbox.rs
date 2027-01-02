@@ -30,16 +30,12 @@ struct Look {
 }
 
 impl Look {
-    fn image(&self) -> f64 {
-        if self.compact { 24.0 } else { 36.0 }
-    }
-
-    fn gap(&self) -> f64 {
-        if self.compact { 10.0 } else { 12.0 }
-    }
-
-    fn pad(&self) -> f64 {
-        if self.compact { 8.0 } else { 16.0 }
+    fn pad(&self) -> Thickness {
+        if self.compact {
+            Thickness::xy(15.0, 5.0)
+        } else {
+            Thickness::xy(15.0, 11.0)
+        }
     }
 
     fn tell(&self, message: Message) -> Callback<()> {
@@ -74,9 +70,9 @@ impl Look {
         )
     }
 
-    fn more(&self, app: &str, muted: bool, size: f64) -> View {
+    fn more(&self, app: &str, muted: bool) -> View {
         let name = format!("Options for {app}");
-        parts::icon_button(&self.p, glyphs::MORE, size, &name, true)
+        parts::icon_button(glyphs::MORE, &name, true)
             .menu(self.menu(app, muted))
             .tooltip(name)
     }
@@ -96,13 +92,37 @@ struct RowInput {
     icon: Option<Arc<[u8]>>,
     muted: bool,
     grouped: bool,
-    first: bool,
     look: Look,
 }
 
-struct Row {
+#[derive(Clone, Copy, Default)]
+struct Touched {
     over: bool,
     focused: bool,
+}
+
+impl Touched {
+    fn feel(&mut self, touch: Touch) {
+        match touch {
+            Touch::Over(over) => self.over = over,
+            Touch::Focus(focused) => self.focused = focused,
+        }
+    }
+
+    fn shown(self) -> f64 {
+        f64::from(u8::from(self.over || self.focused))
+    }
+}
+
+fn felt<T: Component<Message = Touch>>(part: Border, ctx: &ViewContext<T>) -> Border {
+    part.on_pointer_entered(ctx.callback(|_: PointerEventInfo| Touch::Over(true)))
+        .on_pointer_exited(ctx.callback(|_: PointerEventInfo| Touch::Over(false)))
+        .on_got_focus(ctx.callback(|_: FocusEventInfo| Touch::Focus(true)))
+        .on_lost_focus(ctx.callback(|_: FocusEventInfo| Touch::Focus(false)))
+}
+
+struct Row {
+    touched: Touched,
     field: ElementRef<TextBox>,
 }
 
@@ -117,38 +137,43 @@ impl Row {
         let p = &input.look.p;
         let entry = &input.entry.item.notification;
         let titled = !entry.title.is_empty() && !input.look.private;
-        let time = parts::mono(&input.entry.when, p.soft)
-            .vertical_alignment(VerticalAlignment::Center)
+        let time = parts::caption(&input.entry.when, p.soft)
+            .opacity(1.0 - self.touched.shown())
+            .horizontal_alignment(HorizontalAlignment::Right)
             .automation_help_text(clock::full(entry.time));
-        let name = |name: &str, width: f64| -> View {
-            parts::strong(name, p.ink)
+        let words: View = if titled {
+            parts::strong(&entry.title, p.ink)
                 .is_text_selection_enabled(true)
-                .max_width(width)
-                .into()
-        };
-        if input.grouped {
-            parts::across(8.0)
-                .children(parts::shown([
-                    titled.then(|| name(&entry.title, 420.0)),
-                    Some(time.into()),
-                ]))
                 .into()
         } else {
-            Grid::new()
-                .columns([GridLength::STAR, GridLength::Auto])
-                .column_spacing(8.0)
-                .children((
-                    parts::across(8.0).children(parts::shown([
-                        Some(name(if titled { &entry.title } else { &entry.app }, 360.0)),
-                        titled.then(|| {
-                            parts::pill(&entry.app, p.sel, p.soft)
-                                .vertical_alignment(VerticalAlignment::Center)
-                                .into()
-                        }),
-                    ])),
-                    time.grid_column(1),
-                ))
-                .into()
+            self.body(input).into()
+        };
+        Grid::new()
+            .columns([GridLength::STAR, GridLength::Auto])
+            .column_spacing(12.0)
+            .children((
+                words,
+                Border::new()
+                    .grid_column(1)
+                    .min_width(self.room_for_actions(input))
+                    .margin(Thickness::new(0.0, 3.0, 0.0, 0.0))
+                    .content(time),
+            ))
+            .into()
+    }
+
+    fn body(&self, input: &RowInput) -> TextBlock {
+        let entry = &input.entry.item.notification;
+        parts::text(&entry.text, input.look.p.soft)
+            .is_text_selection_enabled(!input.look.private)
+            .automation_name(&entry.text)
+    }
+
+    fn room_for_actions(&self, input: &RowInput) -> f64 {
+        if input.entry.item.can_reply {
+            100.0
+        } else {
+            64.0
         }
     }
 
@@ -157,7 +182,7 @@ impl Row {
         let p = &look.p;
         let key = &input.entry.item.notification.key;
         if draft.phase == Phase::Sent {
-            return parts::small(
+            return parts::caption(
                 format!("Reply handed to {} on your phone.", draft.app),
                 p.soft,
             )
@@ -207,16 +232,15 @@ impl Row {
                                         .placeholder_text("Reply")
                                         .automation_name(format!("Reply to {to}"))
                                         .is_enabled(!sending)
-                                        .height(36.0)
                                         .on_text_changed(move |text: Rc<str>| {
                                             on.call(Message::EditReply(
                                                 typed.clone(),
                                                 text.to_string(),
                                             ));
                                         }),
-                                    parts::button(
-                                        p,
-                                        Kind::Quiet,
+                                    parts::labelled_button(
+                                        Kind::Accent,
+                                        glyphs::SEND,
                                         if sending { "Sending" } else { "Send" },
                                         ready,
                                     )
@@ -227,7 +251,7 @@ impl Row {
                         .into(),
                 ),
                 (!problem.is_empty()).then(|| {
-                    parts::small(problem, p.warning)
+                    parts::caption(problem, p.warning)
                         .text_wrapping(TextWrapping::Wrap)
                         .automation_live_setting(AutomationLiveSetting::Polite)
                         .into()
@@ -238,60 +262,45 @@ impl Row {
 
     fn code(&self, input: &RowInput, code: &str) -> View {
         let look = &input.look;
-        let p = &look.p;
         let key = input.entry.item.notification.key.clone();
         let caption = if input.entry.copied {
             format!("Copied {code}")
         } else {
             format!("Copy {code}")
         };
-        parts::bare_button(p, Kind::Quiet, true)
-            .height(28.0)
-            .padding(Thickness::xy(12.0, 0.0))
-            .margin(Thickness::new(0.0, 4.0, 0.0, 0.0))
+        parts::labelled_button(Kind::Standard, glyphs::COPY, &caption, true)
+            .margin(Thickness::new(0.0, 8.0, 0.0, 0.0))
             .horizontal_alignment(HorizontalAlignment::Left)
-            .automation_name(&caption)
             .automation_live_setting(AutomationLiveSetting::Polite)
             .on_click(look.tell(Message::CopyCode(key, code.to_owned())))
-            .content(parts::across(8.0).children((
-                parts::icon(glyphs::COPY, 16.0, p.soft),
-                parts::label(&caption, p.ink),
-            )))
             .into()
     }
 
     fn actions(&self, input: &RowInput) -> View {
         let look = &input.look;
-        let p = &look.p;
         let entry = &input.entry.item.notification;
-        let size = if look.compact { 24.0 } else { 32.0 };
         let reply = input.entry.item.can_reply.then(|| {
-            parts::icon_button(p, glyphs::REPLY, size, "Reply", true)
+            parts::icon_button(glyphs::REPLY, "Reply", true)
                 .on_click(look.tell(Message::OpenReply(entry.key.clone())))
                 .tooltip("Reply")
         });
         let name = "Dismiss on PC and phone";
-        Border::new()
-            .background(p.card)
-            .corner_radius(6.0)
-            .padding(2.0)
+        parts::across(0.0)
             .horizontal_alignment(HorizontalAlignment::Right)
             .vertical_alignment(VerticalAlignment::Top)
-            .margin(if look.compact { -6.0 } else { -8.0 })
-            .opacity(if self.over || self.focused { 1.0 } else { 0.0 })
-            .content(
-                parts::across(2.0).children(parts::shown([
-                    reply,
-                    Some(look.more(&entry.app, input.muted, size)),
-                    Some(
-                        parts::icon_button(p, glyphs::CLOSE, size, name, look.can_clear)
-                            .on_click(
-                                look.tell(Message::Dismiss(vec![(entry.key.clone(), entry.time)])),
-                            )
-                            .tooltip(name),
-                    ),
-                ])),
-            )
+            .margin(Thickness::new(0.0, -6.0, -8.0, -6.0))
+            .opacity(self.touched.shown())
+            .children(parts::shown([
+                reply,
+                Some(look.more(&entry.app, input.muted)),
+                Some(
+                    parts::icon_button(glyphs::CLOSE, name, look.can_clear)
+                        .on_click(
+                            look.tell(Message::Dismiss(vec![(entry.key.clone(), entry.time)])),
+                        )
+                        .tooltip(name),
+                ),
+            ]))
             .into()
     }
 }
@@ -302,17 +311,13 @@ impl Component for Row {
 
     fn create(_: &RowInput, _: &ComponentContext<Self>) -> Self {
         Self {
-            over: false,
-            focused: false,
+            touched: Touched::default(),
             field: ElementRef::new(),
         }
     }
 
     fn update(&mut self, touch: Touch, _: &ComponentContext<Self>) {
-        match touch {
-            Touch::Over(over) => self.over = over,
-            Touch::Focus(focused) => self.focused = focused,
-        }
+        self.touched.feel(touch);
     }
 
     fn view(&self, input: &RowInput, ctx: &mut ViewContext<Self>) -> View {
@@ -327,14 +332,19 @@ impl Component for Row {
             }
             None
         });
-        let words = parts::down(if look.compact { 0.0 } else { 4.0 }).children(parts::shown([
+        let titled = !entry.title.is_empty() && !look.private;
+        let words = parts::down(0.0).children(parts::shown([
+            (!input.grouped).then(|| {
+                parts::across(8.0)
+                    .margin(Thickness::new(0.0, 0.0, 0.0, 4.0))
+                    .children((
+                        parts::logo(p, &entry.app, input.icon.as_ref(), 16.0),
+                        parts::caption(&entry.app, p.soft),
+                    ))
+                    .into()
+            }),
             Some(self.meta(input)),
-            Some(
-                parts::text(&entry.text, p.soft)
-                    .is_text_selection_enabled(!look.private)
-                    .automation_name(&entry.text)
-                    .into(),
-            ),
+            titled.then(|| self.body(input).into()),
             input
                 .entry
                 .item
@@ -347,49 +357,8 @@ impl Component for Row {
                 .as_ref()
                 .map(|draft| self.reply(input, draft)),
         ]));
-        let content: View = if input.grouped {
-            words.into()
-        } else {
-            Grid::new()
-                .columns([GridLength::Auto, GridLength::STAR])
-                .column_spacing(look.gap())
-                .children((
-                    parts::logo(p, &entry.app, input.icon.as_ref(), look.image()),
-                    words.grid_column(1),
-                ))
-                .into()
-        };
-        let row = if input.grouped {
-            let gap = if look.compact { 4.0 } else { 12.0 };
-            Border::new()
-                .background(p.card)
-                .border_brush(p.line)
-                .border_thickness(Thickness::new(
-                    0.0,
-                    if input.first { 0.0 } else { 1.0 },
-                    0.0,
-                    0.0,
-                ))
-                .margin(Thickness::new(
-                    0.0,
-                    if input.first { 0.0 } else { gap },
-                    0.0,
-                    0.0,
-                ))
-                .padding(Thickness::new(
-                    0.0,
-                    if input.first { 0.0 } else { gap },
-                    0.0,
-                    0.0,
-                ))
-        } else {
-            parts::card(p).padding(look.pad())
-        };
-        row.on_pointer_entered(ctx.callback(|_: PointerEventInfo| Touch::Over(true)))
-            .on_pointer_exited(ctx.callback(|_: PointerEventInfo| Touch::Over(false)))
-            .on_got_focus(ctx.callback(|_: FocusEventInfo| Touch::Focus(true)))
-            .on_lost_focus(ctx.callback(|_: FocusEventInfo| Touch::Focus(false)))
-            .content(Grid::new().children((content, self.actions(input))))
+        felt(parts::card(p).padding(look.pad()), ctx)
+            .content(Grid::new().children((words, self.actions(input))))
             .menu(look.menu(&entry.app, input.muted))
     }
 }
@@ -403,9 +372,124 @@ struct Group {
     collapsed: bool,
 }
 
-fn group_card(group: &Group, look: &Look) -> View {
-    let p = &look.p;
-    let row = |entry: &Rc<Entry>, grouped: bool, first: bool| {
+#[derive(Clone, PartialEq)]
+struct HeadingInput {
+    group: Group,
+    look: Look,
+}
+
+struct Heading {
+    touched: Touched,
+}
+
+impl Component for Heading {
+    type Input = HeadingInput;
+    type Message = Touch;
+
+    fn create(_: &HeadingInput, _: &ComponentContext<Self>) -> Self {
+        Self {
+            touched: Touched::default(),
+        }
+    }
+
+    fn update(&mut self, touch: Touch, _: &ComponentContext<Self>) {
+        self.touched.feel(touch);
+    }
+
+    fn view(&self, input: &HeadingInput, ctx: &mut ViewContext<Self>) -> View {
+        let HeadingInput { group, look } = input;
+        let p = &look.p;
+        let count = group.entries.len();
+        let clear = group
+            .entries
+            .iter()
+            .map(|entry| {
+                let entry = &entry.item.notification;
+                (entry.key.clone(), entry.time)
+            })
+            .collect();
+        let dismiss = format!("Clear {} on PC and phone", group.app);
+        let fold = parts::plain_button(Kind::Subtle, true)
+            .height(32.0)
+            .padding(Thickness::xy(4.0, 0.0))
+            .margin(Thickness::new(-4.0, 0.0, 0.0, 0.0))
+            .horizontal_alignment(HorizontalAlignment::Left)
+            .automation_name(format!(
+                "{}, {count} {}, {}",
+                group.app,
+                if count == 1 {
+                    "notification"
+                } else {
+                    "notifications"
+                },
+                if group.collapsed {
+                    "collapsed"
+                } else {
+                    "expanded"
+                }
+            ))
+            .on_click(look.tell(Message::ToggleApp(group.app.clone())))
+            .content(
+                parts::across(8.0).children(parts::shown([
+                    Some(parts::middle(parts::logo(
+                        p,
+                        &group.app,
+                        group.icon.as_ref(),
+                        20.0,
+                    ))),
+                    Some(
+                        parts::strong(&group.app, p.ink)
+                            .max_width(360.0)
+                            .vertical_alignment(VerticalAlignment::Center)
+                            .into(),
+                    ),
+                    (count > 1).then(|| {
+                        parts::line(count.to_string(), p.soft)
+                            .vertical_alignment(VerticalAlignment::Center)
+                            .into()
+                    }),
+                    Some(
+                        parts::icon(
+                            if group.collapsed {
+                                glyphs::CHEVRON
+                            } else {
+                                glyphs::CHEVRON_UP
+                            },
+                            10.0,
+                            p.soft,
+                        )
+                        .opacity(if group.collapsed {
+                            1.0
+                        } else {
+                            self.touched.shown()
+                        })
+                        .into(),
+                    ),
+                ])),
+            );
+        let actions = parts::across(0.0)
+            .grid_column(1)
+            .margin(Thickness::new(0.0, 0.0, 8.0, 0.0))
+            .opacity(self.touched.shown())
+            .children((
+                look.more(&group.app, group.muted),
+                parts::icon_button(glyphs::CLOSE, &dismiss, look.can_clear)
+                    .on_click(look.tell(Message::Dismiss(clear)))
+                    .tooltip(dismiss),
+            ));
+        felt(Border::new().background(CLEAR), ctx)
+            .content(
+                Grid::new()
+                    .height(32.0)
+                    .columns([GridLength::STAR, GridLength::Auto])
+                    .children((fold, actions)),
+            )
+            .menu(look.menu(&group.app, group.muted))
+    }
+}
+
+fn group_cards(group: &Group, grouped: bool, look: &Look) -> View {
+    let row = |entry: &Rc<Entry>| {
         component::<Row>(
             entry.item.notification.key.as_str(),
             RowInput {
@@ -413,99 +497,27 @@ fn group_card(group: &Group, look: &Look) -> View {
                 icon: group.icon.clone().filter(|_| !grouped),
                 muted: group.muted,
                 grouped,
-                first,
                 look: look.clone(),
             },
         )
+        .keyed()
     };
-    if let [only] = group.entries.as_slice() {
-        return Border::new().content(row(only, false, true)).into();
-    }
-    let clear = group
+    let heading = grouped.then(|| {
+        component::<Heading>(
+            "heading",
+            HeadingInput {
+                group: group.clone(),
+                look: look.clone(),
+            },
+        )
+        .keyed()
+    });
+    let entries = group
         .entries
         .iter()
-        .map(|entry| {
-            let entry = &entry.item.notification;
-            (entry.key.clone(), entry.time)
-        })
-        .collect();
-    let chevron = Border::new()
-        .width(18.0)
-        .height(18.0)
-        .margin(Thickness::new(-4.0, 0.0, 0.0, 0.0))
-        .content(parts::icon(glyphs::CHEVRON, 18.0, p.soft))
-        .opacity(if group.collapsed { 0.6 } else { 1.0 });
-    let heading = Grid::new()
-        .columns([GridLength::STAR, GridLength::Auto, GridLength::Auto])
-        .column_spacing(4.0)
-        .children((
-            parts::bare_button(p, Kind::Bare, true)
-                .padding(0.0)
-                .horizontal_alignment(HorizontalAlignment::Stretch)
-                .horizontal_content_alignment(HorizontalAlignment::Left)
-                .automation_name(format!(
-                    "{}, {} notifications, {}",
-                    group.app,
-                    group.entries.len(),
-                    if group.collapsed {
-                        "collapsed"
-                    } else {
-                        "expanded"
-                    }
-                ))
-                .on_click(look.tell(Message::ToggleApp(group.app.clone())))
-                .content(
-                    parts::across(look.gap()).children((
-                        parts::logo(p, &group.app, group.icon.as_ref(), look.image()),
-                        parts::strong(&group.app, p.ink)
-                            .max_width(360.0)
-                            .vertical_alignment(VerticalAlignment::Center),
-                        Border::new()
-                            .background(p.sel)
-                            .corner_radius(10.0)
-                            .min_width(20.0)
-                            .margin(Thickness::new(-4.0, 0.0, 0.0, 0.0))
-                            .padding(Thickness::xy(6.0, 2.0))
-                            .vertical_alignment(VerticalAlignment::Center)
-                            .content(
-                                parts::small(group.entries.len().to_string(), p.ink)
-                                    .horizontal_alignment(HorizontalAlignment::Center),
-                            ),
-                        chevron,
-                    )),
-                ),
-            Border::new()
-                .grid_column(1)
-                .content(look.more(&group.app, group.muted, 32.0)),
-            parts::bare_button(p, Kind::Bare, look.can_clear)
-                .grid_column(2)
-                .height(32.0)
-                .padding(Thickness::xy(12.0, 0.0))
-                .on_click(look.tell(Message::Dismiss(clear)))
-                .content(parts::label("Clear group", p.soft))
-                .tooltip("Clear these notifications on PC and phone"),
-        ))
-        .menu(look.menu(&group.app, group.muted));
-    let entries = parts::when(!group.collapsed, || {
-        StackPanel::new()
-            .margin(Thickness::new(
-                look.image() + look.gap(),
-                look.pad(),
-                0.0,
-                0.0,
-            ))
-            .keyed_children(
-                group
-                    .entries
-                    .iter()
-                    .enumerate()
-                    .map(|(index, entry)| row(entry, true, index == 0).keyed()),
-            )
-            .into()
-    });
-    parts::card(p)
-        .padding(look.pad())
-        .content(StackPanel::new().children((heading, entries)))
+        .filter(|_| !group.collapsed || !grouped);
+    parts::down(4.0)
+        .keyed_children(heading.into_iter().chain(entries.map(row)))
         .into()
 }
 
@@ -535,29 +547,25 @@ impl Window {
             let entry = &item.notification;
             (entry.key.clone(), entry.time)
         });
+        let everything = everything.collect();
+        let refresh = "Refresh notifications";
         let header = self.header(
-            glyphs::BELL,
             "Notifications",
             vec![
-                parts::mono(sync, if warn { p.warning } else { p.soft })
+                parts::caption(sync, if warn { p.warning } else { p.soft })
+                    .max_width(if self.narrow() { 96.0 } else { 220.0 })
                     .text_trimming(TextTrimming::CharacterEllipsis)
                     .vertical_alignment(VerticalAlignment::Center)
                     .automation_id("sync")
                     .automation_live_setting(AutomationLiveSetting::Polite)
                     .into(),
-                parts::icon_button(
-                    p,
-                    glyphs::REFRESH,
-                    36.0,
-                    "Refresh notifications",
-                    text::can_refresh(state),
-                )
-                .content(parts::icon(glyphs::REFRESH, 20.0, p.soft))
-                .on_click(ctx.message(Message::Refresh))
-                .tooltip("Refresh notifications"),
+                parts::icon_button(glyphs::REFRESH, refresh, text::can_refresh(state))
+                    .on_click(ctx.message(Message::Refresh))
+                    .tooltip(refresh),
+                self.app_picker(ctx),
+                self.view_menu(ctx, layout.group, layout.compact),
                 parts::button(
-                    p,
-                    Kind::Quiet,
+                    Kind::Standard,
                     if filtered {
                         "Clear results"
                     } else {
@@ -566,7 +574,7 @@ impl Window {
                     state.can_clear && !matches.is_empty(),
                 )
                 .automation_id("clear-all")
-                .on_click(ctx.message(Message::Dismiss(everything.collect())))
+                .on_click(ctx.message(Message::Dismiss(everything)))
                 .tooltip("Clear these notifications on this PC and your phone"),
             ],
         );
@@ -605,7 +613,7 @@ impl Window {
                 p,
                 "No matching notifications",
                 "",
-                parts::button(p, Kind::Quiet, "Clear filters", true)
+                parts::button(Kind::Standard, "Clear filters", true)
                     .horizontal_alignment(HorizontalAlignment::Center)
                     .on_click(ctx.message(Message::ClearFilters))
                     .into(),
@@ -618,80 +626,29 @@ impl Window {
                 parts::nothing(),
             )
         } else {
-            let side = self.side();
-            let gap = if layout.compact { 4.0 } else { 12.0 };
-            ScrollViewer::new()
-                .content(
-                    StackPanel::new()
-                        .spacing(gap)
-                        .width(self.sheet_width())
-                        .horizontal_alignment(HorizontalAlignment::Left)
-                        .margin(Thickness::new(side, 4.0, side, 24.0))
-                        .automation_name("Notifications")
-                        .automation_id("notifications")
-                        .keyed_children(groups.iter().map(|group| {
-                            let key = if layout.group {
-                                format!("app {}", group.app)
-                            } else {
-                                group.entries[0].item.notification.key.clone()
-                            };
-                            keyed(key, group_card(group, &look))
-                        })),
-                )
-                .into()
+            self.scroll(
+                parts::down(if layout.compact || !layout.group {
+                    4.0
+                } else {
+                    12.0
+                })
+                .automation_name("Notifications")
+                .automation_id("notifications")
+                .keyed_children(groups.iter().map(|group| {
+                    let key = if layout.group {
+                        format!("app {}", group.app)
+                    } else {
+                        group.entries[0].item.notification.key.clone()
+                    };
+                    keyed(key, group_cards(group, layout.group, &look))
+                }))
+                .into(),
+            )
         };
-
-        Grid::new()
-            .rows([GridLength::Auto, GridLength::Auto, GridLength::STAR])
-            .children((
-                header,
-                Border::new().grid_row(1).content(self.notification_tools(
-                    ctx,
-                    layout.group,
-                    layout.compact,
-                )),
-                Border::new().grid_row(2).content(list),
-            ))
-            .into()
+        self.sheet(header, parts::nothing(), list)
     }
 
-    pub fn search_field(
-        &self,
-        value: &str,
-        placeholder: &str,
-        name: &str,
-        on: Callback<Rc<str>>,
-    ) -> View {
-        let private = self.private();
-        let field = TextBox::new()
-            .text(value)
-            .placeholder_text(if private {
-                "Privacy mode on"
-            } else {
-                placeholder
-            })
-            .is_enabled(!private)
-            .height(36.0)
-            .padding(Thickness::new(38.0, 8.0, 12.0, 6.0))
-            .automation_name(name)
-            .element_ref(&self.search_box)
-            .on_text_changed(on);
-        Grid::new()
-            .children((
-                field,
-                parts::icon(glyphs::SEARCH, 18.0, self.p.soft)
-                    .horizontal_alignment(HorizontalAlignment::Left)
-                    .margin(Thickness::new(12.0, 0.0, 0.0, 0.0)),
-            ))
-            .tooltip(if private {
-                "Search is paused in privacy mode".into()
-            } else {
-                format!("{name} (Ctrl+F)")
-            })
-    }
-
-    fn notification_tools(&self, ctx: &ViewContext<Self>, group: bool, compact: bool) -> View {
-        let p = &self.p;
+    fn app_picker(&self, ctx: &ViewContext<Self>) -> View {
         let apps = lists::apps(&self.state.notifications, self.app_filter.as_deref());
         let chosen = self
             .app_filter
@@ -701,76 +658,48 @@ impl Window {
         let names: Vec<String> = std::iter::once(ANY_APP.to_owned())
             .chain(apps.iter().cloned())
             .collect();
-        let (top, bottom) = if self.short() {
-            (12.0, 8.0)
-        } else {
-            (16.0, 12.0)
-        };
-        let options = "More notification options";
-        Grid::new()
-            .columns([
-                GridLength::STAR,
-                GridLength::Auto,
-                GridLength::Auto,
-                GridLength::Auto,
-            ])
-            .column_spacing(if self.narrow() { 8.0 } else { 12.0 })
-            .margin(Thickness::new(self.side(), top, self.side(), bottom))
-            .children((
-                self.search_field(
-                    &self.search,
-                    "Search notifications",
-                    "Search notifications",
-                    ctx.callback(|text: Rc<str>| Message::Search(text.to_string())),
-                ),
-                ComboBox::new()
-                    .grid_column(1)
-                    .min_width(120.0)
-                    .max_width(200.0)
-                    .height(36.0)
-                    .automation_name("Filter by app")
-                    .items_source(names)
-                    .selected_index(chosen)
-                    .on_selection_changed(ctx.callback(move |index: Option<usize>| {
-                        Message::AppFilter(
-                            index
-                                .and_then(|index| index.checked_sub(1))
-                                .and_then(|index| apps.get(index).cloned()),
-                        )
-                    })),
-                parts::bare_button(p, Kind::Quiet, true)
-                    .background(if group { p.raised } else { CLEAR })
-                    .grid_column(2)
-                    .height(36.0)
-                    .padding(Thickness::xy(12.0, 0.0))
-                    .automation_name(if group {
-                        "Group by app, on"
-                    } else {
-                        "Group by app, off"
-                    })
-                    .automation_id("group")
-                    .on_click(ctx.message(Message::ToggleGroup))
-                    .content(parts::across(8.0).children((
-                        parts::icon(glyphs::GROUP, 18.0, if group { p.act } else { p.soft }),
-                        parts::label("Group", if group { p.ink } else { p.soft }),
-                    ))),
-                Border::new().grid_column(3).content(
-                    parts::icon_button(p, glyphs::MORE_VERT, 36.0, options, true)
-                        .content(parts::icon(glyphs::MORE_VERT, 20.0, p.soft))
-                        .menu(Menu::new(
-                            [MenuItem::item(
-                                "compact",
-                                if compact {
-                                    "✓ Compact notifications"
-                                } else {
-                                    "Compact notifications"
-                                },
-                            )],
-                            ctx.callback(|_: Key| Message::ToggleCompact),
-                        ))
-                        .tooltip(options),
-                ),
-            ))
+        ComboBox::new()
+            .min_width(112.0)
+            .max_width(if self.narrow() { 128.0 } else { 200.0 })
+            .automation_name("Filter by app")
+            .items_source(names)
+            .selected_index(chosen)
+            .on_selection_changed(ctx.callback(move |index: Option<usize>| {
+                Message::AppFilter(
+                    index
+                        .and_then(|index| index.checked_sub(1))
+                        .and_then(|index| apps.get(index).cloned()),
+                )
+            }))
             .into()
+    }
+
+    fn view_menu(&self, ctx: &ViewContext<Self>, group: bool, compact: bool) -> View {
+        let ticked = |on: bool, name: &str| {
+            if on {
+                format!("✓ {name}")
+            } else {
+                name.to_owned()
+            }
+        };
+        parts::plain_button(Kind::Standard, true)
+            .height(32.0)
+            .padding(Thickness::xy(12.0, 0.0))
+            .automation_id("view")
+            .automation_name("View: grouping and compact rows")
+            .content(
+                parts::across(8.0)
+                    .children((parts::words("View"), parts::glyph(glyphs::CHEVRON, 10.0))),
+            )
+            .menu(Menu::new(
+                [
+                    MenuItem::item("group", ticked(group, "Group by app")),
+                    MenuItem::item("compact", ticked(compact, "Compact rows")),
+                ],
+                ctx.callback(|key: Key| match key.as_str() {
+                    Some("group") => Message::ToggleGroup,
+                    _ => Message::ToggleCompact,
+                }),
+            ))
     }
 }

@@ -19,6 +19,7 @@ pub struct Layout {
     pub group: bool,
     pub compact: bool,
     pub collapsed: bool,
+    #[serde(rename = "window")]
     pub bounds: Option<Bounds>,
 }
 
@@ -82,10 +83,17 @@ mod tests {
         assert_eq!(Layout::load(&folder), layout);
         fs::write(
             folder.join(FILE),
-            r#"{"bounds":{"x":2147483647,"y":0,"width":9,"height":9,"maximized":false}}"#,
+            r#"{"window":{"x":2147483647,"y":0,"width":9,"height":9,"maximized":false}}"#,
         )
         .unwrap();
         assert_eq!(Layout::load(&folder), Layout::default());
+        fs::write(
+            folder.join(FILE),
+            r#"{"compact":true,"bounds":{"x":0,"y":0,"width":960,"height":611,"maximized":false}}"#,
+        )
+        .unwrap();
+        let before_the_wider_window = Layout::load(&folder);
+        assert!(before_the_wider_window.compact && before_the_wider_window.bounds.is_none());
         fs::write(folder.join(FILE), "{").unwrap();
         assert_eq!(Layout::load(&folder), Layout::default());
         let _ = fs::remove_dir_all(&folder);

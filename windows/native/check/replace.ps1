@@ -63,7 +63,7 @@ try {
 
     $native = Wait-Version '0.2'
     $window = Wait-Window $native
-    [void](Find-Part $window ('=Connected {0} Encrypted' -f [char]0xB7) 60)
+    [void](Find-Part $window '=Connected' 60)
     Assert-Kept
     Assert (Test-Path "$folder\Microsoft.WindowsAppRuntime.dll") 'The native app is not the one installed.'
     Save-Window $window "$Out/2-native-app.png"

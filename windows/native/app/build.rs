@@ -45,22 +45,17 @@ fn windows(version: &str) {
         .find(|path| path.file_name().is_some_and(|name| name == "build"))
         .and_then(Path::parent)
         .expect("no program folder");
-    let licences = Path::new("../../../desktop/app/ui/fonts");
-    for (from, to, extension) in [
-        (Path::new("fonts"), "fonts", "ttf"),
-        (licences, "fonts", "txt"),
-        (Path::new("icons"), "icons", "ico"),
-        (Path::new("icons"), "icons", "png"),
-    ] {
-        println!("cargo::rerun-if-changed={}", from.display());
-        let folder = program.join(to);
-        fs::create_dir_all(&folder).expect("the program folder could not be written");
-        for entry in fs::read_dir(from).expect("a folder is missing") {
-            let path = entry.expect("a file could not be read").path();
-            if path.extension().is_some_and(|found| found == extension) {
-                fs::copy(&path, folder.join(path.file_name().expect("no name")))
-                    .expect("a file could not be copied");
-            }
+    println!("cargo::rerun-if-changed=icons");
+    let folder = program.join("icons");
+    fs::create_dir_all(&folder).expect("the program folder could not be written");
+    for entry in fs::read_dir("icons").expect("a folder is missing") {
+        let path = entry.expect("a file could not be read").path();
+        if path
+            .extension()
+            .is_some_and(|found| found == "ico" || found == "png")
+        {
+            fs::copy(&path, folder.join(path.file_name().expect("no name")))
+                .expect("a file could not be copied");
         }
     }
 }

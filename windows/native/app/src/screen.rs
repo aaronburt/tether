@@ -27,7 +27,7 @@ use crate::{
 };
 
 const FULL_SCREEN: Color = hex(0x101010);
-const BAR: f64 = 57.0;
+const BAR: f64 = 46.0;
 const CONTROL_INTERVAL: Duration = Duration::from_millis(100);
 const TYPING_INTERVAL: Duration = Duration::from_millis(70);
 
@@ -633,71 +633,51 @@ impl Window {
         let viewer = &self.viewer;
         let tell = |act| ctx.message(Message::Screen(act));
         let zoomed = viewer.zoom.zoomed();
-        let control = self.controlling();
         let step = |glyph, name: &str, hint: &str, enabled, by| -> View {
-            parts::icon_button(p, glyph, 34.0, name, enabled)
+            parts::icon_button(glyph, name, enabled)
                 .on_click(tell(Viewing::Zoom(by, None)))
                 .tooltip(hint)
         };
-        let zoom = parts::card(p).corner_radius(4.0).content(
-            parts::across(0.0).children((
-                step(glyphs::MINUS, "Zoom out", "Zoom out (Ctrl+−)", zoomed, -1),
-                parts::bare_button(p, Kind::Bare, true)
-                    .width(56.0)
-                    .height(34.0)
-                    .padding(0.0)
-                    .automation_id("screen-fit")
-                    .automation_name("Fit to window")
-                    .on_click(tell(Viewing::Fit))
-                    .content(parts::mono(format!("{}%", viewer.zoom.percent()), p.ink))
-                    .tooltip("Fit to window (Ctrl+0)"),
-                step(
-                    glyphs::PLUS,
-                    "Zoom in",
-                    "Zoom in (Ctrl++)",
-                    !viewer.zoom.at_closest(),
-                    1,
-                ),
-            )),
-        );
-        let pan = parts::when(self.state.screen.can_control, || {
-            let ink = if viewer.pan { p.act } else { p.soft };
-            parts::bare_button(p, Kind::Bare, zoomed)
-                .background(if viewer.pan { p.sel } else { CLEAR })
+        let phone_key = |glyph, name: &str, id: &str, control| -> View {
+            parts::labelled_button(Kind::Subtle, glyph, name, true)
                 .height(36.0)
-                .padding(Thickness::xy(12.0, 0.0))
-                .automation_id("screen-pan")
-                .automation_name(if viewer.pan {
-                    "Pan locally, on"
-                } else {
-                    "Pan locally, off"
-                })
-                .on_click(tell(Viewing::Pan))
-                .content(parts::across(8.0).children((
-                    parts::icon(glyphs::HAND, 16.0, ink),
-                    parts::label("Pan", ink),
-                )))
-                .tooltip(if zoomed {
-                    "Drag to move the view without swiping on the phone"
-                } else {
-                    "Zoom in to pan"
-                })
-        });
-        let hint = if viewer.pan {
-            "Drag to move the view. Turn off Pan to control your phone."
-        } else if zoomed {
-            "Drag to move the view."
-        } else {
-            "For control, enable Allow screen control and Accessibility on your phone."
-        };
-        let button = |name: &str, id: &str, control| -> View {
-            parts::button(p, Kind::Quiet, name, true)
+                .padding(Thickness::xy(10.0, 0.0))
                 .automation_id(id)
                 .on_click(tell(Viewing::Send(control)))
                 .into()
         };
-        let right: View = if control {
-            let (words, more) = if !self.state.screen.can_type {
+        let toggle = |glyph, name: &str, hint: &str, on: bool, act| {
+            parts::icon_button(glyph, name, true)
+                .background(if on { p.sel } else { CLEAR })
+                .content(if on {
+                    parts::icon(glyph, 16.0, ThemeBrush::Accent)
+                } else {
+                    parts::glyph(glyph, 16.0)
+                })
+                .on_click(tell(act))
+                .tooltip(hint)
+        };
+        let pan = self.state.screen.can_control.then(|| {
+            parts::icon_button(
+                glyphs::MOVE,
+                if viewer.pan {
+                    "Pan locally, on"
+                } else {
+                    "Pan locally, off"
+                },
+                zoomed,
+            )
+            .background(if viewer.pan { p.sel } else { CLEAR })
+            .automation_id("screen-pan")
+            .on_click(tell(Viewing::Pan))
+            .tooltip(if zoomed {
+                "Drag to move the view without swiping on the phone"
+            } else {
+                "Zoom in to pan"
+            })
+        });
+        let (hint, more) = if self.controlling() {
+            if !self.state.screen.can_type {
                 ("No typing", engine::CANNOT_TYPE)
             } else if viewer.focused {
                 (
@@ -706,196 +686,217 @@ impl Window {
                 )
             } else {
                 ("Click to type", "Click a text box on the phone, then type")
-            };
-            parts::across(8.0)
-                .children((
-                    parts::small(words, p.soft)
-                        .vertical_alignment(VerticalAlignment::Center)
-                        .automation_id("screen-typing")
-                        .tooltip(more),
-                    button("Back", "screen-back", ScreenControl::Back),
-                    button("Home", "screen-home", ScreenControl::Home),
-                    button("Recents", "screen-recents", ScreenControl::Recents),
-                ))
-                .into()
+            }
+        } else if viewer.pan {
+            (
+                "Drag to move the view. Turn off Pan to control your phone.",
+                "Pan is on",
+            )
+        } else if zoomed {
+            ("Drag to move the view.", "The view is zoomed in")
         } else {
-            parts::small(hint, p.soft)
-                .text_wrapping(TextWrapping::Wrap)
-                .text_alignment(TextAlignment::Right)
-                .into()
+            (
+                "For control, enable Allow screen control and Accessibility on your phone.",
+                "This PC can only watch",
+            )
         };
+        let left = parts::across(4.0).children(if self.controlling() {
+            vec![
+                phone_key(
+                    glyphs::ARROW_BACK,
+                    "Back",
+                    "screen-back",
+                    ScreenControl::Back,
+                ),
+                phone_key(glyphs::HOME, "Home", "screen-home", ScreenControl::Home),
+                phone_key(
+                    glyphs::RECENTS,
+                    "Recents",
+                    "screen-recents",
+                    ScreenControl::Recents,
+                ),
+                parts::upright(p).into(),
+            ]
+        } else {
+            Vec::new()
+        });
+        let fit = parts::plain_button(Kind::Subtle, true)
+            .width(56.0)
+            .height(32.0)
+            .padding(0.0)
+            .automation_id("screen-fit")
+            .automation_name("Fit to window")
+            .on_click(tell(Viewing::Fit))
+            .content(format!("{}%", viewer.zoom.percent()).as_str())
+            .tooltip("Fit to window (Ctrl+0)");
+        let closest = viewer.zoom.at_closest();
+        let full = if viewer.full.is_some() {
+            toggle(
+                glyphs::RESTORE,
+                "Exit full screen",
+                "Exit full screen (Esc)",
+                true,
+                Viewing::FullScreen(false),
+            )
+        } else {
+            toggle(
+                glyphs::FULLSCREEN,
+                "Full screen",
+                "Full screen (F11)",
+                false,
+                Viewing::FullScreen(true),
+            )
+        };
+        let right = parts::across(4.0).grid_column(2).children(parts::shown([
+            pan,
+            Some(step(
+                glyphs::MINUS,
+                "Zoom out",
+                "Zoom out (Ctrl+−)",
+                zoomed,
+                -1,
+            )),
+            Some(fit),
+            Some(step(
+                glyphs::ADD,
+                "Zoom in",
+                "Zoom in (Ctrl++)",
+                !closest,
+                1,
+            )),
+            Some(parts::upright(p).into()),
+            Some(toggle(
+                glyphs::TACK,
+                "Always on top",
+                "Always on top",
+                viewer.pinned,
+                Viewing::Pin,
+            )),
+            Some(full),
+        ]));
         Border::new()
-            .grid_row(2)
+            .grid_row(1)
             .height(BAR)
-            .border_brush(p.line)
+            .background(p.card)
+            .corner_radius(CornerRadius::new(0.0, 0.0, 8.0, 8.0))
+            .border_brush(p.divider)
             .border_thickness(Thickness::new(0.0, 1.0, 0.0, 0.0))
-            .padding(Thickness::xy(self.side(), 0.0))
+            .padding(Thickness::xy(4.0, 4.0))
             .content(
                 Grid::new()
-                    .columns([GridLength::Auto, GridLength::STAR])
-                    .column_spacing(16.0)
+                    .columns([GridLength::Auto, GridLength::STAR, GridLength::Auto])
                     .children((
-                        parts::across(8.0)
-                            .vertical_alignment(VerticalAlignment::Center)
-                            .children((zoom, pan)),
+                        left,
                         Border::new()
                             .grid_column(1)
-                            .horizontal_alignment(HorizontalAlignment::Right)
                             .vertical_alignment(VerticalAlignment::Center)
-                            .content(right),
+                            .margin(Thickness::xy(8.0, 0.0))
+                            .content(
+                                parts::caption(hint, p.soft)
+                                    .text_trimming(TextTrimming::CharacterEllipsis)
+                                    .automation_id("screen-typing")
+                                    .tooltip(more),
+                            ),
+                        right,
                     )),
             )
             .into()
     }
 
     fn screen_header(&self, ctx: &ViewContext<Self>, ready: bool) -> View {
-        let p = &self.p;
         let viewer = &self.viewer;
         let screen = &self.state.screen;
         let waiting = self.secured() && screen.status == ScreenStatus::WaitingApproval;
         let running = self.live() || waiting;
-        let tell = |act| ctx.message(Message::Screen(act));
-        let mode = ready.then(|| {
-            let (glyph, name) = if self.controlling() {
-                (glyphs::POINTER, "Control on")
-            } else if viewer.pan {
-                (glyphs::HAND, "Pan only")
-            } else {
-                (glyphs::EYE, "View only")
-            };
-            let (back, ink) = if self.controlling() {
-                (p.blue, p.on_blue)
-            } else {
-                (p.sel, p.ink)
-            };
-            parts::middle(
-                Border::new()
-                    .background(back)
-                    .corner_radius(4.0)
-                    .padding(Thickness::xy(8.0, 4.0))
-                    .automation_id("screen-mode")
-                    .content(
-                        parts::across(8.0)
-                            .children((parts::icon(glyph, 14.0, ink), parts::small(name, ink))),
-                    ),
-            )
-        });
         let meta = match (ready, viewer.showing()) {
             (true, Some((fps, width, height))) => {
+                let mode = if self.controlling() {
+                    "Control on"
+                } else if viewer.pan {
+                    "Pan only"
+                } else {
+                    "View only"
+                };
                 let rate = if fps > 0 {
                     format!("{fps} fps")
                 } else {
                     "Live".into()
                 };
-                format!("{rate} · {width}×{height}")
+                format!("{mode} · {rate} · {width}×{height}")
             }
             _ if waiting => "Waiting for approval".into(),
             _ => String::new(),
         };
-        let toggle = |glyph, name: &str, hint: &str, on: bool, act| -> View {
-            parts::icon_button(p, glyph, 36.0, name, true)
-                .background(if on { p.sel } else { CLEAR })
-                .content(parts::icon(glyph, 17.0, if on { p.act } else { p.soft }))
-                .on_click(tell(act))
-                .tooltip(hint)
-        };
-        let full = viewer.full.is_some();
-        self.header_with(
-            None,
-            glyphs::SCREEN,
+        self.header(
             "Screen",
-            mode,
             vec![
-                parts::mono(meta, p.soft)
+                parts::caption(meta, self.p.soft)
                     .vertical_alignment(VerticalAlignment::Center)
                     .automation_id("screen-meta")
                     .into(),
-                parts::when(ready, || {
-                    parts::across(4.0)
-                        .children((
-                            toggle(
-                                glyphs::TACK,
-                                "Always on top",
-                                "Always on top",
-                                viewer.pinned,
-                                Viewing::Pin,
-                            ),
-                            if full {
-                                toggle(
-                                    glyphs::RESTORE,
-                                    "Exit full screen",
-                                    "Exit full screen (Esc)",
-                                    true,
-                                    Viewing::FullScreen(false),
-                                )
-                            } else {
-                                toggle(
-                                    glyphs::FULLSCREEN,
-                                    "Full screen",
-                                    "Full screen (F11)",
-                                    false,
-                                    Viewing::FullScreen(true),
-                                )
-                            },
-                        ))
-                        .into()
-                }),
                 StackPanel::new()
                     .keyed_children([keyed(
                         if running { "stop" } else { "start" },
                         parts::button(
-                            p,
-                            if running { Kind::Danger } else { Kind::Primary },
+                            if running {
+                                Kind::Standard
+                            } else {
+                                Kind::Accent
+                            },
                             if running { "Stop" } else { "Start" },
                             running || (self.secured() && screen.available && screen.allowed),
                         )
                         .automation_id("screen-toggle")
-                        .on_click(tell(Viewing::Toggle)),
+                        .on_click(ctx.message(Message::Screen(Viewing::Toggle))),
                     )])
                     .into(),
             ],
         )
     }
 
-    pub fn screen(&self, ctx: &ViewContext<Self>) -> View {
+    fn screen_invitation(&self) -> View {
         let p = &self.p;
-        let ready = self.live() && self.viewer.showing().is_some();
-        let size = self.stage(if ready { BAR } else { 0.0 });
         let (title, body) = text::screen(&self.state);
-        let empty = parts::when(!ready, || {
-            parts::card(p)
-                .width(448.0)
-                .padding(32.0)
-                .horizontal_alignment(HorizontalAlignment::Center)
-                .vertical_alignment(VerticalAlignment::Center)
-                .content(
-                    parts::down(8.0).children((
-                        Border::new()
-                            .width(48.0)
-                            .height(48.0)
-                            .corner_radius(8.0)
-                            .background(p.sel)
-                            .horizontal_alignment(HorizontalAlignment::Center)
-                            .content(parts::icon(glyphs::PHONE, 28.0, p.soft)),
-                        parts::heading(title, p.ink)
-                            .horizontal_alignment(HorizontalAlignment::Center)
-                            .automation_heading_level(AutomationHeadingLevel::Level2),
-                        parts::text(body, p.soft)
-                            .text_alignment(TextAlignment::Center)
-                            .automation_live_setting(AutomationLiveSetting::Polite),
-                    )),
-                )
-                .into()
-        });
-        Grid::new()
-            .rows([GridLength::Auto, GridLength::STAR, GridLength::Auto])
+        parts::down(4.0)
+            .max_width(360.0)
+            .margin(Thickness::new(24.0, 0.0, 24.0, 64.0))
+            .horizontal_alignment(HorizontalAlignment::Center)
+            .vertical_alignment(VerticalAlignment::Center)
             .children((
-                self.screen_header(ctx, ready),
-                Grid::new()
-                    .grid_row(1)
-                    .children((self.clip(self.frames(ctx, size)), empty)),
-                parts::when(ready, || self.screen_bar(ctx)),
+                parts::icon(glyphs::PHONE, 48.0, p.soft)
+                    .margin(Thickness::new(0.0, 0.0, 0.0, 12.0)),
+                parts::subtitle(title, p.ink)
+                    .horizontal_alignment(HorizontalAlignment::Center)
+                    .automation_heading_level(AutomationHeadingLevel::Level2),
+                parts::text(body, p.soft)
+                    .text_alignment(TextAlignment::Center)
+                    .automation_live_setting(AutomationLiveSetting::Polite),
             ))
             .into()
+    }
+
+    pub fn screen(&self, ctx: &ViewContext<Self>) -> View {
+        let ready = self.live() && self.viewer.showing().is_some();
+        let full = self.viewer.full.is_some();
+        let viewer = if ready {
+            let content = Grid::new()
+                .rows([GridLength::STAR, GridLength::Auto])
+                .children((
+                    self.clip(self.frames(ctx, self.stage(BAR))),
+                    self.screen_bar(ctx),
+                ));
+            if full {
+                content.into()
+            } else {
+                self.framed(content.into())
+            }
+        } else {
+            self.screen_invitation()
+        };
+        self.sheet(
+            parts::when(!full, || self.screen_header(ctx, ready)),
+            parts::nothing(),
+            viewer,
+        )
     }
 }
