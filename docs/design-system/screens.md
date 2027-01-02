@@ -27,7 +27,7 @@ flowchart LR
 ## Windows
 
 The pictures below are from the Windows checks, with a pretend phone and made-up
-data.
+data. The pairing code is a placeholder.
 
 | Screen | For |
 | --- | --- |
@@ -53,8 +53,11 @@ data.
 ### Notifications in light mode
 ![Notifications in light mode](screens/windows/notifications-light.png)
 
-### No notifications yet
-![No notifications yet](screens/windows/empty.png)
+### Reply
+![Reply](screens/windows/reply.png)
+
+### Incoming call
+![Incoming call](screens/windows/incoming-call.png)
 
 ### Calls
 ![Calls](screens/windows/calls.png)
@@ -65,26 +68,29 @@ data.
 ### Screen
 ![Screen](screens/windows/screen.png)
 
-### Links and text
-![Links and text](screens/windows/links-and-text.png)
+### Links, text and files
+![Links, text and files](screens/windows/links-and-text.png)
 
 ### Photos
 ![Photos](screens/windows/photos.png)
 
-### Offline
-![Offline](screens/windows/offline.png)
-
 ### Settings
 ![Settings](screens/windows/settings.png)
+
+### Settings, further down
+![Settings, further down](screens/windows/settings-more.png)
 
 ### Unpair
 ![Unpair](screens/windows/unpair.png)
 
-### Update available
-![Update available](screens/windows/update.png)
-
 ### Collapsed sidebar
-![Collapsed sidebar](screens/windows/collapsed.png)
+![Collapsed sidebar](screens/windows/sidebar-collapsed.png)
+
+### Small window
+![Small window](screens/windows/small-window.png)
+
+### Small window with the sidebar open
+![Small window with the sidebar open](screens/windows/small-window-sidebar.png)
 
 ## Android
 
