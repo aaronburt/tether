@@ -3,7 +3,7 @@
 The one place that records the state of each item. Change it in the same pull
 request as the work that changes a state.
 
-Last updated 2026-12-30.
+Last updated 2027-01-02.
 
 | State | Means |
 | --- | --- |
@@ -79,6 +79,12 @@ What it needs before it can replace the current app is in
 | Work in progress, such as Samsung Cloud's "Auto back up", stays on the phone however long it lasts | Partly | Built. Emulator tests cover flags, progress bars, categories and a service whose flag is cleared. Not tried with Samsung Cloud on a real phone |
 | **Debug** menu on the phone sends test notifications of each kind to the PCs | Partly | Built. Emulator tests cover each kind, the reply and two test desktops. Not tried with a real phone and PC |
 | Reloading the desktop restores active mirrored notifications | Done | Verified by owner on a Windows PC and paired phone |
+
+## Credits
+
+| Item | State | Notes |
+| --- | --- | --- |
+| **Credits** in the settings of both apps names the projects whose code they use, with licences and links | Partly | Built. CI opens it in both apps and fails when a library has no entry. Not tried on a real phone and PC |
 
 ## Sensitive notifications
 

@@ -81,6 +81,11 @@ try {
                         [void](Find-Part $window '=Typing on')
                     }
                     'startup' { Show-Part $window 'autostart' }
+                    'licence' {
+                        Show-Part $window '=Hide the licence of Snow'
+                        $terms = (Find-Part $window 'licence').Current.Name
+                        if ($terms -notmatch 'Jake McGinty') { throw 'The licence of Snow is not shown.' }
+                    }
                 }
             }
             $steps = [ordered]@{
@@ -105,7 +110,9 @@ try {
                 'screen-stopped' = @('=Exit full screen', 'screen-toggle')
                 'settings' = @('nav-settings')
                 'startup' = @()
-                'unpair' = @('unpair')
+                'credits' = @('open-credits')
+                'licence' = @('=Licence of Snow')
+                'unpair' = @('credits-back', 'unpair')
             }
             foreach ($name in $steps.Keys) {
                 try {
