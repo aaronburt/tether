@@ -34,9 +34,10 @@ fn save(_: &str, _: &Pairing) -> Result<(), Problem> {
 #[cfg(windows)]
 fn direct_code() -> Result<String, Problem> {
     let entry = format!("{} Direct", Identity::new(Some(PROFILE))?.entry);
-    let pairing: DirectPairing = tether_link::Vault::new(&entry)
+    let mut pairing: DirectPairing = tether_link::Vault::new(&entry)
         .load()?
         .ok_or("the app keeps no code for a phone without a relay")?;
+    pairing.addresses = vec![(std::net::Ipv4Addr::LOCALHOST, pairing.port).into()];
     Ok(pairing.code().encode())
 }
 
