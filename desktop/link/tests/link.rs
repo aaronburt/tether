@@ -306,6 +306,7 @@ impl Handset {
                 | Step::Ring { .. }
                 | Step::Locate { .. }
                 | Step::MediaControl { .. }
+                | Step::MediaSeek { .. }
                 | Step::SetMediaVolume { .. }
                 | Step::SetDnd { .. }
                 | Step::CallControl { .. }
@@ -976,7 +977,17 @@ async fn unsolicited_media_is_ignored_without_acknowledgement() {
         max: 15,
     }))
     .unwrap();
-    for message in [message, volume] {
+    let progress = Message::media_progress(Some(tether_core::MediaProgress {
+        session: 1,
+        position: 0,
+        duration: Some(1),
+        live: false,
+        rate: 0,
+        can_seek: true,
+    }))
+    .unwrap();
+    let cover = Message::media_cover(1, None).unwrap();
+    for message in [message, volume, progress, cover] {
         let frame = phone.session.send(&message).unwrap();
         phone.socket.send(Frame::binary(frame)).await.unwrap();
     }
@@ -988,7 +999,10 @@ async fn unsolicited_media_is_ignored_without_acknowledgement() {
             Update::Media(_)
             | Update::MediaControl(_)
             | Update::Volume(_)
-            | Update::VolumeControl(_) => panic!("accepted unnegotiated media"),
+            | Update::VolumeControl(_)
+            | Update::MediaProgress(_)
+            | Update::MediaCover(_)
+            | Update::MediaSeek(_) => panic!("accepted unnegotiated media"),
             Update::Colors(_) => break,
             _ => {}
         }
@@ -1115,6 +1129,64 @@ async fn the_volume_follows_the_active_player_and_the_last_level_wins() {
     );
     handset.perform(&channel.set_media_volume(None)).await;
     while !matches!(desktop.next().await, Update::Volume(None)) {}
+}
+
+#[tokio::test]
+async fn the_bigger_player_gets_a_position_and_a_cover_and_can_jump() {
+    use tether_core::{MediaProgress, MediaState};
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = start_with(
+        pairing.clone(),
+        Extras {
+            player: true,
+            ..Extras::default()
+        },
+    );
+    let channel = channel_for(&pairing);
+    let mut handset = Handset::connect(channel.clone()).await;
+    handset.answer_pull(None).await;
+    let seeks = loop {
+        if let Update::MediaSeek(sender) = desktop.next().await {
+            break sender;
+        }
+    };
+    let progress = MediaProgress {
+        session: 7,
+        position: 84_000,
+        duration: Some(238_000),
+        live: false,
+        rate: 0,
+        can_seek: true,
+    };
+    let cover = b"\xff\xd8cover".to_vec();
+    let player = MediaState {
+        session: 7,
+        app: "Player".into(),
+        title: "Track".into(),
+        artist: "Artist".into(),
+        playing: false,
+        artwork: None,
+        actions: Vec::new(),
+    };
+    handset.perform(&channel.set_media(Some(player))).await;
+    channel.set_media_progress(Some(progress));
+    channel.set_media_cover(7, Some(cover.clone()));
+    handset.turn().await;
+    while !matches!(desktop.next().await, Update::MediaProgress(Some(now)) if now == progress) {}
+    while !matches!(desktop.next().await, Update::MediaCover(Some(now)) if now == cover) {}
+    for (session, position) in [(6, 1), (7, 238_001), (7, 120_000)] {
+        seeks.send((session, position)).await.unwrap();
+    }
+    assert_eq!(
+        handset.turn().await,
+        vec![Step::MediaSeek {
+            session: 7,
+            position: 120_000
+        }]
+    );
+    handset.perform(&channel.set_media(None)).await;
+    while !matches!(desktop.next().await, Update::Media(None)) {}
 }
 
 #[tokio::test]

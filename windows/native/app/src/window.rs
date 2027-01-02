@@ -28,6 +28,7 @@ use crate::{
     glyphs,
     parts::{self, Kind},
     photos::{Album, Browsing},
+    player::{Player, Playing},
     screen::{Viewer, Viewing},
     settings::{Folds, Leaving, Setting, Updating},
     shared::Sharing,
@@ -172,6 +173,7 @@ pub enum Message {
     Media(MediaAction),
     PhoneVolume(f64),
     SoundVolume(f64),
+    Player(Playing),
     Call(CallAction),
     HideProblem,
     PutOffUpdate,
@@ -189,7 +191,7 @@ pub struct Window {
     pub badges: Badges,
     pub search_box: ElementRef<TextBox>,
     pub call_search_box: ElementRef<TextBox>,
-    pane_open_over: bool,
+    pub pane_open_over: bool,
     pub handle: Rc<Cell<usize>>,
     pub read_at: Instant,
     pub setup_key: String,
@@ -200,6 +202,7 @@ pub struct Window {
     pub finder: Finder,
     pub album: Album,
     pub viewer: Viewer,
+    pub player: Player,
     pub folds: Folds,
     pub leaving: Leaving,
     pub updating: Updating,
@@ -327,6 +330,7 @@ impl Window {
             self.lay_tiles(context);
         }
         self.tick(context);
+        self.keep_time(context);
     }
 
     fn banners(&self) -> usize {
@@ -696,10 +700,12 @@ impl Window {
         let watching = self.watching();
         let full = self.viewer.full.is_some();
         let pane_over = self.pane_over();
+        let player = self.shows_player();
         RoutedCallback::new(move |event: KeyEventInfo| {
             let control = event.modifiers.contains(InputModifiers::CONTROL);
             let act = match event.key.0 {
-                key if control && key == VirtualKey::F.0 => Message::FocusSearch,
+                key if player && key == VirtualKey::ESCAPE.0 => Message::Player(Playing::Close),
+                key if control && !player && key == VirtualKey::F.0 => Message::FocusSearch,
                 KEY_F11 if watching && !event.status.was_down => {
                     Message::Screen(Viewing::FullScreen(!full))
                 }
@@ -783,6 +789,7 @@ impl Component for Window {
             finder: Finder::default(),
             album: Album::default(),
             viewer: Viewer::default(),
+            player: Player::default(),
             folds: Folds::default(),
             leaving: Leaving::default(),
             updating: Updating::default(),
@@ -1048,6 +1055,7 @@ impl Component for Window {
                     self.run(done);
                 }
             }
+            Message::Player(act) => self.play(act, context),
             Message::Call(action) => {
                 if let Some(call) = self.state.incoming.incoming.as_ref().map(|call| call.call) {
                     let done = engine::call_control(self.app(), call, action);
@@ -1105,6 +1113,7 @@ impl Component for Window {
         });
 
         let full = self.viewer.full.is_some();
+        let player = self.shows_player() && !full;
         let p = &self.p;
         let page = Grid::new()
             .rows([GridLength::Auto, GridLength::STAR])
@@ -1137,7 +1146,14 @@ impl Component for Window {
         let body = Grid::new()
             .background(if full { p.bg } else { CLEAR })
             .rows([GridLength::Auto, GridLength::STAR])
-            .children((parts::when(!full, || self.title_bar(ctx)), content));
+            .children((
+                parts::when(!full, || self.title_bar(ctx)),
+                content,
+                Border::new()
+                    .grid_row_span(2)
+                    .is_hit_test_visible(player)
+                    .content(parts::when(player, || self.big_player(ctx))),
+            ));
         self.takes_files(ctx, Border::new())
             .on_preview_key_down(self.keys(ctx))
             .content(

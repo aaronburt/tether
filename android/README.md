@@ -109,7 +109,8 @@ Media notifications stay out of the mirrored notification list.
 Tether uses Android's highest-priority playing session and falls back to a
 paused player. Each PC can use supported playback controls and adjust the
 player's volume, including a remote output when supported. While the phone's
-sound plays on a PC, no PC can change the phone's own volume. Turn off the
+sound plays on a PC, no PC can change the phone's own volume. PCs also see how
+far the track is and can jump in it when the player allows that. Turn off the
 switch to remove the player and stop accepting commands.
 
 ## Recent photos

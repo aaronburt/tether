@@ -64,6 +64,38 @@ try {
                         Write-Part $window '=Reply to Priya' 'On my way'
                     }
                     'reply-sent' { Press-Part $window '=Send' }
+                    'player' {
+                        [void](Find-Part $window '=3:58')
+                        [void](Find-Part $window '=Position in the track')
+                    }
+                    'player-moved' {
+                        $slider = (Find-Part $window '=Position in the track').GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
+                        $slider.SetValue(170)
+                        Start-Sleep -Seconds 1
+                        $sent = Send-Cue 'position'
+                        if ($sent -ne 170000) { throw "The phone was sent '$sent' as its new position." }
+                        Start-Sleep -Seconds 3
+                        $slider = (Find-Part $window '=Position in the track').GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
+                        $shown = $slider.Current.Value
+                        if ($shown -lt 172 -or $shown -gt 200) { throw "The player shows $shown seconds after a jump to 170." }
+                        if ((Send-Cue 'position') -ne 170000) { throw 'The moving slider was sent to the phone as a jump.' }
+                    }
+                    'player-live' {
+                        Send-Cue 'live'
+                        [void](Find-Part $window '=Live stream')
+                        Wait-Parts $window 'Position in the track' 0
+                    }
+                    'player-closed' {
+                        Send-Cue 'live-ends'
+                        Wait-Parts $window 'Close player' 0
+                        Press-Part $window '=Open player'
+                        Send-Keys '{ESC}'
+                        Wait-Parts $window 'Close player' 0
+                        Press-Part $window '=Open player'
+                        Click-Part $window 'nav-photos'
+                        Wait-Parts $window 'Close player' 0
+                        [void](Find-Part $window '=Clear all')
+                    }
                     'code-copied' {
                         [void](Find-Part $window '=Copied 482913')
                         if ((Get-Clipboard) -ne '482913') { throw 'The code is not on the clipboard.' }
@@ -137,6 +169,10 @@ try {
                 'call' = @('PART_PaneToggleButton')
                 'reply' = @()
                 'reply-sent' = @()
+                'player' = @('=Open player')
+                'player-moved' = @()
+                'player-live' = @()
+                'player-closed' = @('=Close player')
                 'privacy' = @('privacy')
                 'calls' = @('privacy', 'nav-calls')
                 'calls-end' = @()
@@ -161,6 +197,7 @@ try {
                 'unpair' = @('credits-back', 'unpair')
                 'small' = @('CloseButton', 'nav-home')
                 'small-sidebar' = @('PART_PaneToggleButton')
+                'small-player' = @('=Open player')
             }
             foreach ($name in $steps.Keys) {
                 try {

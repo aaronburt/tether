@@ -7,6 +7,7 @@ use windows_reactor::*;
 use crate::{
     glyphs,
     parts::{self, Kind},
+    player,
     screen::Viewing,
     theme::{self, CLEAR, WHITE, hex},
     window::{Message, Section, Window, summary},
@@ -450,7 +451,11 @@ impl Window {
                 .children((self.mute(ctx, false), self.play_alone(ctx)))
                 .into();
         }
-        let rows = parts::shown([self.track(), self.transport(ctx), self.volume(ctx)]);
+        let rows = parts::shown([
+            self.track(ctx),
+            self.transport(ctx, Kind::Standard),
+            self.volume(ctx),
+        ]);
         if rows.is_empty() {
             return parts::nothing();
         }
@@ -463,7 +468,7 @@ impl Window {
             .into()
     }
 
-    fn playing(&self) -> Option<&MediaState> {
+    pub fn playing(&self) -> Option<&MediaState> {
         self.state
             .media
             .as_ref()
@@ -521,10 +526,8 @@ impl Window {
             .tooltip(format!("{name} {}", title(media)))
     }
 
-    fn track(&self) -> Option<View> {
-        let p = &self.p;
+    pub fn about_track(&self) -> Option<(String, String)> {
         let media = self.playing()?;
-        let title = title(media);
         let app = if media.title.is_empty() {
             ""
         } else {
@@ -535,28 +538,24 @@ impl Window {
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join(" · ");
-        let cover: View = match text::artwork(media.artwork.as_deref()) {
-            Some(png) => Image::new()
-                .source_data(EncodedImage::new(Arc::<[u8]>::from(png)))
-                .stretch(Stretch::UniformToFill)
-                .into(),
-            None => parts::icon(glyphs::MUSIC, 16.0, p.on_blue).into(),
-        };
+        Some((title(media).to_owned(), below))
+    }
+
+    fn track(&self, ctx: &ViewContext<Self>) -> Option<View> {
+        let p = &self.p;
+        let (title, below) = self.about_track()?;
+        let artwork = text::artwork(self.playing()?.artwork.as_deref());
+        let cover = player::picture(p, artwork.map(Arc::from), 16.0);
         let about = Grid::new()
             .columns([GridLength::Auto, GridLength::STAR])
             .column_spacing(12.0)
             .children((
-                Border::new()
-                    .width(40.0)
-                    .height(40.0)
-                    .corner_radius(4.0)
-                    .background(p.blue)
-                    .content(cover),
+                self.art(ctx, cover),
                 parts::down(0.0)
                     .grid_column(1)
                     .vertical_alignment(VerticalAlignment::Center)
                     .children((
-                        parts::strong(title, p.ink),
+                        parts::strong(&title, p.ink),
                         parts::caption(&below, p.soft)
                             .text_trimming(TextTrimming::CharacterEllipsis),
                     )),
@@ -565,10 +564,10 @@ impl Window {
         Some(about)
     }
 
-    fn transport(&self, ctx: &ViewContext<Self>) -> Option<View> {
+    pub fn transport(&self, ctx: &ViewContext<Self>, kind: Kind) -> Option<View> {
         let media = self.playing()?;
         let (action, glyph, name) = play_or_pause(media);
-        let play = parts::plain_button(Kind::Standard, media.actions.contains(&action))
+        let play = parts::plain_button(kind, media.actions.contains(&action))
             .width(48.0)
             .height(32.0)
             .padding(0.0)

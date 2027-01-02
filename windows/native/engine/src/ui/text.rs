@@ -88,6 +88,13 @@ pub fn duration(seconds: u64) -> String {
     }
 }
 
+pub fn playhead(milliseconds: u64) -> String {
+    match duration(milliseconds / 1000) {
+        start if start.is_empty() => "0:00".into(),
+        time => time,
+    }
+}
+
 pub fn latency(milliseconds: Option<u64>) -> String {
     match milliseconds {
         None => "—".into(),
@@ -407,6 +414,8 @@ mod tests {
         assert_eq!(duration(9), "0:09");
         assert_eq!(duration(754), "12:34");
         assert_eq!(duration(3661), "1:01:01");
+        assert_eq!(playhead(999), "0:00");
+        assert_eq!(playhead(84_999), "1:24");
         assert_eq!(latency(None), "—");
         assert_eq!(latency(Some(0)), "<1 ms");
         assert_eq!(latency(Some(42)), "42 ms");

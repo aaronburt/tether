@@ -57,6 +57,7 @@ fn controls(
     typed: Words,
     copied: Words,
     loud: Words,
+    position: Words,
 ) -> Router {
     let key = move || async move {
         setup_key(&relay, "A second PC", SECURE_RELAY)
@@ -82,6 +83,10 @@ fn controls(
             get(move || async move { loud.lock().expect("volume").clone() }),
         )
         .route(
+            "/stage/position",
+            get(move || async move { position.lock().expect("position").clone() }),
+        )
+        .route(
             "/stage/{cue}",
             get(move |Path(name): Path<String>| async move {
                 let cue = match name.as_str() {
@@ -92,6 +97,8 @@ fn controls(
                     "copy" => Cue::Copy,
                     "sound" => Cue::Sound,
                     "sound-ends" => Cue::SoundEnds,
+                    "live" => Cue::Live,
+                    "live-ends" => Cue::LiveEnds,
                     _ => return StatusCode::NOT_FOUND,
                 };
                 match cues.send(cue) {
@@ -113,6 +120,7 @@ async fn main() -> Result<(), Problem> {
     let typed = Words::default();
     let copied = Words::default();
     let loud = Words::default();
+    let position = Words::default();
     let router = relay.router(None).merge(controls(
         cues.clone(),
         relay.clone(),
@@ -120,6 +128,7 @@ async fn main() -> Result<(), Problem> {
         typed.clone(),
         copied.clone(),
         loud.clone(),
+        position.clone(),
     ));
     let secured = relay.router(None);
     tokio::spawn(async move { axum::serve(secure, secured).await });
@@ -129,7 +138,13 @@ async fn main() -> Result<(), Problem> {
         let pairing =
             Pairing::create(&setup_key(&relay, &vault, &format!("ws://{ADDRESS}/"))?).await?;
         save(&vault, &pairing)?;
-        let phone = Phone::new(&pairing, typed.clone(), copied.clone(), loud.clone());
+        let phone = Phone::new(
+            &pairing,
+            typed.clone(),
+            copied.clone(),
+            loud.clone(),
+            position.clone(),
+        );
         tokio::spawn(phone.run(cues.clone()));
         println!("paired {vault}");
     }

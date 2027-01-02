@@ -6,9 +6,9 @@ use std::{
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
     CallEntry, CallKind, CallState, ClipboardState, DndState, FindState, IncomingCall, LocationFix,
-    MAX_CALLS, MAX_PHOTOS, MediaAction, MediaState, MediaVolume, Notification, PhoneChannel,
-    PhoneNetwork, PhoneStatus, Photo, PowerState, ReplyResult, ScreenControl, ScreenKey,
-    ScreenState, ScreenStatus, Step, generate_phone_keys,
+    MAX_CALLS, MAX_PHOTOS, MediaAction, MediaProgress, MediaState, MediaVolume, Notification,
+    PhoneChannel, PhoneNetwork, PhoneStatus, Photo, PowerState, ReplyResult, ScreenControl,
+    ScreenKey, ScreenState, ScreenStatus, Step, generate_phone_keys,
 };
 use tether_link::Pairing;
 use tokio::{
@@ -25,6 +25,14 @@ const JPEG_EVERY: Duration = Duration::from_millis(100);
 const MINUTE: i64 = 60_000;
 const SCREEN: (u16, u16) = (720, 1560);
 const FILE_SIZE: u64 = 3_400_000;
+const SONG: MediaProgress = MediaProgress {
+    session: 1,
+    position: 84_000,
+    duration: Some(238_000),
+    live: false,
+    rate: 100,
+    can_seek: true,
+};
 
 #[derive(Clone, Copy)]
 pub enum Cue {
@@ -35,6 +43,8 @@ pub enum Cue {
     Copy,
     Sound,
     SoundEnds,
+    Live,
+    LiveEnds,
 }
 
 pub struct Phone {
@@ -42,6 +52,7 @@ pub struct Phone {
     notifications: Vec<Notification>,
     media: MediaState,
     volume: MediaVolume,
+    progress: (MediaProgress, Instant),
     find: FindState,
     streamed: Option<u32>,
     played: usize,
@@ -49,6 +60,7 @@ pub struct Phone {
     typed: Words,
     copied: Words,
     loud: Words,
+    position: Words,
     sent: u64,
     fresh: bool,
 }
@@ -170,7 +182,13 @@ fn incoming() -> IncomingCall {
 }
 
 impl Phone {
-    pub fn new(pairing: &Pairing, typed: Words, copied: Words, loud: Words) -> Self {
+    pub fn new(
+        pairing: &Pairing,
+        typed: Words,
+        copied: Words,
+        loud: Words,
+        position: Words,
+    ) -> Self {
         let keys = generate_phone_keys().expect("no phone keys");
         let channel = PhoneChannel::new(pairing.code().encode(), keys.private_key, keys.public_key)
             .expect("the pairing code was refused");
@@ -198,6 +216,7 @@ impl Phone {
                 level: 9,
                 max: 15,
             },
+            progress: (SONG, Instant::now()),
             find: FindState {
                 ring: true,
                 ringing: false,
@@ -209,6 +228,7 @@ impl Phone {
             typed,
             copied,
             loud,
+            position,
             sent: 0,
             fresh: false,
         };
@@ -243,6 +263,8 @@ impl Phone {
         channel.set_find(self.find);
         channel.set_media(Some(self.media.clone()));
         channel.set_media_volume(Some(self.volume));
+        channel.set_media_progress(Some(self.progress.0));
+        channel.set_media_cover(1, Some(pictures::scene(432, 432, 90)));
         channel.set_dnd(DndState {
             available: true,
             on: false,
@@ -363,6 +385,8 @@ impl Phone {
                 .share_clipboard("Copied on the phone\non two lines".into()),
             Cue::Sound => self.play(true),
             Cue::SoundEnds => self.play(false),
+            Cue::Live => self.broadcast(true),
+            Cue::LiveEnds => self.broadcast(false),
             Cue::File => {
                 self.sent += 1;
                 self.channel
@@ -377,6 +401,37 @@ impl Phone {
         let mut steps = self.channel.play_sound(alone);
         steps.extend(self.channel.set_media_volume(volume));
         steps
+    }
+
+    fn broadcast(&mut self, live: bool) -> Vec<Step> {
+        self.media.title = if live {
+            "Late Night Radio"
+        } else {
+            "Northern Lights"
+        }
+        .into();
+        let progress = MediaProgress {
+            live,
+            can_seek: !live,
+            duration: SONG.duration.filter(|_| !live),
+            ..SONG
+        };
+        let hue = if live { 200 } else { 90 };
+        let mut steps = self.channel.set_media(Some(self.media.clone()));
+        steps.extend(self.reach(progress));
+        let cover = pictures::scene(432, 432, hue);
+        steps.extend(self.channel.set_media_cover(1, Some(cover)));
+        steps
+    }
+
+    fn reach(&mut self, progress: MediaProgress) -> Vec<Step> {
+        self.progress = (progress, Instant::now());
+        self.channel.set_media_progress(Some(progress))
+    }
+
+    fn heard(&self) -> MediaProgress {
+        let (progress, since) = self.progress;
+        progress.after(since.elapsed().as_millis() as u64)
     }
 
     fn call(&self, incoming: Option<IncomingCall>) -> Vec<Step> {
@@ -456,7 +511,20 @@ impl Phone {
                     MediaAction::Pause => self.media.playing = false,
                     _ => {}
                 }
-                channel.set_media(Some(self.media.clone()))
+                let rate = if self.media.playing { 100 } else { 0 };
+                let mut steps = channel.set_media(Some(self.media.clone()));
+                steps.extend(self.reach(MediaProgress {
+                    rate,
+                    ..self.heard()
+                }));
+                steps
+            }
+            Step::MediaSeek { position, .. } => {
+                *self.position.lock().expect("position") = position.to_string();
+                self.reach(MediaProgress {
+                    position,
+                    ..self.heard()
+                })
             }
             Step::SetMediaVolume { level, .. } => {
                 self.volume.level = level;

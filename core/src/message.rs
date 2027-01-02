@@ -2,8 +2,9 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Error, FILE_CHUNK, FILE_WINDOW, MAX_FILE_BYTES, MAX_FILE_CHUNKS, MAX_PHOTO_CHUNKS,
-    MAX_PLAINTEXT, MAX_THUMBNAIL, PHOTO_CHUNK, PHOTO_WINDOW, Photo, Role, file_name_fits,
+    Error, FILE_CHUNK, FILE_WINDOW, MAX_FILE_BYTES, MAX_FILE_CHUNKS, MAX_MEDIA_COVER,
+    MAX_MEDIA_TIME, MAX_PHOTO_CHUNKS, MAX_PLAINTEXT, MAX_THUMBNAIL, MediaProgress, PHOTO_CHUNK,
+    PHOTO_WINDOW, Photo, Role, file_name_fits,
 };
 
 pub(crate) const MAX_KEY: usize = 512;
@@ -94,6 +95,14 @@ fn screen_part_fits(chunk: u16, total: u16, width: u16, height: u16) -> bool {
         && chunk < total
         && (2..=MAX_SCREEN_DIMENSION).contains(&width)
         && (2..=MAX_SCREEN_DIMENSION).contains(&height)
+}
+
+pub(crate) fn is_cover(bytes: &[u8]) -> bool {
+    bytes.len() <= MAX_MEDIA_COVER && bytes.starts_with(JPEG_SOI)
+}
+
+fn cover_of(encoded: &str) -> Option<Vec<u8>> {
+    STANDARD.decode(encoded).ok().filter(|data| is_cover(data))
 }
 
 fn thumbnail_of(encoded: &str) -> Option<Vec<u8>> {
@@ -313,6 +322,13 @@ pub struct MediaState {
 impl MediaState {
     pub fn permits(&self, session: u32, action: MediaAction) -> bool {
         self.session == session && self.actions.contains(&action)
+    }
+
+    pub fn same_track(&self, other: &Self) -> bool {
+        self.session == other.session
+            && self.title == other.title
+            && self.artist == other.artist
+            && self.artwork == other.artwork
     }
 
     pub(crate) fn fit(mut self) -> Self {
@@ -743,6 +759,23 @@ pub enum Message {
         session: u32,
         action: MediaAction,
     },
+    #[serde(rename = "media.progress")]
+    MediaProgress {
+        id: MessageId,
+        progress: Option<MediaProgress>,
+    },
+    #[serde(rename = "media.cover")]
+    MediaCover {
+        id: MessageId,
+        session: u32,
+        cover: Option<String>,
+    },
+    #[serde(rename = "media.seek")]
+    MediaSeek {
+        id: MessageId,
+        session: u32,
+        position: u64,
+    },
     #[serde(rename = "media.volume")]
     MediaVolume {
         id: MessageId,
@@ -1167,6 +1200,42 @@ impl Message {
         Ok(message)
     }
 
+    pub fn media_progress(progress: Option<MediaProgress>) -> Result<Self, Error> {
+        let message = Self::MediaProgress {
+            id: MessageId::generate()?,
+            progress,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn media_cover(session: u32, cover: Option<&[u8]>) -> Result<Self, Error> {
+        let message = Self::MediaCover {
+            id: MessageId::generate()?,
+            session,
+            cover: cover.map(|data| STANDARD.encode(data)),
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn media_cover_data(&self) -> Option<Vec<u8>> {
+        match self {
+            Self::MediaCover { cover, .. } => cover_of(cover.as_deref()?),
+            _ => None,
+        }
+    }
+
+    pub fn media_seek(session: u32, position: u64) -> Result<Self, Error> {
+        let message = Self::MediaSeek {
+            id: MessageId::generate()?,
+            session,
+            position,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
     pub fn dnd_set(on: bool) -> Result<Self, Error> {
         Ok(Self::DndSet {
             id: MessageId::generate()?,
@@ -1532,6 +1601,9 @@ impl Message {
             | Self::PhoneFind { id, .. }
             | Self::MediaControl { id, .. }
             | Self::MediaState { id, .. }
+            | Self::MediaProgress { id, .. }
+            | Self::MediaCover { id, .. }
+            | Self::MediaSeek { id, .. }
             | Self::MediaVolume { id, .. }
             | Self::MediaSetVolume { id, .. }
             | Self::DndSet { id, .. }
@@ -1594,6 +1666,7 @@ impl Message {
             | Self::PhoneRing { .. }
             | Self::PhoneLocate { .. }
             | Self::MediaControl { .. }
+            | Self::MediaSeek { .. }
             | Self::MediaSetVolume { .. }
             | Self::DndSet { .. }
             | Self::TextSend { .. }
@@ -1654,6 +1727,15 @@ impl Message {
             } => key.len() <= MAX_KEY && number.len() <= MAX_NUMBER && name.len() <= MAX_NAME,
             Self::MediaControl { session, .. } => *session != 0,
             Self::MediaState { state, .. } => state.as_ref().is_none_or(MediaState::is_valid),
+            Self::MediaProgress { progress, .. } => {
+                progress.as_ref().is_none_or(MediaProgress::is_valid)
+            }
+            Self::MediaCover { session, cover, .. } => {
+                *session != 0 && cover.as_deref().is_none_or(|data| cover_of(data).is_some())
+            }
+            Self::MediaSeek {
+                session, position, ..
+            } => *session != 0 && *position <= MAX_MEDIA_TIME,
             Self::MediaVolume { volume, .. } => volume.as_ref().is_none_or(MediaVolume::is_valid),
             Self::MediaSetVolume { session, level, .. } => {
                 *session != 0 && *level <= MAX_MEDIA_VOLUME
@@ -2450,6 +2532,83 @@ mod tests {
         assert!(volume.permits(3, 15));
         assert!(!volume.permits(3, 16));
         assert!(!volume.permits(4, 6));
+    }
+
+    #[test]
+    fn media_progress_is_checked_field_by_field() {
+        use serde_json::json;
+        let progress = json!({"session":1,"position":84_000,"duration":238_000,
+            "live":false,"rate":100,"can_seek":true});
+        let mut valid = json!({"type":"media.progress","id":"0".repeat(32),"progress":progress});
+        let message = Message::decode(valid.to_string().as_bytes()).unwrap();
+        assert_eq!(message.sender(), Role::Phone);
+        assert_eq!(
+            Message::decode(&message.encode().unwrap()).unwrap(),
+            message
+        );
+        for (field, value) in [
+            ("session", json!(0)),
+            ("position", json!(238_001)),
+            ("position", json!(-1)),
+            ("position", json!(1.5)),
+            ("duration", json!(0)),
+            ("duration", json!(MAX_MEDIA_TIME + 1)),
+            ("duration", json!(null)),
+            ("live", json!(true)),
+            ("rate", json!(1601)),
+            ("rate", json!(-100)),
+            ("extra", json!(1)),
+        ] {
+            let mut bad = valid.clone();
+            bad["progress"][field] = value;
+            assert_eq!(
+                Message::decode(bad.to_string().as_bytes()),
+                Err(Error::InvalidMessage),
+                "{field}"
+            );
+        }
+        valid["progress"] = json!(null);
+        assert!(Message::decode(valid.to_string().as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn media_covers_are_small_jpegs() {
+        let mut largest = JPEG_SOI.to_vec();
+        largest.resize(MAX_MEDIA_COVER, 0xff);
+        let message = Message::media_cover(u32::MAX, Some(&largest)).unwrap();
+        assert_eq!(message.sender(), Role::Phone);
+        let wire = message.encode().unwrap();
+        assert!(wire.len() <= MAX_PLAINTEXT);
+        let back = Message::decode(&wire).unwrap();
+        assert_eq!(back.media_cover_data(), Some(largest.clone()));
+        largest.push(0xff);
+        for (session, cover) in [
+            (1, Some(largest.as_slice())),
+            (1, Some(PNG)),
+            (1, Some(b"".as_slice())),
+            (0, None),
+        ] {
+            assert_eq!(
+                Message::media_cover(session, cover),
+                Err(Error::InvalidMessage)
+            );
+        }
+        assert!(Message::media_cover(1, None).is_ok());
+    }
+
+    #[test]
+    fn media_seeks_name_a_session_and_a_sane_position() {
+        let message = Message::media_seek(1, MAX_MEDIA_TIME).unwrap();
+        assert_eq!(message.sender(), Role::Desktop);
+        assert_eq!(
+            Message::decode(&message.encode().unwrap()).unwrap(),
+            message
+        );
+        assert_eq!(Message::media_seek(0, 1), Err(Error::InvalidMessage));
+        assert_eq!(
+            Message::media_seek(1, MAX_MEDIA_TIME + 1),
+            Err(Error::InvalidMessage)
+        );
     }
 
     #[test]

@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import uniffi.tether_core.MediaAction
+import uniffi.tether_core.MediaProgress
 import uniffi.tether_core.MediaState
 import uniffi.tether_core.MediaVolume
 
@@ -49,6 +50,8 @@ internal class MediaMonitor(
     private val quietPhone: QuietPhone,
     private val changed: (MediaState?) -> Unit,
     private val volumeChanged: (MediaVolume?) -> Unit,
+    private val progressChanged: (MediaProgress?) -> Unit,
+    private val coverChanged: (UInt, ByteArray?) -> Unit,
 ) {
     private val sessions = context.getSystemService(MediaSessionManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)
@@ -58,12 +61,18 @@ internal class MediaMonitor(
     private var players = emptyList<MediaController>()
     private var selected: MediaController? = null
     private var session = 0u
+    private var playback: PlaybackState? = null
+    private var length = TrackLength(null, live = false)
     @Volatile
     var current: MediaState? = null
         private set
 
     @Volatile
     var volume: MediaVolume? = null
+        private set
+
+    @Volatile
+    var cover: ByteArray? = null
         private set
 
     private val volumeReceiver = object : BroadcastReceiver() {
@@ -133,6 +142,9 @@ internal class MediaMonitor(
         }
     }
 
+    fun progress(): MediaProgress? =
+        playback?.takeIf { current != null }?.let { mediaProgress(session, it, length) }
+
     private fun refresh(metadataChanged: Boolean = false) {
         if (!watching) return
         try {
@@ -145,6 +157,7 @@ internal class MediaMonitor(
                 return publish(null, null)
             }
             val (player, playback) = target
+            this.playback = playback
             val playing = playback.isPlaying()
             val output = player.playbackInfo
             val reachable = !(output.isOnThisPhone() && quietPhone.soundIsElsewhere)
@@ -170,7 +183,10 @@ internal class MediaMonitor(
             if (!freshPlayer && !metadataChanged && previous != null) {
                 return publish(previous.copy(playing = playing, actions = actions), level)
             }
-            val description = runCatching { player.metadata?.description }.getOrNull()
+            val metadata = runCatching { player.metadata }.getOrNull()
+            val description = runCatching { metadata?.description }.getOrNull()
+            length = trackLength(metadata)
+            cover = mediaCover(metadata)
             val app = runCatching {
                 val manager = context.packageManager
                 manager.getApplicationLabel(manager.getApplicationInfo(player.packageName, 0)).toString()
@@ -187,6 +203,7 @@ internal class MediaMonitor(
                 ),
                 level,
             )
+            coverChanged(session, cover)
         } catch (_: SecurityException) {
             stop()
         }
@@ -223,6 +240,19 @@ internal class MediaMonitor(
         }
     }
 
+    fun seek(requested: UInt, position: ULong) {
+        refreshSessions()
+        val player = selected ?: return
+        val now = progress() ?: return
+        val end = now.duration ?: return
+        if (now.session != requested || !now.canSeek || position > end) return
+        try {
+            player.transportControls.seekTo(position.toLong())
+        } catch (_: SecurityException) {
+            stop()
+        }
+    }
+
     private fun MediaController.changeVolume(change: MediaController.() -> Unit) {
         if (playbackInfo.isOnThisPhone()) quietPhone.unlessElsewhere { change() } else change()
     }
@@ -239,6 +269,11 @@ internal class MediaMonitor(
             volume = level
             volumeChanged(level)
         }
+        if (state == null) {
+            playback = null
+            cover = null
+        }
+        progressChanged(progress())
     }
 
     private fun PlaybackState.isPlaying() = when (state) {
@@ -251,10 +286,7 @@ internal class MediaMonitor(
 
     private fun artwork(source: Bitmap): String? = runCatching {
         pngIcon { size ->
-            val scale = size.toFloat() / maxOf(source.width, source.height)
-            val width = (scale * source.width).toInt().coerceAtLeast(1)
-            val height = (scale * source.height).toInt().coerceAtLeast(1)
-            Bitmap.createScaledBitmap(source, width, height, true)
+            source.within(size)
         }?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
     }.getOrNull()
 }

@@ -249,6 +249,14 @@ fn each_side_may_only_send_its_own_message_types() {
     assert_eq!(link.desktop.send(&call("1")), Err(Error::InvalidMessage));
     let media = Message::media_state(None).unwrap();
     assert_eq!(link.desktop.send(&media), Err(Error::InvalidMessage));
+    for message in [
+        Message::media_progress(None).unwrap(),
+        Message::media_cover(1, None).unwrap(),
+    ] {
+        assert_eq!(link.desktop.send(&message), Err(Error::InvalidMessage));
+    }
+    let seek = Message::media_seek(1, 0).unwrap();
+    assert_eq!(link.phone.send(&seek), Err(Error::InvalidMessage));
     let control = Message::media_control(1, tether_core::MediaAction::Play).unwrap();
     assert_eq!(link.phone.send(&control), Err(Error::InvalidMessage));
     let colors = Message::phone_colors(vec![1]).unwrap();
