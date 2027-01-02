@@ -1,0 +1,35 @@
+name: Calls trial
+
+on:
+  pull_request:
+    paths:
+      - windows/calls-trial/**
+      - .github/workflows/calls-trial.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: calls-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    name: Build and check the calls trial
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+        working-directory: windows/calls-trial
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt; rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: ./build.ps1
+      - run: ./check.ps1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tether-calls-trial
+          path: windows/calls-trial/target/trial
+          if-no-files-found: error

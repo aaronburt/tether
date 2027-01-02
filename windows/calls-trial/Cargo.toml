@@ -1,0 +1,22 @@
+[package]
+name = "tether-calls-trial"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+windows = { version = "0.62", features = [
+    "ApplicationModel",
+    "ApplicationModel_Calls",
+    "Devices_Enumeration",
+    "Foundation_Collections",
+    "Security_Authorization_AppCapabilityAccess",
+] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+strip = true
