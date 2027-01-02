@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
 use tether_core::{MediaAction, PhoneNetwork, PhoneStatus, PowerState};
-use tether_native_engine::ui::text;
+use tether_native_engine::{SoundView, ui::text};
 use windows_reactor::*;
 
 use crate::{
     glyphs,
     parts::{self, Kind},
+    screen::Viewing,
     theme::{self, CLEAR, WHITE, hex},
     window::{Message, Section, Window, summary},
 };
@@ -64,6 +65,7 @@ impl Window {
                     .grid_row(1)
                     .content(self.places(ctx, open)),
                 StackPanel::new().grid_row(2).children((
+                    self.sound(ctx, open),
                     self.media(ctx, open),
                     parts::divider(&self.p).margin(Thickness::new(0.0, 0.0, 0.0, 2.0)),
                     self.place(
@@ -395,6 +397,47 @@ impl Window {
                     .horizontal_alignment(HorizontalAlignment::Center)
                     .vertical_alignment(VerticalAlignment::Center),
             )
+    }
+
+    fn sound(&self, ctx: &ViewContext<Self>, open: bool) -> View {
+        let screen = &self.state.screen;
+        if !screen.sound_alone {
+            return parts::nothing();
+        }
+        let (glyph, name, title) = if screen.sound == SoundView::Muted {
+            (
+                glyphs::VOLUME_OFF,
+                "Unmute phone sound",
+                "Phone sound is muted",
+            )
+        } else {
+            (
+                glyphs::VOLUME_UP,
+                "Mute phone sound",
+                "Phone sound plays here",
+            )
+        };
+        let mute = parts::icon_button(glyph, name, true)
+            .on_click(ctx.message(Message::Screen(Viewing::Mute)));
+        if !open {
+            return mute
+                .width(40.0)
+                .height(36.0)
+                .margin(Thickness::xy(4.0, 2.0))
+                .tooltip(title);
+        }
+        Grid::new()
+            .columns([GridLength::STAR, GridLength::Auto])
+            .margin(Thickness::new(20.0, 4.0, 20.0, 4.0))
+            .children((
+                parts::caption(title, self.p.soft)
+                    .vertical_alignment(VerticalAlignment::Center)
+                    .text_trimming(TextTrimming::CharacterEllipsis),
+                Border::new()
+                    .grid_column(1)
+                    .content(mute.tooltip("Only on this PC")),
+            ))
+            .into()
     }
 
     fn media(&self, ctx: &ViewContext<Self>, open: bool) -> View {

@@ -64,6 +64,12 @@ try {
                         $mark = Get-Content $saved.FullName -Stream Zone.Identifier
                         if ($mark -notcontains 'ZoneId=3') { throw 'The file from the phone is not marked as received.' }
                     }
+                    'sound-alone' {
+                        Send-Cue 'sound'
+                        [void](Find-Part $window '=Phone sound plays here')
+                    }
+                    'links-and-text' { Send-Cue 'sound-ends' }
+                    'sound-alone-muted' { [void](Find-Part $window '=Phone sound is muted') }
                     'calls-end' {
                         Assert-Loads-What-Shows $window 'calls' ([Windows.Automation.ControlType]::Text) 200
                         [void](Find-Part $window '=+1 555 0149')
@@ -119,6 +125,8 @@ try {
                 'privacy' = @('privacy')
                 'calls' = @('privacy', 'nav-calls')
                 'calls-end' = @()
+                'sound-alone' = @()
+                'sound-alone-muted' = @('=Mute phone sound')
                 'links-and-text' = @('nav-shared')
                 'files' = @()
                 'photos' = @('nav-photos')

@@ -1,5 +1,6 @@
 package dev.tether.app
 
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
@@ -542,6 +543,11 @@ fun HomeScreen(
                     }
                 },
             )
+            OpenRow(
+                title = "Choose where sound plays",
+                summary = "Play music, videos and games on a PC instead of this phone, " +
+                    "without sharing your screen",
+            ) { context.startActivity(Intent(context, SoundActivity::class.java)) }
             SwitchRow(
                 title = "Allow screen control",
                 summary = when {

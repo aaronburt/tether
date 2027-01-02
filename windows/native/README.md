@@ -68,6 +68,10 @@ crossed-out speaker that says **Phone sound is off** means the switch on the pho
 is off. The sound uses the default output of Windows and has its own slider in the
 volume mixer, under Tether. The previous app plays no sound.
 
+To hear the phone without its screen, pick this PC with the phone's
+[Play sound on](../../android/README.md#play-sound-on-a-pc-without-the-screen) tile.
+**Phone sound plays here** then shows in the sidebar, with a button to mute it.
+
 ## Send and receive files
 
 On **Links, text and files**, press **Send files** or drop files anywhere on the

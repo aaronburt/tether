@@ -78,6 +78,12 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".SoundActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Tether.Share" />
+        <activity
             android:name=".ScanActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
@@ -96,6 +102,20 @@
             android:name=".ScreenShareService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+        <service
+            android:name=".SoundShareService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+        <service
+            android:name=".SoundTile"
+            android:exported="true"
+            android:icon="@drawable/sound"
+            android:label="@string/sound_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <service
             android:name=".ScreenControlService"
             android:exported="false"

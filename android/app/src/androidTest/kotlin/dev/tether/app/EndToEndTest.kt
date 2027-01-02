@@ -28,7 +28,9 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,6 +48,7 @@ import uniffi.tether_core.NotificationRef
 import uniffi.tether_core.PhoneChannel
 import uniffi.tether_core.generatePhoneKeys
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -116,6 +119,7 @@ class EndToEndTest {
             theDesktopsFetchTheNewestPhoto()
         }
         eachDesktopWatchesTheScreenThroughARotation()
+        theTileMovesSoundToThePcAndBack()
     }
 
     private fun clearNotificationRestoredByPull() {
@@ -451,6 +455,63 @@ class EndToEndTest {
             app.choices.allowScreen = false
             LinkService.refresh(app)
             shell("appops set ${app.packageName} PROJECT_MEDIA default")
+        }
+    }
+
+    private fun theTileMovesSoundToThePcAndBack() {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val tile = "${app.packageName}/${SoundTile::class.java.name}"
+        fun choose(name: String) {
+            shell("cmd statusbar click-tile $tile")
+            val place = device.wait(Until.findObject(By.text(name)), PATIENCE)
+            SystemClock.sleep(1_000)
+            picture(device, if (name == "This phone") "sound-on-pc" else "sound-on-phone")
+            assertNotNull("$name is offered", place)
+            place.click()
+        }
+        shell("appops set ${app.packageName} PROJECT_MEDIA allow")
+        shell("pm grant ${app.packageName} ${Manifest.permission.RECORD_AUDIO}")
+        shell("cmd statusbar add-tile $tile")
+        try {
+            val (hears, cannot) = app.links.soundPlaces().filter { it.pcId != null }
+                .partition { it.problem == null }
+            assertEquals("only one desktop plays sound", 1, hears.size)
+            assertEquals(listOf("can't play sound"), cannot.map { it.problem })
+            val pc = hears.single()
+            assertNull(app.links.soundPlaysOn())
+            TonePlayer.start(::shell)
+
+            choose(pc.name)
+            await("the sound to move to the PC") { SoundShareService.pcId == pc.pcId }
+            SystemClock.sleep(SETTLE)
+            assertFalse("the screen stays private", ScreenShareService.active)
+            assertFalse(app.choices.allowScreen)
+            assertTrue("the phone is quiet while the PC plays", phoneIsQuiet())
+            assertEquals(pc.pcId, app.links.soundPlaysOn())
+
+            app.links.reconnect()
+            SystemClock.sleep(700)
+            awaitBothDesktops()
+            SystemClock.sleep(SETTLE)
+            assertEquals("a short drop keeps the PC", pc.pcId, SoundShareService.pcId)
+
+            choose("This phone")
+            await("the sound to come back") { SoundShareService.pcId == null }
+            SystemClock.sleep(SETTLE)
+            assertFalse("the phone plays again", phoneIsQuiet())
+        } finally {
+            TonePlayer.stop(::shell)
+            SoundShareService.stop()
+            shell("cmd statusbar remove-tile $tile")
+            shell("cmd statusbar collapse")
+            shell("appops set ${app.packageName} PROJECT_MEDIA default")
+        }
+    }
+
+    private fun picture(device: UiDevice, name: String) {
+        InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let {
+            File(it).mkdirs()
+            device.takeScreenshot(File(it, "$name.png"))
         }
     }
 

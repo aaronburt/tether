@@ -33,6 +33,8 @@ pub enum Cue {
     CallEnds,
     File,
     Copy,
+    Sound,
+    SoundEnds,
 }
 
 pub struct Phone {
@@ -42,6 +44,7 @@ pub struct Phone {
     find: FindState,
     streamed: Option<u32>,
     played: usize,
+    sound_alone: bool,
     typed: Words,
     copied: Words,
     sent: u64,
@@ -195,6 +198,7 @@ impl Phone {
             },
             streamed: None,
             played: 0,
+            sound_alone: false,
             typed,
             copied,
             sent: 0,
@@ -348,12 +352,19 @@ impl Phone {
             Cue::Copy => self
                 .channel
                 .share_clipboard("Copied on the phone\non two lines".into()),
+            Cue::Sound => self.play(true),
+            Cue::SoundEnds => self.play(false),
             Cue::File => {
                 self.sent += 1;
                 self.channel
                     .send_file(self.sent, "Garden plan.pdf".into(), FILE_SIZE)
             }
         }
+    }
+
+    fn play(&mut self, alone: bool) -> Vec<Step> {
+        self.sound_alone = alone;
+        self.channel.play_sound(alone)
     }
 
     fn call(&self, incoming: Option<IncomingCall>) -> Vec<Step> {
@@ -368,7 +379,8 @@ impl Phone {
     }
 
     fn sends_sound(&self) -> bool {
-        self.streamed.is_some() && self.channel.desktop_plays_sound()
+        let with_screen = self.streamed.is_some() && self.channel.desktop_plays_sound();
+        with_screen || (self.sound_alone && self.channel.desktop_hears_phone())
     }
 
     fn sound(&mut self) -> Vec<Step> {
