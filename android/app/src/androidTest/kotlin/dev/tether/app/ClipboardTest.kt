@@ -60,6 +60,9 @@ class ClipboardTest {
     @Test
     fun sharingTheClipboardStaysOffAndSaysWhyWithoutShizuku() {
         app.choices.shareClipboard = false
+        device.executeShellCommand(
+            "cmd notification allow_listener ${app.packageName}/${NotificationForwarder::class.java.name}",
+        )
         ActivityScenario.launch(MainActivity::class.java).use {
             device.scrollTo(By.text("Receive clipboard"))
             picture("receive-clipboard")
