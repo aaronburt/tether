@@ -45,6 +45,10 @@ In PowerShell, replace the second line with
    "Allow restricted settings" from the menu on the app's info page.
 2. Let Tether ignore battery optimisation, so the link survives with the screen off.
 3. Scan the code your desktop shows.
+   If the relay or PC has an address in your local network, Android 17 and later
+   asks to find nearby devices. Allow it, or Tether cannot connect to it. The code
+   can also come from a PC
+   [without a relay](../docs/using-windows.md#connect-without-a-relay-testing).
 4. Open "Apps to mirror" and pick apps, or switch on "All apps". Nothing is
    forwarded until you do.
 5. Press "Send test notification" on the main screen. It goes through the relay

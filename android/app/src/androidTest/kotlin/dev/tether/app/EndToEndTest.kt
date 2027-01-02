@@ -47,6 +47,7 @@ import uniffi.tether_core.Notification
 import uniffi.tether_core.NotificationRef
 import uniffi.tether_core.PhoneChannel
 import uniffi.tether_core.generatePhoneKeys
+import uniffi.tether_core.readPairingCode
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
@@ -120,6 +121,44 @@ class EndToEndTest {
         }
         eachDesktopWatchesTheScreenThroughARotation()
         theTileMovesSoundToThePcAndBack()
+    }
+
+    @Test
+    fun aPcIsReachedWithoutARelay() {
+        val code = InstrumentationRegistry.getArguments().getString("pairingCodeDirect")
+        assumeNotNull(code)
+        assertEquals(true, readPairingCode(code!!).direct)
+        val keys = generatePhoneKeys()
+        val channel = PhoneChannel(code, keys.privateKey, keys.publicKey)
+        assertEquals(2, channel.addresses().size)
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        val seen = LinkedBlockingQueue<Status>()
+        val client = LinkClient(channel, OkHttpClient(), executor) { seen.add(it) }
+        fun until(wanted: Status) {
+            val deadline = SystemClock.uptimeMillis() + PATIENCE
+            while (true) {
+                val left = deadline - SystemClock.uptimeMillis()
+                val status = seen.poll(left.coerceAtLeast(0), TimeUnit.MILLISECONDS)
+                assertNotNull("the PC was not reached: $wanted", status)
+                if (status == wanted) return
+            }
+        }
+        fun deliver(text: String) {
+            client.notify(Notification(text, "Tether test", "Direct", text, 1))
+            executor.submit {}.get()
+            await("an acknowledgement of $text") { channel.unacknowledged() == 0u }
+        }
+        client.start()
+        try {
+            until(Status.Connected)
+            deliver("tether-e2e-direct first")
+            client.networkChanged()
+            until(Status.Connecting)
+            until(Status.Connected)
+            deliver("tether-e2e-direct again")
+        } finally {
+            client.stop()
+        }
     }
 
     private fun clearNotificationRestoredByPull() {

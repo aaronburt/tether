@@ -26,6 +26,8 @@ data class Access(
     val openAppInfo: () -> Unit,
     val askBattery: () -> Unit,
     val askNotifications: () -> Unit,
+    val localNetworkAccess: Boolean,
+    val askLocalNetwork: () -> Unit,
     val askCallLog: () -> Unit,
     val locationAccess: Boolean,
     val askLocation: () -> Unit,

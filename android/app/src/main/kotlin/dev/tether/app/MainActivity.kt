@@ -35,6 +35,12 @@ class MainActivity : ComponentActivity() {
             val notifications = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission(),
             ) { resumed.intValue++ }
+            val localNetwork = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions(),
+            ) {
+                if (hasLocalNetworkAccess(this)) app.links.reconnect()
+                resumed.intValue++
+            }
             val callLog = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestMultiplePermissions(),
             ) { results ->
@@ -135,6 +141,8 @@ class MainActivity : ComponentActivity() {
                             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     },
+                    localNetworkAccess = hasLocalNetworkAccess(this),
+                    askLocalNetwork = { localNetwork.launch(localNetworkPermissions()) },
                     askCallLog = {
                         callLog.launch(
                             arrayOf(

@@ -65,6 +65,7 @@ class LinkClient(
 ) {
     @Volatile
     private var socket: WebSocket? = null
+    private val attempts = mutableListOf<WebSocket>()
     private var retry: ScheduledFuture<*>? = null
     private var wait = FIRST_RETRY
     private var stopped = false
@@ -81,6 +82,7 @@ class LinkClient(
     fun stop() = run {
         stopped = true
         retry?.cancel(false)
+        abandonAttempts()
         socket?.close(1000, null)
         socket = null
         joined = false
@@ -265,13 +267,35 @@ class LinkClient(
     private fun open() {
         if (stopped) return
         changed(Status.Connecting)
-        val request = runCatching { Request.Builder().url(channel.relayUrl()).build() }
-        socket = request.map { http.newWebSocket(it, Listener()) }.getOrNull()
-        if (socket == null) changed(Status.Refused)
+        abandonAttempts()
+        for (address in channel.addresses()) {
+            val request = runCatching { Request.Builder().url(address).build() }
+            request.onSuccess { attempts += http.newWebSocket(it, Listener()) }
+        }
+        if (attempts.isEmpty()) changed(Status.Refused)
+    }
+
+    private fun abandonAttempts() {
+        attempts.forEach(WebSocket::cancel)
+        attempts.clear()
+    }
+
+    private fun opened(webSocket: WebSocket) {
+        if (!attempts.remove(webSocket)) return webSocket.cancel()
+        abandonAttempts()
+        socket = webSocket
+        joined = true
+        perform(channel.opened())
+    }
+
+    private fun failed(webSocket: WebSocket) {
+        val lastAttempt = attempts.remove(webSocket) && attempts.isEmpty()
+        if (webSocket === socket || lastAttempt) backOff()
     }
 
     private fun reconnect(delay: Long) {
         if (stopped) return
+        abandonAttempts()
         socket?.cancel()
         socket = null
         joined = false
@@ -296,8 +320,10 @@ class LinkClient(
     private fun perform(steps: List<Step>) {
         for (step in steps) {
             when (step) {
+                is Step.Join -> if (socket?.send(step.request) != true) return backOff()
+
                 is Step.Send -> {
-                    val activeSocket = socket ?: return backOff()
+                    val activeSocket = socket ?: return
                     if (!activeSocket.send(step.frame.toByteString())) return backOff()
                 }
 
@@ -450,10 +476,7 @@ class LinkClient(
             if (webSocket === socket) task()
         }
 
-        override fun onOpen(webSocket: WebSocket, response: Response) = current(webSocket) {
-            webSocket.send(channel.joinRequest())
-            joined = true
-        }
+        override fun onOpen(webSocket: WebSocket, response: Response) = run { opened(webSocket) }
 
         override fun onMessage(webSocket: WebSocket, text: String) = current(webSocket) {
             perform(channel.receivedText(text))
@@ -467,7 +490,7 @@ class LinkClient(
             current(webSocket) { backOff() }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-            current(webSocket) { backOff() }
+            run { failed(webSocket) }
     }
 
     private companion object {
