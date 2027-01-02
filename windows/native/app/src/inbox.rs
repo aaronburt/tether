@@ -504,7 +504,7 @@ fn group_cards(group: &Group, grouped: bool, look: &Look) -> View {
     };
     let heading = grouped.then(|| {
         component::<Heading>(
-            "heading",
+            format!("heading {}", group.app),
             HeadingInput {
                 group: group.clone(),
                 look: look.clone(),
