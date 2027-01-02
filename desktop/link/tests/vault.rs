@@ -7,7 +7,7 @@ use tether_link::{Pairing, Vault};
 fn a_pairing_survives_windows_credential_manager() {
     let vault = Vault::new("Tether automated test");
     vault.forget().unwrap();
-    assert_eq!(vault.load().unwrap(), None);
+    assert_eq!(vault.load::<Pairing>().unwrap(), None);
 
     let mut pairing = Pairing {
         relay: format!("wss://{}.example.com/", "a".repeat(200)),
@@ -24,5 +24,5 @@ fn a_pairing_survives_windows_credential_manager() {
     assert_eq!(vault.load().unwrap(), Some(pairing));
 
     vault.forget().unwrap();
-    assert_eq!(vault.load().unwrap(), None);
+    assert_eq!(vault.load::<Pairing>().unwrap(), None);
 }

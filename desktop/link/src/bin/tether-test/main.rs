@@ -2,24 +2,29 @@ mod record;
 
 use std::{
     env, fs,
+    net::SocketAddr,
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::Arc,
     time::Duration,
 };
 
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tether_core::{
     CallAction, CallEntry, CallKind, ClipboardState, KeyPair, Message, Notification, PairingCode,
     PublicKey, Secret, SetupKey,
 };
 use tether_link::{
-    ClipboardCommand, ClipboardUpdate, Extras, FileAccess, FileCommand, FileUpdate, FindCommand,
-    Pairing, PhotoCommand, PhotoUpdate, TestPhone, Timing, Update, run_with_extras,
+    ClipboardCommand, ClipboardUpdate, DirectPairing, Extras, FileAccess, FileCommand, FileUpdate,
+    FindCommand, Pairing, PhotoCommand, PhotoUpdate, TestPhone, Timing, Update, run_direct,
+    run_with_extras,
 };
-use tokio::sync::mpsc;
+use tokio::{net::TcpListener, sync::mpsc};
 
 const USAGE: &str = "usage:
   tether-test pair <setup key> <pairing file>
+  tether-test direct <pairing file> <port> <address of this computer>...
   tether-test listen <pairing file> <download folder> [video]
   tether-test phone <pairing code> <phone key file> <text>
   tether-test unpair <pairing file>
@@ -64,11 +69,18 @@ fn call_hash(call: &CallEntry) -> String {
     ))
 }
 
-fn load(path: &str) -> Result<Pairing, Box<dyn std::error::Error>> {
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Saved {
+    Relay(Pairing),
+    Direct(DirectPairing),
+}
+
+fn load(path: &str) -> Result<Saved, Box<dyn std::error::Error>> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
-fn save(path: &str, pairing: &Pairing) -> Outcome {
+fn save(path: &str, pairing: &impl Serialize) -> Outcome {
     Ok(fs::write(path, serde_json::to_vec(pairing)?)?)
 }
 
@@ -100,27 +112,56 @@ async fn command(arguments: &[String]) -> Outcome {
             save(file, &pairing)?;
             println!("{}", pairing.code().encode());
         }
+        ["direct", file, port, addresses @ ..] if !addresses.is_empty() => {
+            let mut pairing = DirectPairing::create(port.parse()?)?;
+            for address in addresses {
+                pairing
+                    .addresses
+                    .push(SocketAddr::new(address.parse()?, pairing.port));
+            }
+            save(file, &pairing)?;
+            println!("{}", pairing.code().encode());
+        }
         ["listen", file, folder, options @ ..] if matches!(options, [] | ["video"]) => {
             let (updates, mut received) = mpsc::channel(64);
             let downloads = Path::new(folder).join("downloads");
             fs::create_dir_all(&downloads)?;
             let (files, commands) = mpsc::channel(4);
-            tokio::spawn(run_with_extras(
-                load(file)?,
-                updates,
-                Timing::default(),
-                mpsc::channel(1).1,
-                Extras {
-                    files: Some(FileAccess {
-                        folder: downloads,
-                        commands,
-                    }),
-                    video: !options.is_empty(),
-                    sound: !options.is_empty(),
-                    clipboard: true,
-                    volume: !options.is_empty(),
-                },
-            ));
+            let extras = Extras {
+                files: Some(FileAccess {
+                    folder: downloads,
+                    commands,
+                }),
+                video: !options.is_empty(),
+                sound: !options.is_empty(),
+                clipboard: true,
+                volume: !options.is_empty(),
+            };
+            let refresh = mpsc::channel(1).1;
+            let timing = Timing::default();
+            let saved = load(file)?;
+            match &saved {
+                Saved::Relay(pairing) => {
+                    tokio::spawn(run_with_extras(
+                        pairing.clone(),
+                        updates,
+                        timing,
+                        refresh,
+                        extras,
+                    ));
+                }
+                Saved::Direct(pairing) => {
+                    let listener = TcpListener::bind(("0.0.0.0", pairing.port)).await?;
+                    tokio::spawn(run_direct(
+                        pairing.clone(),
+                        Arc::new(listener),
+                        updates,
+                        timing,
+                        refresh,
+                        extras,
+                    ));
+                }
+            }
             let mut file_sent = false;
             let mut finder: Option<mpsc::Sender<FindCommand>> = None;
             let (mut located, mut rung, mut stopped) = (false, false, false);
@@ -137,6 +178,16 @@ async fn command(arguments: &[String]) -> Outcome {
                 match update {
                     Update::Paired(pairing) => {
                         save(file, &pairing)?;
+                        println!("paired");
+                    }
+                    Update::DirectPaired(phone) => {
+                        if let Saved::Direct(pairing) = &saved {
+                            let pairing = DirectPairing {
+                                phone: Some(phone),
+                                ..pairing.clone()
+                            };
+                            save(file, &pairing)?;
+                        }
                         println!("paired");
                     }
                     Update::Status(status) => println!("status: {status:?}"),
@@ -398,7 +449,9 @@ async fn command(arguments: &[String]) -> Outcome {
             record::record(listen, relay, file, frame.parse()?).await?;
         }
         ["unpair", file] => {
-            load(file)?.leave().await?;
+            if let Saved::Relay(pairing) = load(file)? {
+                pairing.leave().await?;
+            }
             fs::remove_file(file)?;
         }
         _ => return Err(USAGE.into()),

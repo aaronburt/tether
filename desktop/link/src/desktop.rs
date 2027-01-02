@@ -1,6 +1,7 @@
 use std::{
     collections::{HashSet, VecDeque},
     convert::Infallible,
+    sync::Arc,
     time::Duration,
 };
 
@@ -9,11 +10,12 @@ use tether_core::{
     DISMISS, DND, DndState, FILES, FindState, ICONS, LOCATION, LocationFix, MAX_DISMISS,
     MAX_NOTIFICATIONS, MEDIA, MEDIA_VOLUME, MediaAction, MediaState, MediaVolume, Message,
     MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_SOUND,
-    PHONE_STATUS, PHOTOS, PROTOCOL_VERSION, PendingPeer, PhoneStatus, Photo, REPLY, RING, Refusal,
-    RelayEvent, ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING,
-    SCREEN_VIDEO, SHARE_TEXT, ScreenState, ScreenStatus, Session,
+    PHONE_STATUS, PHOTOS, PROTOCOL_VERSION, PendingPeer, PhoneStatus, Photo, PublicKey, REPLY,
+    RING, Refusal, RelayEvent, ReplyResult, Responder, Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND,
+    SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenState, ScreenStatus, Session,
 };
 use tokio::{
+    net::TcpListener,
     sync::{mpsc, watch},
     time::Instant,
 };
@@ -21,6 +23,7 @@ use tokio::{
 use crate::{
     LinkError, Pairing,
     clipboard::{Clipboard, ClipboardCommand, ClipboardUpdate},
+    direct::{DirectPairing, Door, Visitor},
     files::{
         FILE_PACE, FILE_PACE_WHILE_WATCHING, FileAccess, FileCommand, FileUpdate, Files, Turn,
     },
@@ -36,6 +39,7 @@ const LOCATE_TIMEOUT: Duration = Duration::from_secs(45);
 const AWAITED_TEXTS: usize = 16;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(15);
 const PENDING_REPLIES: usize = 8;
+const BEAT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
@@ -51,6 +55,7 @@ pub enum Update {
     Status(Status),
     RelayLatency(Duration),
     Paired(Box<Pairing>),
+    DirectPaired(PublicKey),
     Dismissals(mpsc::Sender<Vec<NotificationRef>>),
     Cleared(Vec<NotificationRef>),
     Replies(mpsc::Sender<ReplyCommand>),
@@ -518,9 +523,38 @@ impl RelayProbe {
     }
 }
 
+enum Place {
+    Relay(Box<Pairing>),
+    Direct { known: bool, door: Door },
+}
+
+impl Place {
+    fn met(&mut self, key: PublicKey) -> Option<Update> {
+        match self {
+            Self::Relay(pairing) if pairing.phone.is_none() => {
+                pairing.phone = Some(key);
+                Some(Update::Paired(pairing.clone()))
+            }
+            Self::Direct { known, .. } if !*known => {
+                *known = true;
+                Some(Update::DirectPaired(key))
+            }
+            _ => None,
+        }
+    }
+
+    async fn visitor(&mut self) -> Visitor {
+        match self {
+            Self::Relay(_) => std::future::pending().await,
+            Self::Direct { door, .. } => door.visitor().await,
+        }
+    }
+}
+
 struct Desktop {
     kind: Kind,
-    pairing: Pairing,
+    place: Place,
+    waiting: Option<Visitor>,
     updates: mpsc::Sender<Update>,
     timing: Timing,
     seen: Seen,
@@ -591,6 +625,34 @@ pub async fn run_service(
     .await
 }
 
+pub async fn run_direct(
+    pairing: DirectPairing,
+    listener: Arc<TcpListener>,
+    updates: mpsc::Sender<Update>,
+    timing: Timing,
+    refresh: mpsc::Receiver<()>,
+    extras: Extras,
+) -> Infallible {
+    let kind = Kind::Pc {
+        video: extras.video,
+        sound: extras.sound,
+    };
+    let place = Place::Direct {
+        known: pairing.phone.is_some(),
+        door: Door::open(pairing, listener),
+    };
+    let mut desktop = Desktop::new(kind, place, updates, timing, refresh, extras);
+    loop {
+        desktop.tell(Update::Status(Status::WaitingForPhone)).await;
+        let visitor = match desktop.waiting.take() {
+            Some(visitor) => visitor,
+            None => desktop.place.visitor().await,
+        };
+        let Err(_) = desktop.welcome(visitor).await;
+        desktop.pause_files();
+    }
+}
+
 async fn drive(
     kind: Kind,
     pairing: Pairing,
@@ -599,22 +661,8 @@ async fn drive(
     refresh: mpsc::Receiver<()>,
     extras: Extras,
 ) -> Infallible {
-    let (files, file_commands) = match extras.files {
-        Some(FileAccess { folder, commands }) => (Some(Files::new(folder)), commands),
-        None => (None, closed()),
-    };
-    let mut desktop = Desktop {
-        kind,
-        pairing,
-        updates,
-        timing,
-        seen: Seen::default(),
-        refresh,
-        files,
-        file_commands,
-        clipboard: extras.clipboard,
-        volume: extras.volume,
-    };
+    let place = Place::Relay(Box::new(pairing));
+    let mut desktop = Desktop::new(kind, place, updates, timing, refresh, extras);
     let mut wait = desktop.timing.first_retry;
     loop {
         desktop.tell(Update::Status(Status::Connecting)).await;
@@ -642,6 +690,33 @@ async fn drive(
 }
 
 impl Desktop {
+    fn new(
+        kind: Kind,
+        place: Place,
+        updates: mpsc::Sender<Update>,
+        timing: Timing,
+        refresh: mpsc::Receiver<()>,
+        extras: Extras,
+    ) -> Self {
+        let (files, file_commands) = match extras.files {
+            Some(FileAccess { folder, commands }) => (Some(Files::new(folder)), commands),
+            None => (None, closed()),
+        };
+        Self {
+            kind,
+            place,
+            waiting: None,
+            updates,
+            timing,
+            seen: Seen::default(),
+            refresh,
+            files,
+            file_commands,
+            clipboard: extras.clipboard,
+            volume: extras.volume,
+        }
+    }
+
     async fn tell(&self, update: Update) {
         let _ = self.updates.send(update).await;
     }
@@ -686,30 +761,63 @@ impl Desktop {
     }
 
     async fn connection(&mut self, joined: &mut bool) -> Result<Infallible, LinkError> {
+        let Place::Relay(pairing) = &self.place else {
+            return Err(LinkError::Protocol);
+        };
         let request = ClientRequest::Join {
             version: PROTOCOL_VERSION,
             role: Role::Desktop,
-            channel: self.pairing.channel,
-            token: self.pairing.token.clone(),
+            channel: pairing.channel,
+            token: pairing.token.clone(),
         };
-        let mut socket = Socket::open(&self.pairing.relay, &request).await?;
+        let mut socket = Socket::open(&pairing.relay, &request).await?;
         if !matches!(socket.event().await?, RelayEvent::Joined { .. }) {
             return Err(LinkError::Protocol);
         }
         *joined = true;
         self.tell(Update::Status(Status::WaitingForPhone)).await;
 
+        self.serve(socket, Phone::Absent).await
+    }
+
+    async fn welcome(&mut self, visitor: Visitor) -> Result<Infallible, LinkError> {
+        let Visitor {
+            mut socket,
+            session,
+            key,
+            hello,
+        } = visitor;
+        let phone = self.secured(&mut socket, session, key, hello).await?;
+        self.serve(socket, phone).await
+    }
+
+    async fn serve(
+        &mut self,
+        mut socket: Socket,
+        mut phone: Phone,
+    ) -> Result<Infallible, LinkError> {
         let mut probe = RelayProbe::default();
         if matches!(self.kind, Kind::Pc { .. })
             && let Some(id) = probe.start(Instant::now())
         {
             socket.ping(id).await?;
         }
-        let mut phone = Phone::Absent;
+        let mut beat = matches!(self.place, Place::Direct { .. }).then(|| Instant::now() + BEAT);
         loop {
             let incoming = match &mut phone {
                 Phone::Secured(phone) => tokio::select! {
                     incoming = socket.next(self.timing.silence) => incoming?,
+                    visitor = self.place.visitor() => {
+                        self.waiting = Some(visitor);
+                        return Err(LinkError::Refused(Refusal::Replaced));
+                    }
+                    () = expiry(beat) => {
+                        beat = Some(Instant::now() + BEAT);
+                        if let Some(id) = probe.start(Instant::now()) {
+                            socket.ping(id).await?;
+                        }
+                        continue;
+                    }
                     Some(items) = phone.dismissals.recv() => {
                         for batch in items.chunks(MAX_DISMISS) {
                             let message = Message::dismiss(batch.to_vec())?;
@@ -982,6 +1090,27 @@ impl Desktop {
         Ok(())
     }
 
+    async fn secured(
+        &mut self,
+        socket: &mut Socket,
+        session: Session,
+        key: PublicKey,
+        hello: Message,
+    ) -> Result<Phone, LinkError> {
+        let mut phone = Box::new(SecuredPhone::new(session));
+        if let Message::Hello { features, .. } = hello {
+            self.agree(socket, &mut phone, &features).await?;
+        }
+        if let Some(update) = self.place.met(key) {
+            self.tell(update).await;
+        }
+        if phone.pull_notifications(socket).await? {
+            self.tell(Update::SyncStarted).await;
+        }
+        self.tell(Update::Status(Status::Secured)).await;
+        Ok(Phone::Secured(phone))
+    }
+
     async fn frame(
         &mut self,
         socket: &mut Socket,
@@ -990,11 +1119,14 @@ impl Desktop {
     ) -> Result<Phone, LinkError> {
         match phone {
             Phone::Absent => {
+                let Place::Relay(pairing) = &self.place else {
+                    return Err(LinkError::Protocol);
+                };
                 let accepted = Responder::accept(
-                    &self.pairing.keys(),
-                    &self.pairing.psk,
-                    &self.pairing.channel,
-                    self.pairing.phone.as_ref(),
+                    &pairing.keys(),
+                    &pairing.psk,
+                    &pairing.channel,
+                    pairing.phone.as_ref(),
                     frame,
                 );
                 let Ok((pending, reply)) = accepted else {
@@ -1005,20 +1137,7 @@ impl Desktop {
             }
             Phone::Pending(pending) => {
                 let (session, key, hello) = pending.confirm(frame)?;
-                let mut phone = Box::new(SecuredPhone::new(session));
-                if let Message::Hello { features, .. } = hello {
-                    self.agree(socket, &mut phone, &features).await?;
-                }
-                if self.pairing.phone.is_none() {
-                    self.pairing.phone = Some(key);
-                    self.tell(Update::Paired(Box::new(self.pairing.clone())))
-                        .await;
-                }
-                if phone.pull_notifications(socket).await? {
-                    self.tell(Update::SyncStarted).await;
-                }
-                self.tell(Update::Status(Status::Secured)).await;
-                Ok(Phone::Secured(phone))
+                self.secured(socket, session, key, hello).await
             }
             Phone::Secured(mut phone) => {
                 let message = phone.session.receive(frame)?;

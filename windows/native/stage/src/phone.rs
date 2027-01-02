@@ -10,7 +10,6 @@ use tether_core::{
     PhoneNetwork, PhoneStatus, Photo, PowerState, ReplyResult, ScreenControl, ScreenKey,
     ScreenState, ScreenStatus, Step, generate_phone_keys,
 };
-use tether_link::Pairing;
 use tokio::{
     sync::broadcast,
     task::{JoinHandle, spawn_blocking},
@@ -170,9 +169,9 @@ fn incoming() -> IncomingCall {
 }
 
 impl Phone {
-    pub fn new(pairing: &Pairing, typed: Words, copied: Words, loud: Words) -> Self {
+    pub fn new(code: String, typed: Words, copied: Words, loud: Words) -> Self {
         let keys = generate_phone_keys().expect("no phone keys");
-        let channel = PhoneChannel::new(pairing.code().encode(), keys.private_key, keys.public_key)
+        let channel = PhoneChannel::new(code, keys.private_key, keys.public_key)
             .expect("the pairing code was refused");
         let phone = Self {
             channel,
@@ -298,10 +297,14 @@ impl Phone {
         &mut self,
         mut cues: broadcast::Receiver<Cue>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let (mut socket, _) = connect_async(self.channel.relay_url()).await?;
-        socket
-            .send(Frame::text(self.channel.join_request()))
-            .await?;
+        let (mut socket, _) = connect_async(self.channel.addresses().remove(0)).await?;
+        for step in self.channel.opened() {
+            match step {
+                Step::Join { request } => socket.send(Frame::text(request)).await?,
+                Step::Send { frame } => socket.send(Frame::binary(frame)).await?,
+                _ => {}
+            }
+        }
         let mut beat = interval(PICTURE_EVERY);
         beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut tune = interval(sound::MESSAGE_EVERY);

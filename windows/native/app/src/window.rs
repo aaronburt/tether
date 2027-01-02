@@ -29,7 +29,7 @@ use crate::{
     parts::{self, Kind},
     photos::{Album, Browsing},
     screen::{Viewer, Viewing},
-    settings::{Folds, Leaving, Setting, Updating},
+    settings::{Folds, Leaving, Setting, Switching, Updating},
     shared::Sharing,
     theme::{CLEAR, DARK, LIGHT, Palette},
 };
@@ -202,6 +202,7 @@ pub struct Window {
     pub viewer: Viewer,
     pub folds: Folds,
     pub leaving: Leaving,
+    pub switching: Switching,
     pub updating: Updating,
     pub ticking: Option<ComponentTimer>,
     pub credits: Option<Credits>,
@@ -281,7 +282,7 @@ impl Window {
     pub fn refresh(&mut self) {
         self.state = Rc::new(engine::view(self.app()));
         self.read_at = Instant::now();
-        let pairing = self.state.qr.is_some();
+        let pairing = !self.state.paired;
         let mut kept = self.session.kept.borrow_mut();
         if !self.state.set_up {
             kept.section = Section::Home;
@@ -726,13 +727,8 @@ impl Window {
             return self.setup(ctx);
         }
         let section = self.section();
-        if let Some(qr) = self
-            .state
-            .qr
-            .as_ref()
-            .filter(|_| section != Section::Settings)
-        {
-            return self.pairing(qr);
+        if !self.state.paired && section != Section::Settings {
+            return self.pairing(ctx);
         }
         match section {
             Section::Home => self.notifications(ctx),
@@ -785,6 +781,7 @@ impl Component for Window {
             viewer: Viewer::default(),
             folds: Folds::default(),
             leaving: Leaving::default(),
+            switching: Switching::default(),
             updating: Updating::default(),
             ticking: None,
             credits: None,
@@ -1144,7 +1141,7 @@ impl Component for Window {
                 Grid::new()
                     .keyed_children([keyed(if self.p.dark { "dark" } else { "light" }, body)]),
             )
-            .content_dialog(self.leaving_dialog(ctx))
+            .content_dialog(self.dialog(ctx))
     }
 }
 

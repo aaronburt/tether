@@ -304,6 +304,62 @@ try {
             Start-Sleep -Seconds 1
         }
 
+        $rule = 'Tether stage direct connection (testing)'
+        $process = Start-Native $App $Out 'direct'
+        try {
+            $window = Wait-Window $process
+            [void](Find-Part $window '=Connected' 20)
+            Press-Part $window 'nav-settings'
+            Show-Part $window 'direct'
+            Save-Window $window "$Out/direct-off.png"
+            Press-Part $window 'direct'
+            [void](Find-Part $window '=Connect without a relay?')
+            Save-Window $window "$Out/direct-warning.png"
+            Press-Part $window 'CloseButton'
+            if (Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue) { throw 'Cancelling changed the firewall.' }
+            Press-Part $window 'direct'
+            Press-Part $window 'PrimaryButton'
+            [void](Find-Part $window 'qr' 40)
+            [void](Find-Part $window '=Only works at home' 10)
+            Save-Window $window "$Out/direct-pairing.png"
+            $port = Get-OpenPort $process
+            $let = Get-NetFirewallRule -DisplayName $rule | Get-NetFirewallPortFilter
+            if ($let.Protocol -ne 'TCP' -or $let.LocalPort -ne $port) { throw "The firewall lets in $($let.Protocol) $($let.LocalPort), not TCP $port." }
+
+            [void](Send-Cue 'direct-phone')
+            [void](Find-Part $window '=Connected' 20)
+            [void](Find-Part $window '=Clear all' 20)
+            Save-Window $window "$Out/direct-connected.png"
+            Press-Part $window 'nav-settings'
+            Show-Part $window 'direct'
+            Save-Window $window "$Out/direct-settings.png"
+
+            Stop-Process -Id $process.Id -Force
+            Start-Sleep -Seconds 2
+            $process = Start-Native $App $Out 'direct-again'
+            $window = Wait-Window $process
+            [void](Find-Part $window '=Connected' 20)
+            if ((Get-OpenPort $process) -ne $port) { throw 'The port changed when Tether started again.' }
+
+            Press-Part $window 'nav-settings'
+            Show-Part $window 'direct'
+            Press-Part $window '=Turn off connecting without a relay'
+            [void](Find-Part $window '=Connected to your relay' 20)
+            [void](Find-Part $window '=Connected' 20)
+            if (Get-NetTCPConnection -State Listen -OwningProcess $process.Id -ErrorAction SilentlyContinue) { throw 'Tether still listens after it was turned off.' }
+            Save-Window $window "$Out/direct-off-again.png"
+        }
+        catch {
+            $failures += "direct: $_"
+            Save-Screen "$Out/direct-failed.png"
+            Save-Crashes "$Out/direct-crashes.txt"
+        }
+        finally {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 1
+        }
+
         $process = Start-Native $App $Out 'untrusted' 'fresh'
         try {
             $window = Wait-Window $process

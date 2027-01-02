@@ -32,7 +32,7 @@ pub use message::{
     SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenKey, ScreenState,
     ScreenStatus, ScreenVideoChunk, copyable, shareable, typeable,
 };
-pub use pairing::{PairingCode, SetupKey};
+pub use pairing::{DirectCode, MAX_ADDRESSES, PairingCode, SetupKey};
 pub use phone::{
     DesktopSummary, LinkState, PhoneChannel, PhoneKeys, Step, generate_phone_keys,
     read_pairing_code,

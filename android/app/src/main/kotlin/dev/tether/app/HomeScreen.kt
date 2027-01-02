@@ -185,12 +185,18 @@ fun HomeScreen(
         askedScreenControlAt >= 0 && resumed > askedScreenControlAt && !access.screenControlAccess
     val callsEnabled = shareCalls && access.callLogAccess
     val callLogDenied = askedCallLogAt >= 0 && resumed > askedCallLogAt && !access.callLogAccess
+    var askedLocalNetworkAt by rememberSaveable { mutableIntStateOf(-1) }
+    val localNetworkDenied = askedLocalNetworkAt >= 0 && resumed > askedLocalNetworkAt
+    val askLocalNetwork = {
+        askedLocalNetworkAt = resumed
+        access.askLocalNetwork()
+    }
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     val extras = LocalExtras.current
 
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         val code = result.contents ?: return@rememberLauncherForActivityResult
-        if (runCatching { readPairingCode(code) }.isFailure) {
+        val desktop = runCatching { readPairingCode(code) }.getOrElse {
             problem = "That is not a Tether pairing code."
             return@rememberLauncherForActivityResult
         }
@@ -200,7 +206,11 @@ fun HomeScreen(
         }.onSuccess {
             problem = null
             changes++
-            access.askNotifications()
+            if (desktop.needsLocalNetwork && !access.localNetworkAccess) {
+                askLocalNetwork()
+            } else {
+                access.askNotifications()
+            }
             LinkService.refresh(context)
         }.onFailure {
             problem = "Could not save this pairing. Try again."
@@ -275,6 +285,12 @@ fun HomeScreen(
                             pairing = pairing,
                             customName = names[pairing.id],
                             status = statuses[pairing.id],
+                            localNetworkAccess = access.localNetworkAccess,
+                            allowLocalNetwork = if (localNetworkDenied) {
+                                access.openAppInfo
+                            } else {
+                                askLocalNetwork
+                            },
                             rename = { renaming = pairing },
                             unpair = { removing = pairing },
                         )
@@ -649,12 +665,15 @@ private fun PcRow(
     pairing: Pairing,
     customName: String?,
     status: Status?,
+    localNetworkAccess: Boolean,
+    allowLocalNetwork: () -> Unit,
     rename: () -> Unit,
     unpair: () -> Unit,
 ) {
     val title = remember(pairing.id, customName) { displayName(pairing, customName) }
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     val linked = status == Status.Connected
+    val blocked = !linked && !localNetworkAccess && remember(pairing.id) { needsLocalNetwork(pairing) }
     Column(
         Modifier.fillMaxWidth().padding(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -698,8 +717,25 @@ private fun PcRow(
                 ),
             ) { Text("Unpair") }
         }
+        if (blocked) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 68.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Android keeps Tether off your home network. Allow nearby devices to reach " +
+                        "this PC there.",
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 13.sp,
+                )
+                SecondaryButton("Allow nearby devices", onClick = allowLocalNetwork)
+            }
+        }
     }
 }
+
+private fun needsLocalNetwork(pairing: Pairing) =
+    runCatching { readPairingCode(pairing.code).needsLocalNetwork }.getOrDefault(false)
 
 @Composable
 private fun RenameDialog(

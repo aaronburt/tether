@@ -1,12 +1,12 @@
 use tether_core::{
     CALL_CONTROL, CALLS, CLIPBOARD, COLORS, CallAction, CallEntry, CallKind, CallState, ChannelId,
-    ClipboardState, DND, DndState, FindState, IncomingCall, KeyPair, LOCATION, LinkState,
-    LocationFix, MAX_CALLS, MAX_CLIPBOARD_TEXT, MAX_PHOTO_BYTES, MAX_SCREEN_CHUNK,
+    ClipboardState, DND, DirectCode, DndState, FindState, IncomingCall, KeyPair, LOCATION,
+    LinkState, LocationFix, MAX_CALLS, MAX_CLIPBOARD_TEXT, MAX_PHOTO_BYTES, MAX_SCREEN_CHUNK,
     MAX_SCREEN_FRAME_BYTES, Message, Notification, PHONE_SOUND, PHONE_STATUS, PHOTO_CHUNK, PHOTOS,
     PairingCode, PhoneChannel, PhoneNetwork, PhoneStatus, PowerState, REPLY, RING, ReplyResult,
     Responder, SCREEN, SCREEN_CONTROL, SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT,
     ScreenControl, ScreenKey, ScreenState, ScreenStatus, Secret, Session, Step,
-    generate_phone_keys,
+    generate_phone_keys, read_pairing_code,
 };
 
 const PRESENT: &str = r#"{"type":"joined","peer_present":true}"#;
@@ -17,6 +17,22 @@ fn setup() -> (KeyPair, PairingCode, std::sync::Arc<PhoneChannel>) {
         relay: "ws://relay.invalid/".into(),
         channel: ChannelId::generate().unwrap(),
         token: Secret::generate().unwrap(),
+        desktop_key: *desktop.public(),
+        psk: Secret::generate().unwrap(),
+    };
+    let keys = generate_phone_keys().unwrap();
+    let channel = PhoneChannel::new(code.encode(), keys.private_key, keys.public_key).unwrap();
+    (desktop, code, channel)
+}
+
+fn setup_direct() -> (KeyPair, DirectCode, std::sync::Arc<PhoneChannel>) {
+    let desktop = KeyPair::generate().unwrap();
+    let code = DirectCode {
+        addresses: vec![
+            "192.168.1.20:30001".parse().unwrap(),
+            "203.0.113.9:30001".parse().unwrap(),
+        ],
+        channel: ChannelId::generate().unwrap(),
         desktop_key: *desktop.public(),
         psk: Secret::generate().unwrap(),
     };
@@ -69,6 +85,82 @@ fn unacknowledged_messages_are_capped_and_a_forged_reply_is_refused() {
 
     channel.received_text(PRESENT.into());
     assert_eq!(channel.received_frame(vec![1; 96]), vec![Step::Reconnect]);
+}
+
+#[test]
+fn a_relay_is_asked_to_join_before_anything_else() {
+    let (_, code, channel) = setup();
+    assert_eq!(channel.addresses(), [code.relay]);
+    let steps = channel.opened();
+    let [Step::Join { request }] = steps.as_slice() else {
+        panic!("expected one request to join: {steps:?}");
+    };
+    assert!(request.contains(r#""type":"join""#));
+    assert!(request.contains(r#""role":"phone""#));
+}
+
+#[test]
+fn a_direct_link_opens_with_the_handshake_and_names_nothing() {
+    let (desktop, code, channel) = setup_direct();
+    assert_eq!(
+        channel.addresses(),
+        ["ws://192.168.1.20:30001/", "ws://203.0.113.9:30001/"]
+    );
+    let greeting = channel.opened();
+    assert_eq!(greeting.len(), 1);
+    let first = sent(&greeting);
+    for secret in [
+        code.channel.as_bytes().as_slice(),
+        code.desktop_key.as_bytes(),
+        code.psk.as_bytes(),
+    ] {
+        assert!(!first.windows(secret.len()).any(|part| part == secret));
+    }
+    let (pending, reply) =
+        Responder::accept(&desktop, &code.psk, &code.channel, None, first).unwrap();
+    let secured = channel.received_frame(reply);
+    assert_eq!(
+        secured.last(),
+        Some(&Step::Changed {
+            state: LinkState::Secured
+        })
+    );
+    pending.confirm(sent(&secured)).unwrap();
+}
+
+#[test]
+fn a_direct_link_accepts_nothing_readable() {
+    let (_, _, channel) = setup_direct();
+    channel.opened();
+    for text in [
+        PRESENT,
+        r#"{"type":"peer","present":true}"#,
+        r#"{"type":"error","reason":"refused"}"#,
+        "hello",
+    ] {
+        assert_eq!(channel.received_text(text.into()), vec![Step::Reconnect]);
+    }
+    assert!(channel.notify(note()).is_empty());
+}
+
+#[test]
+fn a_direct_link_refuses_a_computer_with_another_key() {
+    let (_, code, channel) = setup_direct();
+    let greeting = channel.opened();
+    let impostor = KeyPair::generate().unwrap();
+    assert!(Responder::accept(&impostor, &code.psk, &code.channel, None, sent(&greeting)).is_err());
+    assert_eq!(channel.received_frame(vec![7; 48]), vec![Step::Reconnect]);
+}
+
+#[test]
+fn a_scanned_code_says_how_it_connects() {
+    let (_, code, _) = setup();
+    let relay = read_pairing_code(code.encode()).unwrap();
+    assert!(!relay.direct && !relay.needs_local_network);
+    let (_, code, _) = setup_direct();
+    let direct = read_pairing_code(code.encode()).unwrap();
+    assert!(direct.direct && direct.needs_local_network);
+    assert_ne!(relay.fingerprint, direct.fingerprint);
 }
 
 #[test]

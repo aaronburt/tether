@@ -16,7 +16,7 @@ finish() {
     status=$?
     if [ "$status" != 0 ]; then
         grep -n '^removed \|^status\|tether-e2e' "$work"/desktop-*.log | head -n 60 || true
-        tail -n 60 "$work"/desktop-*.log "$work/recorder.log" || true
+        tail -n 60 "$work"/desktop-*.log "$work/direct.log" "$work/recorder.log" || true
         docker logs tether-e2e | tail -n 60 || true
         adb logcat -d -t 300 || true
         cat "$work/instrumentation.log" || true
@@ -53,6 +53,10 @@ for desktop in a b; do
     pids+=($!)
 done
 
+direct_code=$("$test_client" direct "$work/direct.json" 8090 10.255.255.1 10.0.2.2)
+"$test_client" listen "$work/direct.json" "$work/files-direct" >"$work/direct.log" &
+pids+=($!)
+
 adb reverse tcp:8080 tcp:8080
 adb logcat -G 4M
 adb logcat -c
@@ -78,11 +82,13 @@ adb install -r -t "$test_apk"
 timeout 900 adb shell am instrument -w -r \
     -e pairingCodeA "'${codes[0]}'" \
     -e pairingCodeB "'${codes[1]}'" \
+    -e pairingCodeDirect "'$direct_code'" \
     -e additionalTestOutputDir "$device_screens" \
     dev.tether.app.test/androidx.test.runner.AndroidJUnitRunner >"$work/instrumentation.log"
 
 for name in rustCoreEncryptsAndDecryptsOnDevice \
     twoDesktopsReceiveWhatThePhoneSendsAndNobodyElseDoes \
+    aPcIsReachedWithoutARelay \
     appsScreenIsClearOfTheSystemBarsAndOpens \
     testNotificationsAreMirroredAsTheirSummariesSay \
     unfinishedAndBriefTestNotificationsStayOnThePhone \
@@ -166,6 +172,12 @@ for desktop in a b; do
     grep -q '^clipboard send=true receive=true$' "$log"
     test "$(grep '^clipboard copied ' "$log")" = 'clipboard copied tether-secret-phrase copied on the phone'
     echo "desktop $desktop received all $(wc -l <"$work/sent") payloads and $(wc -l <"$work/calls-sent") call entry, each once"
+done
+
+grep -q '^paired$' "$work/direct.log"
+test "$(grep -c '^status: Secured$' "$work/direct.log")" -ge 2
+for text in 'tether-e2e-direct first' 'tether-e2e-direct again'; do
+    test "$(grep -c "| $text\$" "$work/direct.log")" -eq 1
 done
 
 adb logcat -d -v raw -s TetherScreenData:I | grep '^video '

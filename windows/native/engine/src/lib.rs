@@ -3,13 +3,16 @@ mod autostart;
 pub mod clipboard;
 mod clipboard_sync;
 pub mod credits;
+mod direct;
 pub mod files;
+mod firewall;
 mod host;
 mod icons;
 pub mod launch;
 pub mod photos;
 mod player;
 pub mod preferences;
+mod router;
 pub mod sharing;
 mod store;
 pub mod tiles;
@@ -22,6 +25,7 @@ mod volume;
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet, VecDeque},
+    convert::Infallible,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -29,12 +33,15 @@ use std::{
 
 use clipboard_sync::ClipboardSync;
 pub use clipboard_sync::ClipboardView;
+use direct::Direct;
+pub use direct::{DirectView, Reach, close};
 use files::{Files, FilesView};
 use host::JoinHandle;
 pub use host::{AppHandle, Event, Folders, Identity, encryption_library, runtime, settled, spawn};
 pub use player::{Player, Players, SoundPackets, Speaker, VideoPacket};
 use preferences::{AppRule, Preferences};
 use qrcode::{QrCode, types::Color};
+pub use router::Closed;
 use sharing::{Sharing, SharingView};
 use tether_core::{
     CallAction, CallKind, CallState, DndState, FindState, IncomingCall, LocationFix, MAX_CALLS,
@@ -43,7 +50,7 @@ use tether_core::{
 };
 use tether_link::{
     Extras, FileAccess, FindCommand, Pairing, ReplyCommand, ScreenCommand, Status, Timing, Update,
-    describe, run_with_extras,
+    describe, run_direct, run_with_extras,
 };
 use tokio::sync::mpsc;
 pub use updates::{Release, check_for_updates, install_update};
@@ -468,6 +475,7 @@ pub enum SyncStatus {
 #[derive(Default)]
 struct Inner {
     pairing: Option<Pairing>,
+    direct: Option<Direct>,
     link: Option<JoinHandle<()>>,
     notification_refresh: Option<mpsc::Sender<()>>,
     generation: u64,
@@ -513,6 +521,7 @@ pub struct View {
     pub link: &'static str,
     pub detail: String,
     pub relay: Option<String>,
+    pub direct: Option<DirectView>,
     pub uptime_ms: Option<u64>,
     pub relay_latency_ms: Option<u64>,
     pub update: Option<String>,
@@ -546,8 +555,8 @@ pub struct Qr {
     pub dark: Vec<bool>,
 }
 
-fn qr(pairing: &Pairing) -> Option<Qr> {
-    let code = QrCode::new(pairing.code().encode()).ok()?;
+fn qr(code: String) -> Option<Qr> {
+    let code = QrCode::new(code).ok()?;
     Some(Qr {
         width: code.width(),
         dark: code
@@ -574,22 +583,23 @@ impl View {
 fn compose(inner: &Inner, autostart: bool) -> View {
     let (link, detail) = link(inner.status.as_ref());
     View {
-        set_up: inner.pairing.is_some(),
-        paired: inner.pairing.as_ref().is_some_and(|p| p.phone.is_some()),
+        set_up: inner.pairing.is_some() || inner.direct.is_some(),
+        paired: inner.paired(),
         link,
         detail,
-        relay: inner.pairing.as_ref().map(|p| p.relay.clone()),
+        relay: inner
+            .pairing
+            .as_ref()
+            .filter(|_| inner.direct.is_none())
+            .map(|pairing| pairing.relay.clone()),
+        direct: inner.direct.as_ref().map(Direct::view),
         uptime_ms: inner
             .secured_at
             .map(|start| start.elapsed().as_millis() as u64),
         relay_latency_ms: inner.relay_latency_ms,
         update: inner.update.clone(),
         problem: inner.problem.clone(),
-        qr: inner
-            .pairing
-            .as_ref()
-            .filter(|pairing| pairing.phone.is_none())
-            .and_then(qr),
+        qr: inner.code().and_then(qr),
         can_clear: inner.dismissals.is_some() && link == "secured",
         preferences: inner.preferences.clone(),
         paused: inner.paused(),
@@ -722,8 +732,15 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     .retain(|entry| !items.iter().any(|item| item.matches(entry)));
             }
             Update::Paired(pairing) => {
-                inner.problem = store::save(app.identity(), &pairing).err();
+                inner.problem = store::save(app.identity(), &*pairing).err();
                 inner.pairing = Some(*pairing);
+            }
+            Update::DirectPaired(phone) => {
+                let saved = match &mut inner.direct {
+                    Some(direct) => direct.paired(app, phone),
+                    None => Ok(()),
+                };
+                inner.problem = saved.err();
             }
             Update::Posted(n) => {
                 inner.notifications.retain(|entry| entry.key != n.key);
@@ -934,10 +951,32 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
     }
 }
 
-fn connect(app: &AppHandle, inner: &mut Inner, pairing: Pairing) {
+fn reset(inner: &mut Inner, pairing: Option<Pairing>, direct: Option<Direct>) {
+    if let Some(link) = inner.link.take() {
+        link.abort();
+    }
+    *inner = Inner {
+        pairing,
+        direct,
+        generation: inner.generation + 1,
+        preferences: std::mem::take(&mut inner.preferences),
+        paused_until: inner.paused_until,
+        update: inner.update.take(),
+        unplayable: inner.unplayable,
+        screen: ScreenSession {
+            loudness: inner.screen.loudness.clone(),
+            ..ScreenSession::default()
+        },
+        ..Inner::default()
+    };
+}
+
+fn connect(app: &AppHandle, inner: &mut Inner) {
+    if inner.pairing.is_none() && inner.direct.is_none() {
+        return;
+    }
     inner.generation += 1;
     let generation = inner.generation;
-    inner.pairing = Some(pairing.clone());
     let (updates, mut received) = mpsc::channel(64);
     let (refresh, requests) = mpsc::channel(1);
     inner.notification_refresh = Some(refresh);
@@ -954,13 +993,9 @@ fn connect(app: &AppHandle, inner: &mut Inner, pairing: Pairing) {
         clipboard: true,
         volume: true,
     };
-    let link = StopOnDrop(spawn(run_with_extras(
-        pairing,
-        updates,
-        Timing::default(),
-        requests,
-        extras,
-    )));
+    let Some(link) = inner.link_up(updates, requests, extras).map(StopOnDrop) else {
+        return;
+    };
     let app = app.clone();
     inner.link = Some(spawn(async move {
         let _stop = link;
@@ -1095,9 +1130,9 @@ pub fn give_up_on_video(app: AppHandle) {
     {
         let shared = app.state();
         let mut inner = shared.0.lock().expect("state lock");
-        let Some(pairing) = inner.pairing.clone().filter(|_| !inner.unplayable) else {
+        if inner.unplayable || (inner.pairing.is_none() && inner.direct.is_none()) {
             return;
-        };
+        }
         inner.unplayable = true;
         inner.problem = Some(
             "Windows could not play your phone's screen as video. Start sharing again to see it as pictures."
@@ -1107,7 +1142,7 @@ pub fn give_up_on_video(app: AppHandle) {
             link.abort();
         }
         inner.screen.disconnected();
-        connect(&app, &mut inner, pairing);
+        connect(&app, &mut inner);
     }
     publish(&app);
 }
@@ -1221,8 +1256,7 @@ pub fn send_files_when_ready(app: AppHandle, paths: Vec<PathBuf>) -> Result<(), 
     let result = {
         let shared = app.state();
         let mut inner = shared.0.lock().expect("state lock");
-        let paired = |pairing: &Pairing| pairing.phone.is_some();
-        if inner.pairing.as_ref().is_some_and(paired) {
+        if inner.paired() {
             inner.files.send_when_ready(paths)
         } else {
             Err("Pair your phone first, then send the files again.".into())
@@ -1255,12 +1289,52 @@ pub fn view(app: AppHandle) -> View {
 }
 
 impl Inner {
+    fn paired(&self) -> bool {
+        match &self.direct {
+            Some(direct) => direct.pairing.phone.is_some(),
+            None => self
+                .pairing
+                .as_ref()
+                .is_some_and(|pairing| pairing.phone.is_some()),
+        }
+    }
+
+    fn code(&self) -> Option<String> {
+        match &self.direct {
+            Some(direct) => direct.code(),
+            None => self
+                .pairing
+                .as_ref()
+                .filter(|pairing| pairing.phone.is_none())
+                .map(|pairing| pairing.code().encode()),
+        }
+    }
+
+    fn link_up(
+        &self,
+        updates: mpsc::Sender<Update>,
+        requests: mpsc::Receiver<()>,
+        extras: Extras,
+    ) -> Option<JoinHandle<Infallible>> {
+        let timing = Timing::default();
+        if let Some(direct) = &self.direct {
+            let (pairing, listener) = (direct.pairing.clone(), direct.listener.clone());
+            return Some(spawn(run_direct(
+                pairing, listener, updates, timing, requests, extras,
+            )));
+        }
+        let pairing = self.pairing.clone()?;
+        Some(spawn(run_with_extras(
+            pairing, updates, timing, requests, extras,
+        )))
+    }
+
     fn track_diagnostics(&mut self, status: &Status) {
         if *status == Status::Secured {
             self.secured_at.get_or_insert_with(Instant::now);
         } else {
             self.secured_at = None;
-            if *status != Status::WaitingForPhone {
+            if *status != Status::WaitingForPhone || self.direct.is_some() {
                 self.relay_latency_ms = None;
             }
         }
@@ -1395,41 +1469,50 @@ pub async fn set_up(app: AppHandle, code: String) -> Result<(), String> {
         let shared = app.state();
         let mut inner = shared.0.lock().expect("state lock");
         inner.problem = None;
-        connect(&app, &mut inner, pairing);
+        inner.pairing = Some(pairing);
+        connect(&app, &mut inner);
     }
     publish(&app);
     Ok(())
 }
 
+pub async fn set_direct(app: AppHandle, enabled: bool) -> Result<(), String> {
+    if enabled {
+        direct::turn_on(app).await
+    } else {
+        direct::turn_off(app).await
+    }
+}
+
 pub async fn unpair(app: AppHandle, without_relay: bool) -> Result<(), String> {
-    let pairing = app.state().0.lock().expect("state lock").pairing.clone();
-    let Some(pairing) = pairing else {
-        return Ok(());
-    };
-    if !without_relay {
-        pairing.leave().await.map_err(|error| error.to_string())?;
-    }
-    store::forget(app.identity())?;
-    tiles::forget(&app);
-    {
-        let shared = app.state();
-        let mut inner = shared.0.lock().expect("state lock");
-        if let Some(link) = inner.link.take() {
-            link.abort();
-        }
-        let generation = inner.generation + 1;
-        *inner = Inner {
-            generation,
-            preferences: std::mem::take(&mut inner.preferences),
-            paused_until: inner.paused_until,
-            update: inner.update.take(),
-            unplayable: inner.unplayable,
-            ..Inner::default()
+    if !forget_direct_phone(&app)? {
+        let pairing = app.state().0.lock().expect("state lock").pairing.clone();
+        let Some(pairing) = pairing else {
+            return Ok(());
         };
+        if !without_relay {
+            pairing.leave().await.map_err(|error| error.to_string())?;
+        }
+        store::forget(app.identity())?;
+        reset(&mut app.state().0.lock().expect("state lock"), None, None);
     }
+    tiles::forget(&app);
     tray::refresh(&app);
     publish(&app);
     Ok(())
+}
+
+fn forget_direct_phone(app: &AppHandle) -> Result<bool, String> {
+    let shared = app.state();
+    let mut inner = shared.0.lock().expect("state lock");
+    let Some(direct) = &mut inner.direct else {
+        return Ok(false);
+    };
+    direct.forget_phone(app)?;
+    let (relay, direct) = (inner.pairing.take(), inner.direct.take());
+    reset(&mut inner, relay, direct);
+    connect(app, &mut inner);
+    Ok(true)
 }
 
 fn show(app: &AppHandle) {
@@ -1454,10 +1537,11 @@ pub fn start(
         let volume = inner.preferences.sound_volume.unwrap_or(LOUDEST);
         inner.screen.loudness.set(volume);
         match store::load(app.identity()) {
-            Ok(Some(pairing)) => connect(&app, &mut inner, pairing),
-            Ok(None) => {}
+            Ok(pairing) => inner.pairing = pairing,
             Err(problem) => inner.problem = Some(problem),
         }
+        direct::resume(&app, &mut inner);
+        connect(&app, &mut inner);
     }
     let shelf = app.clone();
     runtime().spawn_blocking(move || tiles::tidy(&shelf));
@@ -1589,6 +1673,14 @@ mod tests {
         screen.disconnected();
         assert!(!screen.sends_sound());
         assert_eq!(screen.sound(), SoundView::Unavailable);
+    }
+
+    #[test]
+    fn the_sound_volume_outlasts_a_change_of_connection() {
+        let mut inner = Inner::default();
+        inner.screen.loudness.set(40);
+        reset(&mut inner, None, None);
+        assert_eq!(inner.screen.loudness.percent(), 40);
     }
 
     #[test]

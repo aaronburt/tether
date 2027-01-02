@@ -8,7 +8,7 @@ use axum::{Router, extract::Path, http::StatusCode, routing::get};
 use phone::{Cue, Phone, Words};
 use secure::Secure;
 use tether_core::SetupKey;
-use tether_link::Pairing;
+use tether_link::{DirectPairing, Pairing};
 use tether_native_engine::Identity;
 use tether_relay::{Limits, Relay};
 use tokio::{net::TcpListener, sync::broadcast};
@@ -29,6 +29,25 @@ fn save(vault: &str, pairing: &Pairing) -> Result<(), Problem> {
 #[cfg(not(windows))]
 fn save(_: &str, _: &Pairing) -> Result<(), Problem> {
     Err("the stage saves its pairing in Windows Credential Manager, so it needs Windows".into())
+}
+
+#[cfg(windows)]
+fn direct_code() -> Result<String, Problem> {
+    let entry = format!("{} Direct", Identity::new(Some(PROFILE))?.entry);
+    let mut pairing: DirectPairing = tether_link::Vault::new(&entry)
+        .load()?
+        .ok_or("the app keeps no code for a phone without a relay")?;
+    pairing.addresses = vec![(std::net::Ipv4Addr::LOCALHOST, pairing.port).into()];
+    Ok(pairing.code().encode())
+}
+
+#[cfg(not(windows))]
+fn direct_code() -> Result<String, Problem> {
+    Err(format!(
+        "only the app on Windows keeps a {}",
+        std::any::type_name::<DirectPairing>()
+    )
+    .into())
 }
 
 fn vaults() -> Result<Vec<String>, Problem> {
@@ -63,8 +82,17 @@ fn controls(
             .map(|key| key.encode())
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
     };
+    let direct_cues = cues.clone();
+    let words = (typed.clone(), copied.clone(), loud.clone());
+    let direct = move || async move {
+        let code = direct_code().map_err(|problem| problem.to_string())?;
+        let phone = Phone::new(code, words.0, words.1, words.2);
+        tokio::spawn(phone.run(direct_cues));
+        Ok::<_, String>("connecting")
+    };
     Router::new()
         .route("/stage/setup-key", get(key))
+        .route("/stage/direct-phone", get(direct))
         .route(
             "/stage/certificate",
             get(move || async move { certificate }),
@@ -129,7 +157,12 @@ async fn main() -> Result<(), Problem> {
         let pairing =
             Pairing::create(&setup_key(&relay, &vault, &format!("ws://{ADDRESS}/"))?).await?;
         save(&vault, &pairing)?;
-        let phone = Phone::new(&pairing, typed.clone(), copied.clone(), loud.clone());
+        let phone = Phone::new(
+            pairing.code().encode(),
+            typed.clone(),
+            copied.clone(),
+            loud.clone(),
+        );
         tokio::spawn(phone.run(cues.clone()));
         println!("paired {vault}");
     }

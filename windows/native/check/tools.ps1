@@ -325,6 +325,12 @@ function Start-Native($Program, $Out, $Name, $Account = 'stage') {
         -RedirectStandardError "$Out/$Name-errors.txt" -RedirectStandardOutput "$Out/$Name-output.txt"
 }
 
+function Get-OpenPort($Process) {
+    $ports = @(Get-NetTCPConnection -State Listen -OwningProcess $Process.Id | ForEach-Object LocalPort | Sort-Object -Unique)
+    if ($ports.Count -ne 1) { throw "Tether listens on $($ports.Count) ports: $ports" }
+    $ports[0]
+}
+
 function Save-Crashes($Path) {
     Start-Sleep -Seconds 2
     Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2 } -MaxEvents 5 -ErrorAction SilentlyContinue |
