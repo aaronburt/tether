@@ -42,6 +42,7 @@ Design is in [design.md](design.md#file-transfer).
 | A large file survives a dropped connection, both ways | Partly | Core and link tests cut a real relay connection twice in each direction. The emulator test does it with the Android app and two desktop test clients |
 | **Receive files** off, no space, cancelling, a wrong digest and chunks out of order leave no file behind | Partly | Core, link and Android tests |
 | Choose or drop files in the native Windows app, see progress, and open the folder of one that arrived | Partly | Built. CI receives a file and sends one through the file dialog on Windows. Dropping files is not tested |
+| Send files from File Explorer with **Send to**, also while Tether is closed or the phone is away | Partly | Built. CI hands files to a Send to shortcut on Windows the way File Explorer does, with Tether closed and open, and 100 at once. Not tried on a real PC |
 | Share one or several files from a real phone to a real PC, and send some back, over Wi-Fi and mobile data and with the phone's screen off | Open | Requires real hardware |
 
 ## Typing on the phone from the PC

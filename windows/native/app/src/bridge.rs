@@ -1,7 +1,11 @@
 use std::{
     cell::RefCell,
+    ffi::OsString,
+    os::windows::ffi::{OsStrExt, OsStringExt},
+    path::PathBuf,
     ptr::{null, null_mut},
     sync::{Arc, Mutex, OnceLock},
+    time::Duration,
 };
 
 use tether_native_engine::{Event, ui::video::VideoPicture};
@@ -9,7 +13,7 @@ use windows_sys::{
     Win32::{
         Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM},
         System::{
-            DataExchange::AddClipboardFormatListener,
+            DataExchange::{AddClipboardFormatListener, COPYDATASTRUCT},
             LibraryLoader::GetModuleHandleW,
             Threading::{CreateMutexW, GetCurrentProcessId},
         },
@@ -17,8 +21,9 @@ use windows_sys::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook},
             WindowsAndMessaging::{
                 ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW,
-                EVENT_SYSTEM_FOREGROUND, FindWindowExW, HWND_MESSAGE, PostMessageW, RegisterClassW,
-                WINEVENT_OUTOFCONTEXT, WM_APP, WM_CLIPBOARDUPDATE, WNDCLASSW,
+                EVENT_SYSTEM_FOREGROUND, FindWindowExW, HWND_MESSAGE, MB_ICONWARNING, MessageBoxW,
+                PostMessageW, RegisterClassW, SMTO_NORMAL, SendMessageTimeoutW,
+                WINEVENT_OUTOFCONTEXT, WM_APP, WM_CLIPBOARDUPDATE, WM_COPYDATA, WNDCLASSW,
             },
         },
     },
@@ -28,11 +33,24 @@ use windows_sys::{
 const WAKE: u32 = WM_APP + 1;
 const SHOW: u32 = WM_APP + 2;
 const QUIT: u32 = WM_APP + 3;
+const FILES: u32 = WM_APP + 4;
+const CLASS: *const u16 = w!("TetherNativeEvents");
+const ANSWER_WITHIN_MS: u32 = 10_000;
+const TRIES: u32 = 30;
+const BETWEEN_TRIES: Duration = Duration::from_millis(100);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opening {
+    First,
+    HandedOver,
+    NotTaken,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Signal {
     Engine(Event),
     Video(Arc<VideoPicture>),
+    Files,
     Focused,
     Clipboard,
 }
@@ -52,6 +70,7 @@ static WAITING: Mutex<Waiting> = Mutex::new(Waiting {
     posted: false,
 });
 static TARGET: OnceLock<usize> = OnceLock::new();
+static TO_SEND: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 thread_local! {
     static LISTENER: RefCell<Option<Listener>> = const { RefCell::new(None) };
@@ -80,6 +99,89 @@ fn wake(add: impl FnOnce(&mut Waiting)) {
     }
 }
 
+pub fn has_files() -> bool {
+    !TO_SEND.lock().expect("file lock").is_empty()
+}
+
+pub fn take_files() -> Vec<PathBuf> {
+    std::mem::take(&mut *TO_SEND.lock().expect("file lock"))
+}
+
+fn pack(files: &[PathBuf]) -> Vec<u8> {
+    files
+        .iter()
+        .flat_map(|file| file.as_os_str().encode_wide().chain([0]))
+        .flat_map(u16::to_ne_bytes)
+        .collect()
+}
+
+fn unpack(bytes: &[u8]) -> Vec<PathBuf> {
+    let (pairs, _) = bytes.as_chunks::<2>();
+    let words: Vec<u16> = pairs.iter().copied().map(u16::from_ne_bytes).collect();
+    words
+        .split(|word| *word == 0)
+        .filter(|name| !name.is_empty())
+        .map(|name| OsString::from_wide(name).into())
+        .collect()
+}
+
+fn accept(window: HWND, data: &COPYDATASTRUCT) -> bool {
+    if data.dwData != FILES as usize || data.lpData.is_null() {
+        return false;
+    }
+    let bytes =
+        unsafe { std::slice::from_raw_parts(data.lpData.cast::<u8>(), data.cbData as usize) };
+    let files = unpack(bytes);
+    if files.is_empty() {
+        return false;
+    }
+    TO_SEND.lock().expect("file lock").extend(files);
+    unsafe { PostMessageW(window, FILES, 0, 0) != 0 }
+}
+
+fn hand_over(name: *const u16, files: &[PathBuf]) -> bool {
+    let bytes = pack(files);
+    let data = COPYDATASTRUCT {
+        dwData: FILES as usize,
+        cbData: bytes.len() as u32,
+        lpData: bytes.as_ptr().cast_mut().cast(),
+    };
+    for _ in 0..TRIES {
+        let first = unsafe { FindWindowExW(HWND_MESSAGE, null_mut(), CLASS, name) };
+        if first.is_null() {
+            std::thread::sleep(BETWEEN_TRIES);
+            continue;
+        }
+        let mut taken = 0;
+        return unsafe {
+            AllowSetForegroundWindow(ASFW_ANY);
+            SendMessageTimeoutW(
+                first,
+                WM_COPYDATA,
+                0,
+                &raw const data as LPARAM,
+                SMTO_NORMAL,
+                ANSWER_WITHIN_MS,
+                &mut taken,
+            ) != 0
+                && taken != 0
+        };
+    }
+    false
+}
+
+pub fn explain(title: &str, problem: &str) {
+    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+    unsafe {
+        MessageBoxW(
+            null_mut(),
+            wide(problem).as_ptr(),
+            wide(title).as_ptr(),
+            MB_ICONWARNING,
+        );
+    }
+}
+
 pub fn listen(listener: impl Fn(Signal) + 'static) {
     LISTENER.with(|slot| *slot.borrow_mut() = Some(Box::new(listener)));
 }
@@ -103,6 +205,14 @@ unsafe extern "system" fn receive(window: HWND, message: u32, w: WPARAM, l: LPAR
     }
     if message == WM_CLIPBOARDUPDATE {
         tell(Signal::Clipboard);
+        return 0;
+    }
+    if message == WM_COPYDATA {
+        let data = unsafe { (l as *const COPYDATASTRUCT).as_ref() };
+        return data.is_some_and(|data| accept(window, data)).into();
+    }
+    if message == FILES {
+        tell(Signal::Files);
         return 0;
     }
     if message != WAKE {
@@ -131,26 +241,33 @@ unsafe extern "system" fn focused(
     tell(Signal::Focused);
 }
 
-pub fn open(name: &str) -> bool {
-    let class = w!("TetherNativeEvents");
+pub fn open(name: &str, files: Vec<PathBuf>) -> Opening {
     let title: Vec<u16> = name.encode_utf16().chain([0]).collect();
     unsafe {
         let mutex = CreateMutexW(null(), 0, title.as_ptr());
         if mutex.is_null() || GetLastError() == ERROR_ALREADY_EXISTS {
-            let first = FindWindowExW(HWND_MESSAGE, null_mut(), class, title.as_ptr());
+            if !files.is_empty() {
+                return if hand_over(title.as_ptr(), &files) {
+                    Opening::HandedOver
+                } else {
+                    Opening::NotTaken
+                };
+            }
+            let first = FindWindowExW(HWND_MESSAGE, null_mut(), CLASS, title.as_ptr());
             if !first.is_null() {
                 AllowSetForegroundWindow(ASFW_ANY);
                 PostMessageW(first, SHOW, 0, 0);
             }
-            return false;
+            return Opening::HandedOver;
         }
     }
+    TO_SEND.lock().expect("file lock").extend(files);
     let window = unsafe {
         let instance = GetModuleHandleW(null());
         let description = WNDCLASSW {
             lpfnWndProc: Some(receive),
             hInstance: instance,
-            lpszClassName: class,
+            lpszClassName: CLASS,
             ..WNDCLASSW::default()
         };
         RegisterClassW(&description);
@@ -165,7 +282,7 @@ pub fn open(name: &str) -> bool {
         );
         CreateWindowExW(
             0,
-            class,
+            CLASS,
             title.as_ptr(),
             0,
             0,
@@ -181,5 +298,45 @@ pub fn open(name: &str) -> bool {
     assert!(!window.is_null(), "Tether could not listen for events");
     unsafe { AddClipboardFormatListener(window) };
     let _ = TARGET.set(window as usize);
-    true
+    Opening::First
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_names_reach_the_first_copy_as_they_are() {
+        let odd = OsString::from_wide(&[0x43, 0x3a, 0x5c, 0xd800, 0x2e, 0x61]);
+        let files = vec![
+            PathBuf::from(r"C:\My files\a & b (1).txt"),
+            PathBuf::from(r"\\server\share\Café 🌻.jpg"),
+            PathBuf::from(odd),
+        ];
+        assert_eq!(unpack(&pack(&files)), files);
+    }
+
+    #[test]
+    fn a_broken_message_holds_no_files() {
+        assert!(unpack(&[]).is_empty());
+        assert!(unpack(&[0, 0, 0, 0]).is_empty());
+        assert!(unpack(b"C").is_empty());
+    }
+
+    #[test]
+    fn only_a_message_meant_for_files_is_taken() {
+        let bytes = pack(&[PathBuf::from(r"C:\a.txt")]);
+        let mut data = COPYDATASTRUCT {
+            dwData: 1,
+            cbData: bytes.len() as u32,
+            lpData: bytes.as_ptr().cast_mut().cast(),
+        };
+        assert!(!accept(null_mut(), &data));
+        data.dwData = FILES as usize;
+        data.cbData = 0;
+        assert!(!accept(null_mut(), &data));
+        data.lpData = null_mut();
+        assert!(!accept(null_mut(), &data));
+        assert!(!has_files());
+    }
 }

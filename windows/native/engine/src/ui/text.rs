@@ -314,8 +314,8 @@ pub fn file_progress(file: &FileView) -> String {
 
 pub fn file(file: &FileView, linked: bool) -> &'static str {
     match (file.status, file.incoming) {
+        (FileStatus::Waiting | FileStatus::Moving, _) if !linked => "Waiting for your phone",
         (FileStatus::Waiting, _) => "Waiting",
-        (FileStatus::Moving, _) if !linked => "Waiting for your phone",
         (FileStatus::Moving, true) => "Receiving",
         (FileStatus::Moving, false) => "Sending",
         (FileStatus::Ended(FileResult::Saved), true) => "Saved in Downloads",
@@ -501,6 +501,9 @@ mod tests {
         };
         assert_eq!(file_progress(&view), "1.0 MB of 4.0 MB");
         assert_eq!(file(&view, true), "Receiving");
+        assert_eq!(file(&view, false), "Waiting for your phone");
+        view.status = FileStatus::Waiting;
+        assert_eq!(file(&view, true), "Waiting");
         assert_eq!(file(&view, false), "Waiting for your phone");
         view.status = FileStatus::Ended(FileResult::Saved);
         assert_eq!(file_progress(&view), "4.0 MB");

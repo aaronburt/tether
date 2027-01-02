@@ -190,14 +190,15 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    fn decode(&mut self, packet: &VideoPacket) -> Result<Option<VideoPicture>> {
+    fn decode(&mut self, packet: &VideoPacket) -> Result<Vec<VideoPicture>> {
         let sample = self.packed(&packet.data)?;
         let accept = |sample: &IMFSample| unsafe { self.transform.ProcessInput(0, sample, 0) };
         match accept(&sample) {
             Err(problem) if problem.code() == MF_E_NOTACCEPTING => {
-                let earlier = self.pictures(packet.fps)?;
+                let mut pictures = self.pictures(packet.fps)?;
                 unsafe { self.transform.ProcessInput(0, &sample, 0)? };
-                Ok(self.pictures(packet.fps)?.or(earlier))
+                pictures.extend(self.pictures(packet.fps)?);
+                Ok(pictures)
             }
             accepted => {
                 accepted?;
@@ -225,16 +226,16 @@ impl<'a> Decoder<'a> {
         Ok(sample)
     }
 
-    fn pictures(&mut self, fps: u32) -> Result<Option<VideoPicture>> {
-        let mut latest = None;
+    fn pictures(&mut self, fps: u32) -> Result<Vec<VideoPicture>> {
+        let mut pictures = Vec::new();
         loop {
             match self.output() {
-                Ok(sample) => latest = Some(self.unpacked(&sample, fps)?),
+                Ok(sample) => pictures.push(self.unpacked(&sample, fps)?),
                 Err(problem) if problem.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
                     self.layout = choose_output(&self.transform)?;
                 }
                 Err(problem) if problem.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => {
-                    return Ok(latest);
+                    return Ok(pictures);
                 }
                 Err(problem) => return Err(problem),
             }
@@ -352,16 +353,16 @@ fn watch(
         }
         .and_then(|()| match &mut decoder {
             Some(decoder) => decoder.decode(&packet),
-            None => Ok(None),
+            None => Ok(Vec::new()),
         });
         match decoded {
-            Ok(Some(picture)) => {
+            Ok(pictures) if !pictures.is_empty() => {
                 failures = 0;
                 silent = 0;
-                show(picture);
+                pictures.into_iter().for_each(&show);
                 continue;
             }
-            Ok(None) if silent < SILENT_PACKETS => {
+            Ok(_) if silent < SILENT_PACKETS => {
                 silent += 1;
                 continue;
             }

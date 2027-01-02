@@ -612,7 +612,8 @@ negotiated as `"file-transfer"`. Home Assistant and the previous Windows app nev
 ask for it.
 
 - From the phone, the user picks **Tether** in Android's Share menu, then the PC.
-  From the PC, the user chooses or drops files.
+  From the PC, the user chooses or drops files, or uses **Send to** in File
+  Explorer. Files from **Send to** wait on the PC until the phone is connected.
 - To the phone, **Receive files** must be on in the Android app. It is off until
   switched on and applies to every paired PC. `file.state` tells each PC whether
   it is on, after `welcome` and on every change. With it off, an offer is

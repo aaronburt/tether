@@ -15,6 +15,7 @@ $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
 $shortcut = "$menu\Tether\Tether.lnk"
 $formerShortcut = "$menu\Tether Native.lnk"
 $currentShortcut = "$menu\Tether.lnk"
+$sendTo = "$env:APPDATA\Microsoft\Windows\SendTo\Tether.lnk"
 $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$kept"
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $current = "$env:LOCALAPPDATA\Tether"
@@ -39,6 +40,8 @@ function Assert-Installed {
     Assert ((Get-ItemProperty $entry).DisplayVersion -eq $Version) "Windows does not list $name $Version."
     Assert ((Get-ItemProperty $entry).DisplayName -eq $name) "Windows lists $((Get-ItemProperty $entry).DisplayName)."
     Assert ((Get-Target $shortcut) -eq $program) 'The Start menu shortcut does not open it.'
+    Assert ((Get-Target $sendTo) -eq $program) 'Send to in File Explorer does not offer it.'
+    Assert ((New-Object -ComObject WScript.Shell).CreateShortcut($sendTo).Arguments -eq '--send') 'Send to opens it without sending the files.'
     Assert (-not (Test-Path $formerShortcut)) 'The shortcut with its former name was left behind.'
     Assert (-not (Test-Path "$folder.old")) 'The previous version was left behind.'
 }
@@ -47,7 +50,7 @@ function Uninstall {
     Start-Process "$folder\uninstall.exe" '/S' -Wait
     $until = (Get-Date).AddSeconds(60)
     while ((Test-Path $entry) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 250 }
-    foreach ($left in $folder, (Split-Path $shortcut), $entry) { Assert (-not (Test-Path $left)) "$left was left behind." }
+    foreach ($left in $folder, (Split-Path $shortcut), $sendTo, $entry) { Assert (-not (Test-Path $left)) "$left was left behind." }
 }
 
 function Get-Startup { (Get-ItemProperty $run -ErrorAction SilentlyContinue).$kept }
@@ -150,6 +153,14 @@ try {
     Assert ((Get-Target $currentShortcut) -like "$current\*") 'The current app was not installed again.'
     Assert-Untouched $again 'installing the current app'
     Stop-Process -Id $again.Id -Force
+
+    New-Shortcut $sendTo "$env:SystemRoot\notepad.exe" ''
+    Start-Process "$folder\uninstall.exe" '/S' -Wait
+    $until = (Get-Date).AddSeconds(60)
+    while ((Test-Path $entry) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 250 }
+    Assert (-not (Test-Path $entry)) 'The app was not removed.'
+    Assert ((Get-Target $sendTo) -like '*\notepad.exe') 'Removing the app took a Send to entry of another program.'
+    Remove-Item $sendTo
     'Upgraded Tether Native with its pairing kept, gave up on a locked file without a change, removed it and installed it again, and neither app touched the other.'
 }
 catch {

@@ -22,8 +22,10 @@ mod window;
 
 use std::{path::PathBuf, process::ExitCode};
 
-use tether_native_engine::{Edition, Identity};
+use tether_native_engine::{Edition, Identity, launch::Launch};
 use windows_reactor::App;
+
+use bridge::Opening;
 
 pub struct Start {
     pub identity: Identity,
@@ -31,15 +33,10 @@ pub struct Start {
     pub hidden: bool,
 }
 
-fn profile() -> Option<String> {
-    let mut words = std::env::args().skip(1);
-    words.find(|word| word == "--profile")?;
-    Some(words.next().unwrap_or_default())
-}
-
 fn main() -> ExitCode {
     let edition = Edition::parse(env!("TETHER_EDITION")).expect("an unknown edition was built");
-    let identity = match Identity::new(edition, profile().as_deref()) {
+    let launch = Launch::read(std::env::args_os().skip(1));
+    let identity = match Identity::new(edition, launch.profile.as_deref()) {
         Ok(identity) => identity,
         Err(problem) => {
             eprintln!("{problem}");
@@ -47,8 +44,16 @@ fn main() -> ExitCode {
         }
     };
     let _ = std::env::set_current_dir(std::env::temp_dir());
-    if !bridge::open(&identity.id) {
-        return ExitCode::SUCCESS;
+    match bridge::open(&identity.id, launch.files) {
+        Opening::First => {}
+        Opening::HandedOver => return ExitCode::SUCCESS,
+        Opening::NotTaken => {
+            bridge::explain(
+                &identity.name,
+                "Tether did not take the files. Open Tether, then send them again.",
+            );
+            return ExitCode::FAILURE;
+        }
     }
     let icon = std::env::current_exe()
         .unwrap_or_default()
@@ -57,7 +62,7 @@ fn main() -> ExitCode {
     let start = Start {
         identity,
         icon,
-        hidden: std::env::args().any(|word| word == "--minimized"),
+        hidden: launch.hidden,
     };
     match App::run_application::<tray::Tray>(start) {
         Ok(()) => ExitCode::SUCCESS,
