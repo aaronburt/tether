@@ -2,35 +2,42 @@
 
 ## Windows window
 
-The window first opens at 960 by 540, which is 16:9, and cannot shrink below 760 by 480.
-It remembers its size, position and maximized state on exit.
+The window first opens at 1120 by 630, which is 16:9, or smaller if the screen has
+less room. It cannot shrink below 760 by 512. It remembers its size, position and
+maximized state on exit.
 
 ```
-+---------------------+--------------------------------------+
-| (o) Phone           | (icon) page title   actions     56px |
-| battery    network  +--------------------------------------+
-| Notifications       |                                      |
-| Calls ...           | cards, up to 896px wide, scroll      |
-|                     |                                      |
-| Media player        |                                      |
-| Utility icons       |                                      |
-+---------------------+--------------------------------------+
-  256px sidebar         the rest
++------------------------------------------------------------+
+| (=) (logo) Tether        [ Search ]          (privacy) _ x | 48px
++-------------------+----------------------------------------+
+| (o) Phone         | Page title                 actions     | 68px
+|     Connected     |                                        |
+|     battery, wifi | cards, scroll                          |
+| Notifications     |                                        |
+| Calls ...         |                                        |
+|                   |                                        |
+| Media player      |                                        |
+| ----------------- |                                        |
+| Settings          |                                        |
++-------------------+----------------------------------------+
+  280px sidebar       the rest
 ```
 
-Banners for an incoming call, an update or a problem sit above both columns. The setup screen has
-no sidebar: a single card, 448px wide, centred on the window.
+Banners for an incoming call, a ringing phone, an update or a problem sit above the
+page title. The setup screen has no sidebar: one 400px column, centred.
 
 | Thing | Value |
 | --- | --- |
-| Sidebar width | 256px; 216px in windows narrower than 900px; 61px collapsed |
-| Short windows | At 640px high or less the header is 48px and the sidebar tightens, so every button fits at 480px |
-| Navigation item | 36px high (32px in short windows), 20px icon and label. The selected one has a fill and a 4px accent bar |
-| Top bar | 56px high, 24px side padding, divider below |
-| Cards | 8px corners, 1px edge, 16px padding. Page padding 24px, 16px in narrow windows |
-| Buttons and fields | 36px high, 4px corners |
-| Dialog | 420px wide, shadow `0 16px 40px` at 40% black, backdrop 60% black |
-| Pairing code | 256px, or 44% of the window height if smaller, on a white tile with 12px padding |
+| Sidebar | 280px. In windows narrower than 1008px, or when collapsed, it is 48px with icons only. In a narrow window the title bar's button opens it over the content until you choose a page, click outside or press Esc |
+| Navigation item | 36px high, 16px symbol and label. The selected one has a fill and a 3px accent bar |
+| Settings | Always the last item of the sidebar, below a divider |
+| Content area | Its own layer with a rounded top left corner. 24px side and bottom padding |
+| Cards | 4px corners, 1px edge, 16px side padding, 4px between cards of a group |
+| Map and live screen | 8px corners, fills the content area |
+| Settings page | Up to 1000px wide, rows at least 68px high |
+| Buttons and fields | 32px high, 4px corners |
+| Photos | Square tiles of at least 144px, 8px apart |
+| Pairing code | 256px, or 44% of the window height if smaller, on a white tile with 16px padding, with the text at its right |
 
 ## Android screens
 

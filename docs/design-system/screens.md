@@ -10,7 +10,7 @@ flowchart LR
     List <--> Calls
     List <--> Find[Find phone]
     List <--> Screen
-    List <--> Settings[Settings via sidebar or avatar]
+    List <--> Settings[Settings at the foot of the sidebar]
     Calls <--> Settings
     Settings -->|Unpair, confirm| Setup
   end
@@ -26,20 +26,20 @@ flowchart LR
 
 ## Windows
 
-The pictures below are rendered at 960 by 540 in Chromium on Linux with made-up
-data, so the pairing code and photos are placeholders.
+The pictures below are from the Windows checks, with a pretend phone and made-up
+data.
 
 | Screen | For |
 | --- | --- |
 | Setup | Paste a setup key from the relay's page, once |
 | Pair your phone | Show the code for the phone to scan |
 | Notifications | Search, filter, group and clear alerts, manage individual apps and refresh from the phone |
-| Links and text | Send a link or text to the phone, and read what it sent. In the native app it is **Links, text and files**, which also sends files and shows the progress of each one |
+| Links, text and files | Send a link, text or files to the phone, read what it sent and follow the progress of each file |
 | Calls | Recent calls from the phone, newest first, searchable by name or number and filterable by type |
 | Photos | A grid of previews of the phone's latest pictures. One opens in the same view with Back and Save |
 | Find phone | Ring the phone, and ask for its position on an OpenStreetMap map |
-| Screen | View the phone screen after approval on the phone. Pin the window, enter full screen, zoom or pan locally. The mode indicator shows when phone control is active, and the bar below says whether typing goes to the phone. |
-| Settings | Check connection diagnostics and notification access, choose phone alerts, check for updates, mute pop-ups, restore hidden or muted apps, control Do not disturb, toggle Start with Windows, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from Settings or the phone avatar) |
+| Screen | View the phone screen after approval on the phone. Pin the window, enter full screen, zoom or pan locally. The mode indicator shows when phone control is active, and the bar under the picture says whether typing goes to the phone. |
+| Settings | Check connection diagnostics and notification access, choose phone alerts, check for updates, mute pop-ups, restore hidden or muted apps, control Do not disturb, toggle Start with Windows, unpair, see the relay's state (with a warning for `ws://`) and the version (opened from the foot of the sidebar or the phone avatar) |
 
 ### Setup
 ![Setup](screens/windows/setup.png)

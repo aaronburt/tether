@@ -1,22 +1,24 @@
 # Typography
 
-The Windows app bundles Inter for text and Red Hat Mono for times, numbers and
-addresses, in [fonts](../../desktop/app/ui/fonts) with their licences. It
-downloads no font at run time. Scripts Inter's bundled files lack fall back to
-Segoe UI. Android uses the system default, Roboto on most phones.
+Both apps use the system's font. On Windows that is Segoe UI Variable, or Segoe UI
+on Windows 10. On Android it is Roboto on most phones.
 
 ## Windows
 
-The base is 14px with a 20px line height. Emphasis is weight 600.
+The sizes are WinUI's type ramp. Emphasis is semibold.
 
-| Use | Size | Weight |
+| Use | Size and line height | Weight |
 | --- | --- | --- |
-| Page title, dialog and setup titles | 20px | 600 |
-| Empty-state heading, diagnostics value | 16px | 600 |
-| Body, notification title, settings row title | 14px | 400, 600 for titles |
-| Navigation, buttons, detail text in rows | 13px | 600 for navigation and buttons, 400 for detail |
-| Chips, connection detail, phone readings | 12px | 500 |
-| Times, numbers, sync status, relay address | 12px Red Hat Mono | 400 |
+| Page title, setup and pairing titles | 28px, 36px | Semibold |
+| Empty-state heading | 20px, 28px | Semibold |
+| Section heading, notification title, app and caller names | 14px, 20px | Semibold |
+| Body, settings titles, navigation, buttons | 14px, 20px | Regular |
+| Times, detail under a title, phone readings | 12px, 16px | Regular |
+| Badges | 11px | Regular |
+
+Symbols come from Segoe Fluent Icons, or Segoe MDL2 Assets on Windows 10, at 16px,
+20px in settings and 12px beside captions. [glyphs.rs](../../windows/native/app/src/glyphs.rs)
+names each one.
 
 ## Android
 

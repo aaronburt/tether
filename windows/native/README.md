@@ -72,7 +72,7 @@ the tray ends it. The previous app cannot send or receive files.
 ## Update
 
 It looks for a new release when it starts and every six hours, tells you when
-there is one and installs it when you press **Update and restart**. It accepts
+there is one and installs it when you press **Install**. It accepts
 only an installer of this app, signed with the project's
 [update key](../../desktop/README.md#update-signing), as the version that was
 signed. Your pairing and settings stay.
