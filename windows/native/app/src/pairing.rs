@@ -1,9 +1,9 @@
-use tether_native_engine as engine;
-use tether_native_engine::Qr;
+use tether_native_engine::{self as engine, Qr, ui::text};
 use windows_reactor::*;
 
 use crate::{
     parts::{self, Kind},
+    settings::{Setting, Switching},
     theme::WHITE,
     window::{Message, Window},
 };
@@ -43,7 +43,9 @@ fn drawing(qr: &Qr) -> EncodedImage {
 impl Window {
     pub fn setup(&self, ctx: &ViewContext<Self>) -> View {
         let p = &self.p;
-        let ready = !self.connecting && !self.setup_key.trim().is_empty();
+        let switching = self.switching == Switching::Working;
+        let busy = self.connecting || switching;
+        let ready = !busy && !self.setup_key.trim().is_empty();
         let label = "Setup key from your relay's page";
         let form = parts::down(8.0).children((
             parts::text(label, p.ink),
@@ -52,7 +54,7 @@ impl Window {
                 .placeholder_text("Paste it here")
                 .accepts_return(true)
                 .text_wrapping(TextWrapping::Wrap)
-                .is_enabled(!self.connecting)
+                .is_enabled(!busy)
                 .height(88.0)
                 .automation_id("setup-key")
                 .automation_name(label)
@@ -88,15 +90,24 @@ impl Window {
                 .horizontal_alignment(HorizontalAlignment::Right)
                 .automation_id("setup-submit")
                 .on_click(ctx.message(Message::SetUp)),
+                parts::button(
+                    Kind::Subtle,
+                    if switching {
+                        "Opening a port on this PC"
+                    } else {
+                        "Connect without a relay (testing)"
+                    },
+                    !busy,
+                )
+                .automation_id("setup-direct")
+                .on_click(ctx.message(Message::Setting(Setting::AskDirect))),
             ));
         ScrollViewer::new().content(page).into()
     }
 
-    pub fn pairing(&self, qr: &Qr) -> View {
-        let p = &self.p;
+    fn code(&self, qr: &Qr) -> View {
         let side = (self.size.1 * 0.44).min(256.0);
-        let waits = !matches!(self.state.link, "waiting" | "secured");
-        let code = parts::card(p)
+        parts::card(&self.p)
             .background(WHITE)
             .corner_radius(8.0)
             .padding(16.0)
@@ -109,7 +120,35 @@ impl Window {
                     .height(side)
                     .automation_id("qr")
                     .automation_name("Pairing code"),
-            );
+            )
+            .into()
+    }
+
+    fn reach_words(&self) -> Option<View> {
+        let direct = self.state.direct.as_ref()?;
+        let p = &self.p;
+        let (heading, reason, warn) = text::reach(direct);
+        let words = parts::down(4.0)
+            .margin(Thickness::new(0.0, 8.0, 0.0, 0.0))
+            .children((
+                parts::strong(heading, if warn { p.warning } else { p.ink })
+                    .automation_id("reach")
+                    .automation_live_setting(AutomationLiveSetting::Polite),
+                parts::text(reason, p.soft),
+            ));
+        Some(words.into())
+    }
+
+    pub fn pairing(&self, ctx: &ViewContext<Self>) -> View {
+        let p = &self.p;
+        let direct = self.state.direct.is_some();
+        let waits = !direct && !matches!(self.state.link, "waiting" | "secured");
+        let code = self.state.qr.as_ref().map(|qr| self.code(qr));
+        let scan = if direct {
+            "Scan this with the newest Tether on your phone, while both are on the same network."
+        } else {
+            "Scan this with Tether on your phone."
+        };
         let words = parts::down(8.0)
             .grid_column(1)
             .vertical_alignment(VerticalAlignment::Center)
@@ -119,19 +158,31 @@ impl Window {
                         .automation_heading_level(AutomationHeadingLevel::Level1)
                         .into(),
                 ),
-                Some(parts::text("Scan this with Tether on your phone.", p.ink).into()),
-                Some(
+                code.is_some().then(|| parts::text(scan, p.ink).into()),
+                code.is_some().then(|| {
                     parts::text(
                         "It links this one phone to this PC. Don't share a picture of it.",
                         p.soft,
                     )
-                    .into(),
-                ),
+                    .into()
+                }),
                 waits.then(|| {
                     parts::text(
                         "The code starts working once this PC reaches your relay.",
                         p.warning,
                     )
+                    .into()
+                }),
+                self.reach_words(),
+                direct.then(|| {
+                    parts::button(
+                        Kind::Standard,
+                        "Stop testing",
+                        self.switching != Switching::Working,
+                    )
+                    .automation_id("direct-stop")
+                    .margin(Thickness::new(0.0, 8.0, 0.0, 0.0))
+                    .on_click(ctx.message(Message::Setting(Setting::Direct(false))))
                     .into()
                 }),
             ]));
@@ -144,7 +195,7 @@ impl Window {
                     .column_spacing(40.0)
                     .horizontal_alignment(HorizontalAlignment::Center)
                     .vertical_alignment(VerticalAlignment::Center)
-                    .children((code, words)),
+                    .children((code.unwrap_or_else(parts::nothing), words)),
             )
             .into()
     }

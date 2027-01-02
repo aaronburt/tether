@@ -74,7 +74,10 @@ impl Application for Tray {
                 context.show_window(WINDOW);
                 self.session.tell(Signal::Files);
             }
-            Message::Signal(Signal::Engine(Event::Quit)) => context.exit(),
+            Message::Signal(Signal::Engine(Event::Quit)) => {
+                engine::close(&self.session.app);
+                context.exit();
+            }
             Message::Signal(Signal::Clipboard) => engine::clipboard_changed(&self.session.app),
             Message::Signal(signal) => self.session.tell(signal),
             Message::Chosen(key) => {

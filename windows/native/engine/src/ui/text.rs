@@ -2,7 +2,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use tether_core::{CallKind, FileResult, PhoneNetwork, PowerState, ScreenStatus};
 
 use crate::{
-    CallView, FindView, SyncStatus, View,
+    CallView, Closed, DirectView, FindView, Reach, SyncStatus, View,
     files::{FileStatus, FileView},
     photos::PhotoStatus,
     sharing::TextStatus,
@@ -24,6 +24,7 @@ pub fn detail(view: &View) -> String {
         "secured" => "End-to-end encrypted".into(),
         "waiting" if view.paired => "Your phone isn't connected".into(),
         "waiting" => "No phone paired yet".into(),
+        "connecting" if view.direct.is_some() => "Getting ready".into(),
         "connecting" => "Reaching your relay".into(),
         _ => view.detail.clone(),
     }
@@ -37,6 +38,48 @@ pub fn relay(link: &str) -> &'static str {
         _ => "Can't reach your relay",
     }
 }
+
+pub fn reach(direct: &DirectView) -> (&'static str, String, bool) {
+    let port = direct.port;
+    match direct.reach {
+        Reach::Opening => (
+            "Asking your router to open a port",
+            "This takes a few seconds.".into(),
+            false,
+        ),
+        Reach::Everywhere => (
+            "Your router opened the way in",
+            format!("Port {port} leads to this PC while Tether is open. Try it with Wi-Fi off on your phone: only that shows whether it works away from home."),
+            false,
+        ),
+        Reach::HomeOnly(Closed::NoNetwork) => (
+            "This PC has no network",
+            "Your phone can't connect until this PC is back on your network.".into(),
+            true,
+        ),
+        Reach::HomeOnly(reason) => (
+            "Only works at home",
+            match reason {
+                Closed::NoRouter => "Your router didn't answer. Turn on UPnP in its settings to connect from outside your home. Tether keeps asking.".into(),
+                Closed::PortTaken => format!("Your router already uses port {port} for something else."),
+                Closed::NotPublic(address) => format!("Your router's own address, {address}, isn't public. Another router or your internet provider stands in between, so nothing outside your home can reach this PC."),
+                _ => format!("Your router refused to open port {port}."),
+            },
+            true,
+        ),
+    }
+}
+
+pub fn addresses(direct: &DirectView) -> String {
+    let addresses: Vec<String> = direct.addresses.iter().map(ToString::to_string).collect();
+    if addresses.is_empty() {
+        "No address yet".into()
+    } else {
+        addresses.join(", ")
+    }
+}
+
+pub const MOVED: &str = "Your phone doesn't know all of this PC's addresses. Unpair, then scan the new code to use them.";
 
 pub fn power(power: PowerState) -> &'static str {
     match power {
@@ -431,6 +474,36 @@ mod tests {
         view.last_sync = Some(1);
         assert_eq!(sync_trouble(&view), None);
         assert!(unavailable(&view).starts_with("Off or unavailable on your phone — location, "));
+    }
+
+    #[test]
+    fn a_pc_that_only_works_at_home_says_so_and_why() {
+        let mut direct = DirectView {
+            port: 30_001,
+            reach: Reach::Opening,
+            addresses: Vec::new(),
+            moved: false,
+        };
+        assert_eq!(addresses(&direct), "No address yet");
+        assert!(!reach(&direct).2);
+        direct.addresses = vec!["192.168.1.20:30001".parse().unwrap()];
+        for (closed, word) in [
+            (Closed::NoRouter, "UPnP"),
+            (Closed::Refused, "refused to open port 30001"),
+            (Closed::PortTaken, "already uses port 30001"),
+            (Closed::NotPublic([100, 64, 0, 1].into()), "100.64.0.1"),
+        ] {
+            direct.reach = Reach::HomeOnly(closed);
+            let (heading, reason, warn) = reach(&direct);
+            assert!(warn && reason.contains(word), "{reason}");
+            assert_eq!(heading, "Only works at home");
+        }
+        direct.reach = Reach::HomeOnly(Closed::NoNetwork);
+        assert_eq!(reach(&direct).0, "This PC has no network");
+        direct.reach = Reach::Everywhere;
+        direct.addresses.push("203.0.113.9:30001".parse().unwrap());
+        assert!(!reach(&direct).2);
+        assert_eq!(addresses(&direct), "192.168.1.20:30001, 203.0.113.9:30001");
     }
 
     #[test]

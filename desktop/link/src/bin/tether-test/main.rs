@@ -5,6 +5,7 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::Arc,
     time::Duration,
 };
 
@@ -152,7 +153,7 @@ async fn command(arguments: &[String]) -> Outcome {
                     let listener = TcpListener::bind(("0.0.0.0", pairing.port)).await?;
                     tokio::spawn(run_direct(
                         pairing.clone(),
-                        listener,
+                        Arc::new(listener),
                         updates,
                         timing,
                         refresh,

@@ -61,6 +61,10 @@ pub enum Setting {
     AskUnpair,
     Answer(bool),
     UnpairDone(Result<(), String>),
+    AskDirect,
+    AnswerDirect(bool),
+    Direct(bool),
+    DirectDone(Result<(), String>),
     CheckForUpdates,
     Checked(Result<Option<String>, String>),
     InstallUpdate,
@@ -75,6 +79,14 @@ pub enum Leaving {
     Asking,
     Working,
     RelayFailed(String),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Switching {
+    #[default]
+    No,
+    Asking,
+    Working,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -134,6 +146,16 @@ impl Window {
             Setting::UnpairDone(result) => {
                 self.leaving = result.err().map_or(Leaving::No, Leaving::RelayFailed);
             }
+            Setting::AskDirect => self.switching = Switching::Asking,
+            Setting::AnswerDirect(true) => self.switch_direct(true, context),
+            Setting::AnswerDirect(false) => self.switching = Switching::No,
+            Setting::Direct(on) => self.switch_direct(on, context),
+            Setting::DirectDone(result) => {
+                self.switching = Switching::No;
+                if self.run(result) && !self.state.paired {
+                    self.go(Section::Home);
+                }
+            }
             Setting::CheckForUpdates => {
                 self.updating = Updating::Checking;
                 let done = context.completion();
@@ -169,6 +191,20 @@ impl Window {
         self.tick(context);
     }
 
+    fn switch_direct(&mut self, on: bool, context: &ComponentContext<Self>) {
+        if self.switching == Switching::Working {
+            return;
+        }
+        self.switching = Switching::Working;
+        self.run::<()>(Ok(()));
+        let done = context.completion();
+        let work = engine::set_direct(self.app(), on);
+        engine::spawn(async move {
+            let result = engine::settled(work).await;
+            let _ = done.complete(Message::Setting(Setting::DirectDone(result)));
+        });
+    }
+
     fn about(&self) -> String {
         let identity = self.session.app.identity();
         format!("{} {} (native)", identity.name, env!("TETHER_VERSION"))
@@ -185,7 +221,52 @@ impl Window {
         }
     }
 
-    pub fn leaving_dialog(&self, ctx: &ViewContext<Self>) -> ContentDialog {
+    pub fn dialog(&self, ctx: &ViewContext<Self>) -> ContentDialog {
+        if self.switching == Switching::Asking {
+            self.direct_dialog(ctx)
+        } else {
+            self.leaving_dialog(ctx)
+        }
+    }
+
+    fn direct_dialog(&self, ctx: &ViewContext<Self>) -> ContentDialog {
+        let kept = if self.state.relay.is_some() {
+            "Your relay pairing is kept, and comes back when you turn this off."
+        } else {
+            "You can still set up a relay later."
+        };
+        let words = [
+            "This is still being tested and may not work with your router.",
+            "Your phone connects straight to this PC instead of through a relay. Everything stays end-to-end encrypted.",
+            "Tether opens a port on this PC and asks your router to open it to the internet. Windows asks for an administrator's approval.",
+            "Your phone has to scan a new code, with the newest Tether.",
+            kept,
+        ];
+        ContentDialog::new()
+            .title("Connect without a relay?")
+            .content(
+                parts::down(8.0).children(
+                    words
+                        .map(|line| {
+                            View::from(
+                                parts::text(line, self.p.soft).text_wrapping(TextWrapping::Wrap),
+                            )
+                        })
+                        .to_vec(),
+                ),
+            )
+            .primary_button_text("Turn on")
+            .close_button_text("Cancel")
+            .default_button(ContentDialogButton::Close)
+            .is_open(true)
+            .on_closed(ctx.callback(|result| {
+                Message::Setting(Setting::AnswerDirect(
+                    result == ContentDialogResult::Primary,
+                ))
+            }))
+    }
+
+    fn leaving_dialog(&self, ctx: &ViewContext<Self>) -> ContentDialog {
         let failed = match &self.leaving {
             Leaving::RelayFailed(problem) => Some(problem),
             _ => None,
@@ -195,6 +276,11 @@ impl Window {
                 "The relay could not be told",
                 format!("{problem}. You can still forget the pairing on this PC."),
                 "Forget anyway",
+            ),
+            None if self.state.direct.is_some() => (
+                "Unpair this PC?",
+                "Notifications stop arriving. Tether then shows a new code for your phone to scan.".to_owned(),
+                "Unpair",
             ),
             None => (
                 "Unpair this PC?",
@@ -345,6 +431,7 @@ impl Window {
     fn phone_row(&self, ctx: &ViewContext<Self>) -> View {
         let state = &self.state;
         let working = self.leaving == Leaving::Working;
+        let can_unpair = state.paired || state.direct.is_none();
         let (name, note) = if state.paired {
             (
                 state
@@ -352,6 +439,11 @@ impl Window {
                     .as_ref()
                     .map_or("Your phone", |phone| phone.name.as_str()),
                 "Paired with this PC. Unpair to stop receiving its notifications.",
+            )
+        } else if state.direct.is_some() {
+            (
+                "No phone paired yet",
+                "Scan the code on the Notifications page with your phone.",
             )
         } else {
             (
@@ -362,7 +454,7 @@ impl Window {
         let unpair = parts::button(
             Kind::Standard,
             if working { "Unpairing" } else { "Unpair" },
-            !working,
+            can_unpair && !working,
         )
         .automation_id("unpair")
         .on_click(ctx.message(Message::Setting(Setting::AskUnpair)));
@@ -407,37 +499,62 @@ impl Window {
             ),
             (!missing.is_empty()).then(|| self.note(&missing).into()),
         ]));
-        let open = relay.to_lowercase().starts_with("ws://").then(|| {
+        let insecure = relay.to_lowercase().starts_with("ws://").then(|| {
             let warning = parts::text("This relay uses ws://, which sends your channel token unencrypted. Use wss:// outside a trusted LAN. Notifications and calls stay encrypted by Noise.", p.warning);
             self.inside(warning, parts::nothing())
         });
+        let moved = state
+            .direct
+            .as_ref()
+            .filter(|direct| direct.moved)
+            .map(|_| self.inside(parts::text(text::MOVED, p.warning), parts::nothing()));
+        let (name, heading, place) = match &state.direct {
+            Some(direct) => (
+                "Direct connection",
+                "Connecting without a relay",
+                text::addresses(direct),
+            ),
+            None => ("Relay", text::relay(state.link), relay.to_owned()),
+        };
         let header = self.line_of(
-            glyphs::HUB,
+            if state.direct.is_some() {
+                glyphs::WIFI
+            } else {
+                glyphs::HUB
+            },
             vec![
-                parts::text(text::relay(state.link), p.ink).into(),
-                self.note(relay).is_text_selection_enabled(true).into(),
+                parts::text(heading, p.ink).into(),
+                self.note(&place).is_text_selection_enabled(true).into(),
             ],
             parts::caption(text::detail(state), p.soft).into(),
         );
+        let change = state.direct.is_none().then(|| {
+            self.inside(
+                self.note("To use a different relay, unpair and paste a setup key from it."),
+                parts::nothing(),
+            )
+        });
         self.fold(
             ctx,
             Fold::Relay,
-            "Relay",
+            name,
             self.folds.relay,
             header,
             parts::shown([
-                open,
+                insecure,
+                moved,
                 Some(reading(
-                    "Relay latency",
+                    if state.direct.is_some() {
+                        "Latency"
+                    } else {
+                        "Relay latency"
+                    },
                     text::latency(state.relay_latency_ms),
                 )),
                 Some(reading("Link uptime", uptime.unwrap_or_else(|| "—".into()))),
                 Some(reading("Last sync", last)),
                 Some(self.inside(access, check)),
-                Some(self.inside(
-                    self.note("To use a different relay, unpair and paste a setup key from it."),
-                    parts::nothing(),
-                )),
+                change,
             ]),
         )
     }
@@ -653,6 +770,45 @@ impl Window {
         ]
     }
 
+    fn direct_row(&self, ctx: &ViewContext<Self>) -> View {
+        let p = &self.p;
+        let working = self.switching == Switching::Working;
+        let mut words = vec![
+            parts::text("Connect without a relay", p.ink).into(),
+            self.note("Still in testing. Your phone connects straight to this PC, and your router is asked to let it in from outside.")
+                .into(),
+        ];
+        if let Some(direct) = &self.state.direct {
+            let (heading, reason, warn) = text::reach(direct);
+            words.push(
+                parts::caption(
+                    format!("{heading}. {reason}"),
+                    if warn { p.warning } else { p.soft },
+                )
+                .text_wrapping(TextWrapping::Wrap)
+                .automation_id("direct-status")
+                .automation_live_setting(AutomationLiveSetting::Polite)
+                .into(),
+            );
+        }
+        let on = self.state.direct.is_some();
+        let (caption, message) = match (on, working) {
+            (true, false) => ("Turn off", Setting::Direct(false)),
+            (false, false) => ("Turn on", Setting::AskDirect),
+            (true, true) => ("Turning off", Setting::Direct(false)),
+            (false, true) => ("Turning on", Setting::AskDirect),
+        };
+        let button = parts::labelled_button(
+            Kind::Standard,
+            &format!("{caption} connecting without a relay"),
+            caption,
+            !working,
+        )
+        .automation_id("direct")
+        .on_click(ctx.message(Message::Setting(message)));
+        self.row(self.line_of(glyphs::WIFI, words, button.into()))
+    }
+
     fn about_row(&self, ctx: &ViewContext<Self>) -> View {
         let status = match (&self.state.update, self.updating) {
             (Some(version), _) => format!("Version {version} is available."),
@@ -721,6 +877,7 @@ impl Window {
             self.group("Phone", vec![self.phone_row(ctx), self.relay_rows(ctx)]),
             self.group("Pop-ups and alerts", self.alert_rows(ctx)),
             self.group("General", self.general_rows(ctx)),
+            self.group("Testing", vec![self.direct_row(ctx)]),
             self.group("About", vec![self.about_row(ctx), self.credits_row(ctx)]),
         ]);
         self.settings_sheet(self.header("Settings", Vec::new()), page.into())

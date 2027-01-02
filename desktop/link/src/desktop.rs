@@ -1,6 +1,7 @@
 use std::{
     collections::{HashSet, VecDeque},
     convert::Infallible,
+    sync::Arc,
     time::Duration,
 };
 
@@ -611,7 +612,7 @@ pub async fn run_service(
 
 pub async fn run_direct(
     pairing: DirectPairing,
-    listener: TcpListener,
+    listener: Arc<TcpListener>,
     updates: mpsc::Sender<Update>,
     timing: Timing,
     refresh: mpsc::Receiver<()>,

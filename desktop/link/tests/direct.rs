@@ -49,7 +49,7 @@ impl Pc {
         let (sender, updates) = mpsc::channel(256);
         let task = tokio::spawn(run_direct(
             pairing.clone(),
-            listener,
+            Arc::new(listener),
             sender,
             Timing {
                 silence,

@@ -150,7 +150,7 @@ impl Drop for Door {
 }
 
 impl Door {
-    pub fn open(pairing: DirectPairing, listener: TcpListener) -> Self {
+    pub fn open(pairing: DirectPairing, listener: Arc<TcpListener>) -> Self {
         let gate = Arc::new(Gate {
             keys: KeyPair::from_parts(pairing.private_key, pairing.public_key),
             channel: pairing.channel,
@@ -173,7 +173,7 @@ impl Door {
     }
 }
 
-async fn listen(gate: Arc<Gate>, listener: TcpListener, proven: mpsc::Sender<Visitor>) {
+async fn listen(gate: Arc<Gate>, listener: Arc<TcpListener>, proven: mpsc::Sender<Visitor>) {
     let mut attempts = JoinSet::new();
     loop {
         while attempts.try_join_next().is_some() {}
