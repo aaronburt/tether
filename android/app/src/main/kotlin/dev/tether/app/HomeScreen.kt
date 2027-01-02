@@ -521,7 +521,7 @@ fun HomeScreen(
                 summary = when {
                     soundEnabled && !allowScreen -> "Turn on Allow screen sharing to use sound"
                     soundEnabled ->
-                        "While you share your screen, music, videos and games also play on the PC"
+                        "While you share your screen, music, videos and games play on the PC instead"
 
                     access.soundAccess -> "Off. A PC sees your screen without sound"
                     else ->
