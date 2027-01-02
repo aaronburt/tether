@@ -68,6 +68,7 @@ impl Application for Tray {
                 context.show_window(WINDOW);
             }
             Message::Signal(Signal::Engine(Event::Quit)) => context.exit(),
+            Message::Signal(Signal::Clipboard) => engine::clipboard_changed(&self.session.app),
             Message::Signal(signal) => self.session.tell(signal),
             Message::Chosen(key) => {
                 if let Some(id) = key.as_str() {

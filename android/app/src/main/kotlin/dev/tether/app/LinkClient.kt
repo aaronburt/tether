@@ -10,6 +10,7 @@ import okio.ByteString.Companion.toByteString
 import uniffi.tether_core.CallAction
 import uniffi.tether_core.CallEntry
 import uniffi.tether_core.CallState
+import uniffi.tether_core.ClipboardState
 import uniffi.tether_core.DndState
 import uniffi.tether_core.FileResult
 import uniffi.tether_core.FindState
@@ -59,6 +60,7 @@ class LinkClient(
     private val recentPhotos: ((List<Photo>?) -> Unit) -> Unit = { reply -> reply(null) },
     private val readPhoto: (ULong, (ByteArray?) -> Unit) -> Unit = { _, reply -> reply(null) },
     private val files: FileKeeper = NoFiles,
+    private val copied: (String) -> Unit = {},
     private val changed: (Status) -> Unit,
 ) {
     @Volatile
@@ -114,6 +116,12 @@ class LinkClient(
     fun setScreen(state: ScreenState) = run { perform(channel.setScreen(state)) }
 
     fun setTextReceive(receive: Boolean) = run { perform(channel.setTextReceive(receive)) }
+
+    fun setClipboard(state: ClipboardState) = run { perform(channel.setClipboard(state)) }
+
+    fun shareClipboard(text: String) = run {
+        if (socket != null) perform(channel.shareClipboard(text))
+    }
 
     fun shareText(text: String, delivered: (Boolean) -> Unit) =
         run { attemptText(text, TEXT_ATTEMPTS, delivered) }
@@ -403,6 +411,8 @@ class LinkClient(
                     if (incoming == step.file) incoming = null
                     files.drop(step.file, step.result)
                 }
+
+                is Step.SetClipboard -> copied(step.text)
 
                 is Step.TextDelivered -> awaitedTexts.remove(step.token)?.invoke(true)
                 is Step.CallControl -> callControl(step.call, step.action)

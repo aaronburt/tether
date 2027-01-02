@@ -757,7 +757,7 @@ impl Component for Window {
                 );
             }
             Message::Signal(Signal::Focused) => self.count(),
-            Message::Signal(Signal::Engine(_)) => {}
+            Message::Signal(Signal::Engine(_) | Signal::Clipboard) => {}
             Message::Scheme(scheme) => {
                 self.p = if scheme == ColorScheme::Dark {
                     DARK

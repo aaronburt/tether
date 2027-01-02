@@ -4,17 +4,18 @@ use std::{sync::Arc, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
-    CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallKind, CallState, ClientRequest, DND,
-    DndState, FindState, ICONS, IncomingCall, Initiator, KeyPair, LOCATION, LinkState, LocationFix,
-    MAX_SCREEN_CHUNK, Message, Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK,
-    PHOTO_WINDOW, PROTOCOL_VERSION, PhoneChannel, PhoneNetwork, PhoneStatus, Photo, PowerState,
-    Refusal, RelayEvent, ReplyResult, Role, SCREEN, SCREEN_CONTROL, SCREEN_VIDEO, SHARE_TEXT,
-    ScreenControl, ScreenFrameChunk, ScreenKey, ScreenState, ScreenStatus, ScreenVideoChunk,
-    Secret, SetupKey, Step, generate_phone_keys,
+    CALL_CONTROL, CALLS, CLIPBOARD, COLORS, CallAction, CallEntry, CallKind, CallState,
+    ClientRequest, ClipboardState, DND, DndState, FindState, ICONS, IncomingCall, Initiator,
+    KeyPair, LOCATION, LinkState, LocationFix, MAX_SCREEN_CHUNK, Message, Notification,
+    NotificationRef, PHONE_STATUS, PHOTO_CHUNK, PHOTO_WINDOW, PROTOCOL_VERSION, PhoneChannel,
+    PhoneNetwork, PhoneStatus, Photo, PowerState, Refusal, RelayEvent, ReplyResult, Role, SCREEN,
+    SCREEN_CONTROL, SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenKey,
+    ScreenState, ScreenStatus, ScreenVideoChunk, Secret, SetupKey, Step, generate_phone_keys,
 };
 use tether_link::{
-    FindCommand, LinkError, Pairing, PhotoCommand, PhotoUpdate, ReplyCommand, ScreenCommand,
-    Status, TestPhone, Timing, Update, run, run_service,
+    ClipboardCommand, ClipboardUpdate, Extras, FindCommand, LinkError, Pairing, PhotoCommand,
+    PhotoUpdate, ReplyCommand, ScreenCommand, Status, TestPhone, Timing, Update, run, run_service,
+    run_with_extras,
 };
 use tokio::{net::TcpStream, sync::mpsc, task::JoinHandle, time::timeout};
 use tokio_tungstenite::{
@@ -321,6 +322,7 @@ impl Handset {
                 | Step::WriteFile { .. }
                 | Step::FinishFile { .. }
                 | Step::DropFile { .. }
+                | Step::SetClipboard { .. }
                 | Step::Named { .. } => {}
                 Step::Reconnect => panic!("asked to reconnect"),
             }
@@ -1756,22 +1758,39 @@ async fn recent_photos_reach_the_desktop_and_a_large_one_arrives_whole() {
     serving.abort();
 }
 
-fn start_with_video(pairing: Pairing) -> Running {
+fn start_with(pairing: Pairing, extras: Extras) -> Running {
     let (sender, updates) = mpsc::channel(64);
     let (_, requests) = mpsc::channel(1);
     Running {
         updates,
-        task: tokio::spawn(tether_link::run_with_extras(
+        task: tokio::spawn(run_with_extras(
             pairing,
             sender,
             Timing::default(),
             requests,
-            tether_link::Extras {
-                files: None,
-                video: true,
-            },
+            extras,
         )),
     }
+}
+
+fn start_with_video(pairing: Pairing) -> Running {
+    start_with(
+        pairing,
+        Extras {
+            video: true,
+            ..Extras::default()
+        },
+    )
+}
+
+fn start_with_clipboard(pairing: Pairing) -> Running {
+    start_with(
+        pairing,
+        Extras {
+            clipboard: true,
+            ..Extras::default()
+        },
+    )
 }
 
 const LIVE: ScreenState = ScreenState {
@@ -1898,6 +1917,193 @@ async fn a_desktop_without_video_leaves_it_out_and_ignores_it() {
             Update::ScreenVideo(_) => panic!("accepted video that was not agreed"),
             Update::Colors(_) => break,
             _ => {}
+        }
+    }
+}
+
+const BOTH_WAYS: ClipboardState = ClipboardState {
+    send: true,
+    receive: true,
+};
+
+impl Running {
+    async fn clipboard_commands(&mut self) -> mpsc::Sender<ClipboardCommand> {
+        loop {
+            if let Update::ClipboardCommands(commands) = self.next().await {
+                return commands;
+            }
+        }
+    }
+
+    async fn clipboard(&mut self) -> ClipboardUpdate {
+        loop {
+            if let Update::Clipboard(update) = self.next().await {
+                return update;
+            }
+        }
+    }
+}
+
+impl Handset {
+    async fn connect_with_clipboard(channel: Arc<PhoneChannel>) -> Self {
+        let mut handset = Self::connect(channel).await;
+        handset.answer_pull(None).await;
+        while handset.turn().await.is_empty() {}
+        handset
+    }
+
+    async fn copied(&mut self) -> String {
+        loop {
+            if let [Step::SetClipboard { text }] = self.turn().await.as_slice() {
+                return text.clone();
+            }
+        }
+    }
+
+    async fn share_clipboard_once_taken(&mut self, text: &str) {
+        loop {
+            let steps = self.channel.share_clipboard(text.into());
+            if !steps.is_empty() {
+                return self.perform(&steps).await;
+            }
+            self.turn().await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn what_is_copied_travels_both_ways() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = start_with_clipboard(pairing.clone());
+    let channel = channel_for(&pairing);
+    channel.set_clipboard(BOTH_WAYS);
+    let mut handset = Handset::connect_with_clipboard(channel).await;
+    let commands = desktop.clipboard_commands().await;
+    assert_eq!(desktop.clipboard().await, ClipboardUpdate::Phone(BOTH_WAYS));
+    for command in [
+        ClipboardCommand::Allow(BOTH_WAYS),
+        ClipboardCommand::Copied("from the PC".into()),
+    ] {
+        commands.send(command).await.unwrap();
+    }
+    assert_eq!(handset.copied().await, "from the PC");
+    handset.share_clipboard_once_taken("from the phone").await;
+    assert_eq!(
+        desktop.clipboard().await,
+        ClipboardUpdate::Copied("from the phone".into())
+    );
+}
+
+#[tokio::test]
+async fn nothing_copied_leaves_a_pc_until_both_sides_allow_it() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = start_with_clipboard(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let (mut phone, _) = RawPhone::connect(&pairing, &keys, vec![CLIPBOARD.into()]).await;
+    let commands = desktop.clipboard_commands().await;
+    for command in [
+        ClipboardCommand::Copied("the PC has it off".into()),
+        ClipboardCommand::Allow(BOTH_WAYS),
+        ClipboardCommand::Copied("the phone has it off".into()),
+        ClipboardCommand::Allow(ClipboardState::default()),
+        ClipboardCommand::Allow(BOTH_WAYS),
+    ] {
+        commands.send(command).await.unwrap();
+    }
+    for on in [true, false, true] {
+        let Message::ClipboardState { send, receive, .. } = phone.receive().await else {
+            panic!("copied text left the PC");
+        };
+        assert_eq!((send, receive), (on, on));
+    }
+    phone
+        .send(&Message::clipboard_state(BOTH_WAYS).unwrap())
+        .await;
+    assert_eq!(desktop.clipboard().await, ClipboardUpdate::Phone(BOTH_WAYS));
+    for text in ["both have it on", "x".repeat(50_000).as_str(), "the last"] {
+        commands
+            .send(ClipboardCommand::Copied(text.into()))
+            .await
+            .unwrap();
+    }
+    for text in ["both have it on", "the last"] {
+        let Message::ClipboardText { data, .. } = phone.receive().await else {
+            panic!("expected what the PC copied");
+        };
+        assert_eq!(Message::clipboard_text_of(&data).as_deref(), Some(text));
+    }
+}
+
+#[tokio::test]
+async fn a_pc_that_takes_nothing_drops_what_the_phone_copied() {
+    let network = Network::start().await;
+    let pairing = Pairing::create(&network.key()).await.unwrap();
+    let mut desktop = start_with_clipboard(pairing.clone());
+    let keys = KeyPair::generate().unwrap();
+    let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, vec![CLIPBOARD.into()]).await;
+    assert!(matches!(welcome, Message::Welcome { features, .. } if features == [CLIPBOARD]));
+    let commands = desktop.clipboard_commands().await;
+    phone
+        .send(&Message::clipboard_text("too early").unwrap())
+        .await;
+    phone
+        .send(&Message::clipboard_state(BOTH_WAYS).unwrap())
+        .await;
+    assert_eq!(desktop.clipboard().await, ClipboardUpdate::Phone(BOTH_WAYS));
+    commands
+        .send(ClipboardCommand::Allow(BOTH_WAYS))
+        .await
+        .unwrap();
+    assert!(matches!(
+        phone.receive().await,
+        Message::ClipboardState {
+            send: true,
+            receive: true,
+            ..
+        }
+    ));
+    phone
+        .send(&Message::clipboard_text("in time").unwrap())
+        .await;
+    assert_eq!(
+        desktop.clipboard().await,
+        ClipboardUpdate::Copied("in time".into())
+    );
+}
+
+#[tokio::test]
+async fn clipboard_messages_without_agreement_are_ignored() {
+    let network = Network::start().await;
+    for (asks, offered) in [(false, CLIPBOARD), (true, "something else")] {
+        let pairing = Pairing::create(&network.key()).await.unwrap();
+        let mut desktop = if asks {
+            start_with_clipboard(pairing.clone())
+        } else {
+            Running::start(pairing.clone())
+        };
+        let keys = KeyPair::generate().unwrap();
+        let offers = vec![COLORS.into(), offered.into()];
+        let (mut phone, welcome) = RawPhone::connect(&pairing, &keys, offers).await;
+        assert!(matches!(welcome, Message::Welcome { features, .. } if features == [COLORS]));
+        phone
+            .send(&Message::clipboard_state(BOTH_WAYS).unwrap())
+            .await;
+        phone
+            .send(&Message::clipboard_text("sneaked").unwrap())
+            .await;
+        phone
+            .deliver(&Message::phone_colors(vec![0x0011_2233]).unwrap())
+            .await;
+        loop {
+            match desktop.next().await {
+                Update::Clipboard(_) | Update::ClipboardCommands(_) => {
+                    panic!("the clipboard was used without agreement")
+                }
+                Update::Colors(_) => break,
+                _ => {}
+            }
         }
     }
 }

@@ -4,16 +4,18 @@ use std::{
 };
 
 use crate::{
-    CALL_CONTROL, CALLS, COLORS, CallAction, CallEntry, CallState, ClientRequest, DISMISS, DND,
-    DndState, Error, FILES, FileResult, FindState, ICONS, Initiator, KeyPair, LOCATION,
-    LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON, MAX_NOTIFICATIONS,
-    MAX_PHOTO_BYTES, MAX_PHOTOS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS, MAX_SCREEN_DIMENSION,
-    MAX_SCREEN_FRAME_BYTES, MEDIA, MediaAction, MediaState, Message, MessageId, NAME_PREFIX,
-    NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS, PHOTO_CHUNK, PHOTOS,
-    PROTOCOL_VERSION, PairingCode, PhoneStatus, Photo, PublicKey, REPLY, RING, Refusal, RelayEvent,
-    ReplyResult, Role, SCREEN, SCREEN_CONTROL, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT,
-    ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, ScreenVideoChunk, Secret, Session,
+    CALL_CONTROL, CALLS, CLIPBOARD, COLORS, CallAction, CallEntry, CallState, ClientRequest,
+    ClipboardState, DISMISS, DND, DndState, Error, FILES, FileResult, FindState, ICONS, Initiator,
+    KeyPair, LOCATION, LocationFix, MAX_ANNOUNCED_NAME, MAX_CALLS, MAX_COLORS, MAX_ICON,
+    MAX_NOTIFICATIONS, MAX_PHOTO_BYTES, MAX_PHOTOS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS,
+    MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, MEDIA, MediaAction, MediaState, Message,
+    MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_STATUS,
+    PHOTO_CHUNK, PHOTOS, PROTOCOL_VERSION, PairingCode, PhoneStatus, Photo, PublicKey, REPLY, RING,
+    Refusal, RelayEvent, ReplyResult, Role, SCREEN, SCREEN_CONTROL, SCREEN_TYPING, SCREEN_VIDEO,
+    SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenState, ScreenStatus, ScreenVideoChunk,
+    Secret, Session,
     message::{JPEG_SOI, MAX_KEY, starts_video},
+    phone_clipboard::PhoneClipboard,
     phone_files::PhoneFiles,
 };
 
@@ -129,6 +131,9 @@ pub enum Step {
         file: String,
         result: FileResult,
     },
+    SetClipboard {
+        text: String,
+    },
     Reconnect,
 }
 
@@ -234,6 +239,7 @@ struct State {
     link: Link,
     photos: PhotoShare,
     files: PhoneFiles,
+    clipboard: PhoneClipboard,
     unacknowledged: VecDeque<Message>,
     icons: HashMap<String, Vec<u8>>,
     can_dismiss: bool,
@@ -412,6 +418,7 @@ const FEATURES: &[&str] = &[
     SCREEN_VIDEO,
     FILES,
     SCREEN_TYPING,
+    CLIPBOARD,
 ];
 
 fn newly(agreed: &mut bool, features: &[String], name: &str) -> bool {
@@ -484,6 +491,7 @@ impl PhoneChannel {
                 link: Link::Idle,
                 photos: PhotoShare::default(),
                 files: PhoneFiles::default(),
+                clipboard: PhoneClipboard::default(),
                 unacknowledged: VecDeque::new(),
                 icons: HashMap::new(),
                 can_dismiss: false,
@@ -602,6 +610,7 @@ impl PhoneChannel {
                     state.photos.wanted = false;
                     state.photos.forget();
                     state.files.disconnected();
+                    state.clipboard.disconnected();
                     state.link = Link::Secured(Box::new(session));
                     steps
                 }
@@ -832,6 +841,12 @@ impl PhoneChannel {
                     state.link = Link::Secured(session);
                     steps
                 }
+                Ok(message @ (Message::ClipboardState { .. } | Message::ClipboardText { .. }))
+                    if state.clipboard.is_agreed() =>
+                {
+                    state.link = Link::Secured(session);
+                    state.clipboard.receive(message).into_iter().collect()
+                }
                 Ok(Message::Welcome { features, .. }) => {
                     let State {
                         unacknowledged,
@@ -869,6 +884,7 @@ impl PhoneChannel {
                         desktop_shares_text,
                         photos,
                         files,
+                        clipboard,
                         ..
                     } = &mut *state;
                     newly(can_dismiss, &features, DISMISS);
@@ -937,6 +953,9 @@ impl PhoneChannel {
                     }
                     if !files.is_agreed() && features.iter().any(|feature| feature == FILES) {
                         steps.extend(files.agree(&mut session));
+                    }
+                    if !clipboard.is_agreed() && features.iter().any(|name| name == CLIPBOARD) {
+                        steps.push(clipboard.agree(&mut session));
                     }
                     state.link = Link::Secured(session);
                     steps
@@ -1132,6 +1151,14 @@ impl PhoneChannel {
             texts_sent.pop_front();
         }
         vec![Step::Send { frame }]
+    }
+
+    pub fn set_clipboard(&self, state: ClipboardState) -> Vec<Step> {
+        self.clipboard(|clipboard, session| clipboard.set(session, state))
+    }
+
+    pub fn share_clipboard(&self, text: String) -> Vec<Step> {
+        self.clipboard(|clipboard, session| clipboard.share(session, &text))
     }
 
     pub fn offer_typing(&self, available: bool) {
@@ -1558,6 +1585,21 @@ impl PhoneChannel {
             _ => None,
         };
         act(files, session)
+    }
+
+    fn clipboard(
+        &self,
+        act: impl FnOnce(&mut PhoneClipboard, Option<&mut Session>) -> Option<Step>,
+    ) -> Vec<Step> {
+        let mut state = self.state();
+        let State {
+            link, clipboard, ..
+        } = &mut *state;
+        let session = match link {
+            Link::Secured(session) if clipboard.is_agreed() => Some(&mut **session),
+            _ => None,
+        };
+        act(clipboard, session).into_iter().collect()
     }
 
     fn greet(&self) -> Vec<Step> {

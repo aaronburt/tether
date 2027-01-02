@@ -3,7 +3,7 @@
 The one place that records the state of each item. Change it in the same pull
 request as the work that changes a state.
 
-Last updated 2026-12-30.
+Last updated 2027-01-02.
 
 | State | Means |
 | --- | --- |
@@ -23,6 +23,15 @@ several items on an emulator and with test clients, which does not replace one.
 | --- | --- | --- |
 | Send a link or text from the phone's Share menu to a PC, and from the PC to a notification on the phone | Partly | Core, link and app tests cover refusals; the emulator test covers both directions |
 | Try it with a real phone and Windows PC: Share from a browser, Open and Copy on the phone, Open in browser and Copy on the PC | Open | Requires real hardware |
+
+## Clipboard sync
+
+| Item | State | Notes |
+| --- | --- | --- |
+| Text copied on the PC can be pasted on the phone, while **Sync clipboard** and **Receive clipboard** are on | Partly | Built. Core, link and engine tests cover refusals. CI copies on a real Windows clipboard with a pretend phone, and the emulator test gets text from two desktop test clients |
+| Text copied on the phone can be pasted on the PC, while **Share clipboard** is on and Shizuku runs | Partly | Built. The emulator test reads the clipboard with the rights Shizuku gives, without Shizuku itself |
+| What is marked private stays on its device, on both sides | Partly | Tested with the marks themselves. Not tried with a password manager |
+| On a real phone and PC, copy both ways with the phone locked, after a restart, and with a password manager | Open | Requires real hardware |
 
 ## Milestone 6 checklist
 

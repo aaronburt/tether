@@ -23,6 +23,7 @@ pub enum AppRule {
 pub struct Preferences {
     pub muted: bool,
     pub privacy: bool,
+    pub clipboard: bool,
     pub alerts: AlertSettings,
     pub apps: BTreeMap<String, AppRule>,
 }
@@ -140,9 +141,10 @@ mod tests {
     #[test]
     fn upgrades_preserve_existing_choices_and_privacy_redacts_without_losing_dismissal_keys() {
         let mut settings: Preferences = serde_json::from_str(r#"{"muted":true}"#).unwrap();
-        assert!(!settings.privacy);
+        assert!(!settings.privacy && !settings.clipboard);
         assert_eq!(settings.alerts, AlertSettings::default());
         settings.privacy = true;
+        settings.clipboard = true;
         settings.alerts.low = true;
         settings.alerts.disconnect_minutes = 5;
         let restored: Preferences =

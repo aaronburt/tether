@@ -50,6 +50,7 @@ class LinkService : Service() {
             links.media.stop()
             links.allowScreen(false, false)
             links.allowPhotos(false)
+            links.allowClipboard(false, false)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -58,6 +59,7 @@ class LinkService : Service() {
         links.allowDnd(choices.allowDnd)
         links.allowText(choices.receiveText)
         links.allowFiles(choices.receiveFiles)
+        links.allowClipboard(choices.shareClipboard, choices.receiveClipboard)
         links.allowPhotos(choices.sharePhotos && hasPhotoAccess(this))
         links.allowCallControl(choices.allowCallControl)
         links.allowReplies(choices.allowReply)
@@ -77,6 +79,7 @@ class LinkService : Service() {
         links.allowCallControl(false)
         links.allowScreen(false, false)
         links.allowPhotos(false)
+        links.allowClipboard(false, false)
         links.media.stop()
         worker.shutdown()
         links.stop()

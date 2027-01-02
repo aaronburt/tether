@@ -155,6 +155,29 @@ To receive from your PCs, turn on **Receive links and text**. It is off by
 default. What arrives is a notification with **Copy**, and **Open** for a web
 address.
 
+## Clipboard
+
+Text you copy on one device can be pasted on the other. The PC needs the
+[native Windows app](../windows/native/README.md#sync-the-clipboard) with **Sync
+clipboard** on. Both switches here are off by default and apply to every paired PC.
+
+- **Receive clipboard** lets text you copy on a PC replace what is on this phone's
+  clipboard. Android 13 and later show it in their own small preview.
+- **Share clipboard**, in **Dangerous** at the end of the main screen, sends text
+  you copy on the phone. Android lets only the app on screen read the clipboard, so
+  this needs [Shizuku](https://shizuku.rikka.app/), which has to keep running.
+  Without root, start Shizuku again after each restart of the phone. Sharing then
+  carries on by itself.
+
+Tether skips what an app marks as sensitive, as most password managers do. An app
+that does not mark its passwords gives them away to your PCs, so leave
+**Share clipboard** off if you copy from one. Pictures, files and text over 45 KB
+are not sent.
+
+Android 12 and later say "Shell pasted from your clipboard" each time you copy
+while sharing is on. To hide it for all apps, turn off **Show clipboard access**
+in Android's privacy settings.
+
 ## Files
 
 To send from the phone, choose **Share** on one or more files in any app, then

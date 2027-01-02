@@ -9,6 +9,7 @@ use windows_sys::{
     Win32::{
         Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM},
         System::{
+            DataExchange::AddClipboardFormatListener,
             LibraryLoader::GetModuleHandleW,
             Threading::{CreateMutexW, GetCurrentProcessId},
         },
@@ -17,7 +18,7 @@ use windows_sys::{
             WindowsAndMessaging::{
                 ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW,
                 EVENT_SYSTEM_FOREGROUND, FindWindowExW, HWND_MESSAGE, PostMessageW, RegisterClassW,
-                WINEVENT_OUTOFCONTEXT, WM_APP, WNDCLASSW,
+                WINEVENT_OUTOFCONTEXT, WM_APP, WM_CLIPBOARDUPDATE, WNDCLASSW,
             },
         },
     },
@@ -33,6 +34,7 @@ pub enum Signal {
     Engine(Event),
     Video(Arc<VideoPicture>),
     Focused,
+    Clipboard,
 }
 
 #[derive(Default)]
@@ -97,6 +99,10 @@ unsafe extern "system" fn receive(window: HWND, message: u32, w: WPARAM, l: LPAR
     }
     if message == QUIT {
         tell(Signal::Engine(Event::Quit));
+        return 0;
+    }
+    if message == WM_CLIPBOARDUPDATE {
+        tell(Signal::Clipboard);
         return 0;
     }
     if message != WAKE {
@@ -173,6 +179,7 @@ pub fn open(name: &str) -> bool {
         )
     };
     assert!(!window.is_null(), "Tether could not listen for events");
+    unsafe { AddClipboardFormatListener(window) };
     let _ = TARGET.set(window as usize);
     true
 }

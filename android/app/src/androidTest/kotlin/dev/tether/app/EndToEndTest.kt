@@ -2,6 +2,8 @@ package dev.tether.app
 
 import android.Manifest
 import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
@@ -72,6 +74,8 @@ class EndToEndTest {
         app.choices.allowScreenControl = false
         app.choices.receiveText = false
         app.choices.receiveFiles = false
+        app.choices.receiveClipboard = false
+        app.choices.shareClipboard = false
         shell("cmd notification post -t Tether tether-e2e-before-link tether-e2e-before-link")
         shell("cmd notification allow_listener ${app.packageName}/${app.packageName}.NotificationForwarder")
         await("notification listener") {
@@ -104,6 +108,7 @@ class EndToEndTest {
             theDesktopsSeeScreenSharingToggle()
             theDesktopsSeeOptedInMedia()
             textTravelsBothWays()
+            copiedTextTravelsBothWays()
             filesTravelBothWaysAcrossADroppedConnection()
             theDesktopsFetchTheNewestPhoto()
         }
@@ -518,6 +523,47 @@ class EndToEndTest {
         } finally {
             app.choices.receiveText = false
             LinkService.refresh(app)
+        }
+    }
+
+    private fun copiedTextTravelsBothWays() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        var shell: CopiesSeenByShell? = null
+        try {
+            clipboard.setPrimaryClip(ClipData.newPlainText("test", "tether-e2e-not-shared"))
+            app.choices.receiveClipboard = true
+            app.choices.shareClipboard = true
+            LinkService.refresh(app)
+            await("what a desktop copied") {
+                var copied: String? = null
+                instrumentation.runOnMainSync {
+                    copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+                }
+                copied == "tether-secret-phrase copied on the desktop"
+            }
+            SystemClock.sleep(SETTLE)
+            instrumentation.runOnMainSync {
+                app.links.clipboard.serve(object : IClipboardAccess.Stub() {
+                    override fun destroy() = Unit
+
+                    override fun watch(listener: IClipboardListener) {
+                        shell = CopiesSeenByShell(listener::copied)
+                    }
+                })
+            }
+            checkNotNull(shell).awaitStart()
+            copyFromPc(app, "tether-secret-phrase from another desktop")
+            SystemClock.sleep(SETTLE)
+            clipboard.setPrimaryClip(
+                ClipData.newPlainText("test", "tether-secret-phrase copied on the phone"),
+            )
+            SystemClock.sleep(SETTLE)
+        } finally {
+            app.choices.receiveClipboard = false
+            app.choices.shareClipboard = false
+            LinkService.refresh(app)
+            shell?.close()
         }
     }
 

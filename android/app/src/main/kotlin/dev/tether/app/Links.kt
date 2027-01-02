@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import uniffi.tether_core.CallAction
 import uniffi.tether_core.CallEntry
 import uniffi.tether_core.CallState
+import uniffi.tether_core.ClipboardState
 import uniffi.tether_core.DndState
 import uniffi.tether_core.FindState
 import uniffi.tether_core.Notification
@@ -42,6 +43,7 @@ class Links(context: Context) {
     private var locationAllowed = false
     private var textAllowed = false
     private var filesAllowed = false
+    private var clipboardReceived = false
     private val fileWorker = Executors.newSingleThreadExecutor()
     private var photosAllowed = false
     private val photos = PhotoLibrary(appContext, choices)
@@ -57,6 +59,11 @@ class Links(context: Context) {
     internal val media = MediaMonitor(appContext, choices) { state ->
         each { it.setMedia(state) }
     }
+    val clipboard = ClipboardSource(
+        appContext,
+        copied = { shareCopied(it) },
+        changed = { shareClipboardState() },
+    )
     private val ringer = Ringer(context) { shareFind() }
     private val locator = Locator(context)
     private val dnd = DndController(context) { shareDnd(it) }
@@ -190,6 +197,13 @@ class Links(context: Context) {
                     fileWorker,
                     FileNotices(appContext, id) { pcLabel(choices, pairing) },
                 ),
+                copied = { text ->
+                    main.execute {
+                        if (clients[id]?.first === channel && choices.receiveClipboard) {
+                            copyFromPc(appContext, text)
+                        }
+                    }
+                },
             ) { status ->
                 statuses.update { it + (id to status) }
                 if (status != Status.Connected) {
@@ -205,6 +219,7 @@ class Links(context: Context) {
             client.setDnd(dnd.state())
             client.setTextReceive(textAllowed)
             client.allowFiles(filesAllowed)
+            client.setClipboard(clipboardState())
             client.setCall(calling.state())
             media.current?.let(client::setMedia)
             client.setScreen(screenStateFor(id))
@@ -257,6 +272,26 @@ class Links(context: Context) {
     fun allowFiles(allow: Boolean) {
         filesAllowed = allow
         clients.values.forEach { it.second.allowFiles(allow) }
+    }
+
+    @Synchronized
+    fun allowClipboard(share: Boolean, receive: Boolean) {
+        clipboardReceived = receive
+        clipboard.allow(share)
+        shareClipboardState()
+    }
+
+    @Synchronized
+    private fun shareCopied(text: String) {
+        clients.values.forEach { it.second.shareClipboard(text) }
+    }
+
+    private fun clipboardState() =
+        ClipboardState(send = clipboard.running.value, `receive` = clipboardReceived)
+
+    @Synchronized
+    private fun shareClipboardState() {
+        clients.values.forEach { it.second.setClipboard(clipboardState()) }
     }
 
     @Synchronized

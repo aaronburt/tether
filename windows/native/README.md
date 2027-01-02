@@ -69,6 +69,23 @@ progress, **Cancel** while it moves and **Show in folder** once it is there. If
 the connection drops, the file carries on where it stopped. Closing Tether from
 the tray ends it. The previous app cannot send or receive files.
 
+## Sync the clipboard
+
+Turn on **Settings → Clipboard → Sync clipboard** to paste on one device what you
+copied on the other. It is off by default, and the row says what the phone still
+needs:
+
+- **Receive clipboard** in Tether on the phone, for text from this PC.
+- **Share clipboard** under **Dangerous** on the phone, for text from the phone. It
+  needs [Shizuku](../../android/README.md#clipboard).
+
+Only text up to 45 KB is synced, and only what you copy while both are connected.
+Text that a program keeps out of Windows' clipboard history, as password managers
+do, is never sent. Text from the phone shows up in this PC's clipboard history if
+you use that, but is not uploaded to your Microsoft account. With more than one
+PC, each one syncs with the phone, not with the others. The previous app cannot
+sync the clipboard.
+
 ## Update
 
 It looks for a new release when it starts and every six hours, tells you when

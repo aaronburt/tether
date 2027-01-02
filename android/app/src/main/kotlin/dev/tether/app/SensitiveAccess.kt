@@ -4,7 +4,6 @@ import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Process
@@ -13,8 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
-
-enum class ShizukuState { Missing, Denied, CanAsk, Ready }
 
 object SensitiveAccess {
     private const val APP = "dev.tether.app"
@@ -33,24 +30,8 @@ object SensitiveAccess {
             AppOpsManager.MODE_ALLOWED
     }.getOrDefault(false)
 
-    fun shizuku(): ShizukuState = runCatching {
-        when {
-            !Shizuku.pingBinder() || Shizuku.isPreV11() -> ShizukuState.Missing
-            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED -> ShizukuState.Ready
-            Shizuku.shouldShowRequestPermissionRationale() -> ShizukuState.Denied
-            else -> ShizukuState.CanAsk
-        }
-    }.getOrDefault(ShizukuState.Missing)
-
     suspend fun set(context: Context, allowed: Boolean): Boolean {
-        val arguments = Shizuku.UserServiceArgs(
-            ComponentName(context.packageName, SensitiveAccessService::class.java.name),
-        )
-            .daemon(false)
-            .processNameSuffix("sensitive")
-            .version(
-                context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt(),
-            )
+        val service = shizukuService(context, SensitiveAccessService::class.java, "sensitive")
         val bound = CompletableDeferred<IBinder>()
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -60,7 +41,7 @@ object SensitiveAccess {
             override fun onServiceDisconnected(name: ComponentName?) = Unit
         }
         return try {
-            Shizuku.bindUserService(arguments, connection)
+            Shizuku.bindUserService(service, connection)
             val binder = withTimeoutOrNull(PATIENCE) { bound.await() } ?: return false
             withContext(Dispatchers.IO) {
                 ISensitiveAccess.Stub.asInterface(binder).setAllowed(allowed)
@@ -68,7 +49,7 @@ object SensitiveAccess {
         } catch (_: Exception) {
             false
         } finally {
-            runCatching { Shizuku.unbindUserService(arguments, connection, true) }
+            runCatching { Shizuku.unbindUserService(service, connection, true) }
         }
     }
 }

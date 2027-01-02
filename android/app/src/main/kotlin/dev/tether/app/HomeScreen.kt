@@ -140,6 +140,7 @@ fun HomeScreen(
     var allowMedia by remember { mutableStateOf(app.choices.allowMedia) }
     var receiveText by remember { mutableStateOf(app.choices.receiveText) }
     var receiveFiles by remember { mutableStateOf(app.choices.receiveFiles) }
+    var receiveClipboard by remember { mutableStateOf(app.choices.receiveClipboard) }
     var allowScreen by remember { mutableStateOf(app.choices.allowScreen) }
     var sharingLive by remember { mutableStateOf(ScreenShareService.active) }
     LaunchedEffect(resumed) {
@@ -468,6 +469,20 @@ fun HomeScreen(
                 },
             )
             SwitchRow(
+                title = "Receive clipboard",
+                summary = if (receiveClipboard) {
+                    "Text a PC copies replaces what you copied here"
+                } else {
+                    "Off. A PC cannot change this phone's clipboard"
+                },
+                enabled = receiveClipboard,
+                onToggle = { enabled ->
+                    app.choices.receiveClipboard = enabled
+                    receiveClipboard = enabled
+                    LinkService.refresh(context)
+                },
+            )
+            SwitchRow(
                 title = "Allow screen sharing",
                 summary = when {
                     sharingLive -> "Sharing your screen right now"
@@ -522,9 +537,7 @@ fun HomeScreen(
                 },
             )
             OpenRow("Debug", "Send test notifications to your PCs", open = openDebug)
-            if (SensitiveAccess.supported) {
-                DangerousRow(resumed, openDangerous)
-            }
+            DangerousRow(app, resumed, openDangerous)
         }
         Column(
             Modifier
@@ -759,12 +772,17 @@ private fun AppsRow(app: TetherApp, resumed: Int, open: () -> Unit) {
 }
 
 @Composable
-private fun DangerousRow(resumed: Int, open: () -> Unit) {
-    val context = LocalContext.current
-    val sensitive = remember(resumed) { SensitiveAccess.allowed(context) }
+private fun DangerousRow(app: TetherApp, resumed: Int, open: () -> Unit) {
+    val sensitive = remember(resumed) { SensitiveAccess.allowed(app) }
+    val clipboard = remember(resumed) { app.choices.shareClipboard }
     OpenRow(
         title = "Dangerous",
-        summary = if (sensitive) "Sensitive notifications are on" else "Settings that need Shizuku",
+        summary = when {
+            sensitive && clipboard -> "Sensitive notifications and clipboard sharing are on"
+            sensitive -> "Sensitive notifications are on"
+            clipboard -> "Clipboard sharing is on"
+            else -> "Settings that need Shizuku"
+        },
         titleColor = MaterialTheme.colorScheme.error,
         open = open,
     )

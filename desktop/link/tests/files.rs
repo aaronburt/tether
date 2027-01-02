@@ -202,7 +202,7 @@ impl Pc {
                     folder: folder.join("downloads"),
                     commands: commanded,
                 }),
-                video: false,
+                ..Extras::default()
             },
         ));
         Self {

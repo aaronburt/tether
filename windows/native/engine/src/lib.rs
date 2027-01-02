@@ -1,6 +1,7 @@
 pub mod alerts;
 mod autostart;
 pub mod clipboard;
+mod clipboard_sync;
 pub mod files;
 mod host;
 mod icons;
@@ -23,6 +24,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use clipboard_sync::ClipboardSync;
+pub use clipboard_sync::ClipboardView;
 use files::{Files, FilesView};
 use host::JoinHandle;
 pub use host::{
@@ -416,6 +419,7 @@ struct Inner {
     phone_status: Option<PhoneStatus>,
     sharing: Sharing,
     files: Files,
+    clipboard: ClipboardSync,
     colors: Vec<u32>,
     icons: HashMap<String, icons::Icon>,
     preferences: Preferences,
@@ -458,6 +462,7 @@ pub struct View {
     pub screen: ScreenView,
     pub sharing: SharingView,
     pub files: FilesView,
+    pub clipboard: ClipboardView,
     pub phone_status: Option<PhoneStatus>,
     pub colors: Vec<u32>,
     pub icons: HashMap<String, Arc<[u8]>>,
@@ -546,6 +551,7 @@ fn compose(inner: &Inner, autostart: bool) -> View {
         screen: inner.screen.view(),
         sharing: inner.sharing.view(inner.preferences.privacy),
         files: inner.files.view(inner.preferences.privacy),
+        clipboard: inner.clipboard.view(),
         phone_status: inner.phone_status.clone(),
         colors: inner.colors.clone(),
         icons: inner
@@ -578,6 +584,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
     let mut reply_event = None;
     let mut publish_view = true;
     let mut photos_changed = false;
+    let mut copied = false;
     let update_tray = matches!(
         &update,
         Update::Status(_) | Update::PhoneStatus(_) | Update::Find(_) | Update::Dnd(_)
@@ -606,6 +613,7 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     inner.screen.disconnected();
                     inner.sharing.disconnected();
                     inner.files.disconnected();
+                    inner.clipboard.disconnected();
                     inner.photos.disconnected();
                     photos_changed = true;
                 }
@@ -776,6 +784,15 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
                     toast = Some(("File from your phone".into(), body, None));
                 }
             }
+            Update::ClipboardCommands(sender) => {
+                let on = inner.preferences.clipboard;
+                inner.clipboard.connected(sender, on);
+            }
+            Update::Clipboard(update) => {
+                let on = inner.preferences.clipboard;
+                copied = inner.clipboard.apply(update, on);
+                publish_view = !copied;
+            }
             Update::PhotoCommands(sender) => {
                 inner.photos.connected(sender);
                 photos_changed = true;
@@ -810,6 +827,9 @@ fn apply(app: &AppHandle, generation: u64, update: Update) {
     if photos_changed {
         app.emit(Event::Photos);
     }
+    if copied {
+        clipboard_sync::place(app);
+    }
     if let Some((title, body, logo)) = toast {
         toast::show(app, &title, &body, logo.as_deref());
     }
@@ -842,7 +862,11 @@ fn connect(app: &AppHandle, inner: &mut Inner, pairing: Pairing) {
         updates,
         Timing::default(),
         requests,
-        Extras { files, video },
+        Extras {
+            files,
+            video,
+            clipboard: true,
+        },
     )));
     let app = app.clone();
     inner.link = Some(spawn(async move {
@@ -1168,6 +1192,23 @@ pub fn set_privacy(app: AppHandle, enabled: bool) -> Result<(), String> {
     update_preferences(&app, |preferences| preferences.privacy = enabled)?;
     publish(&app);
     Ok(())
+}
+
+pub fn set_clipboard(app: AppHandle, enabled: bool) -> Result<(), String> {
+    update_preferences(&app, |preferences| preferences.clipboard = enabled)?;
+    let shared = app.state();
+    shared
+        .0
+        .lock()
+        .expect("state lock")
+        .clipboard
+        .allow(enabled);
+    publish(&app);
+    Ok(())
+}
+
+pub fn clipboard_changed(app: &AppHandle) {
+    clipboard_sync::changed(app);
 }
 
 pub fn set_phone_alerts(app: AppHandle, alerts: alerts::AlertSettings) -> Result<(), String> {

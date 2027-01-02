@@ -28,6 +28,7 @@ pub enum Setting {
     Mute(bool),
     Alerts(AlertSettings),
     Dnd(bool),
+    Clipboard(bool),
     Autostart(bool),
     AskUnpair,
     Answer(bool),
@@ -70,6 +71,10 @@ impl Window {
             }
             Setting::Dnd(on) => {
                 let done = engine::set_dnd(self.app(), on);
+                self.run(done);
+            }
+            Setting::Clipboard(enabled) => {
+                let done = engine::set_clipboard(self.app(), enabled);
                 self.run(done);
             }
             Setting::Autostart(enabled) => {
@@ -532,6 +537,24 @@ impl Window {
                 Setting::Dnd,
             ),
         );
+        let clipboard = self.row(
+            glyphs::COPY,
+            vec![
+                parts::strong("Sync clipboard", p.ink).into(),
+                parts::note(text::clipboard(state), p.soft)
+                    .automation_id("clipboard-status")
+                    .automation_live_setting(AutomationLiveSetting::Polite)
+                    .into(),
+            ],
+            self.switch(
+                ctx,
+                "Sync clipboard",
+                "clipboard",
+                state.preferences.clipboard,
+                true,
+                Setting::Clipboard,
+            ),
+        );
         let startup = self.row(
             glyphs::POWER,
             vec![
@@ -582,6 +605,7 @@ impl Window {
             self.group("Relay & connection", vec![self.relay_card(ctx)]),
             self.group("Pop-ups & phone alerts", self.alert_rows(ctx)),
             self.group("Apps on this PC", self.app_rows(ctx)),
+            self.group("Clipboard", vec![clipboard]),
             self.group("Do not disturb & startup", vec![quiet, startup]),
             self.group("About", vec![about]),
         ]);

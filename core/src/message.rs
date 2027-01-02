@@ -43,6 +43,8 @@ pub const SCREEN_TYPING: &str = "screen-typing";
 pub const MAX_TYPED_TEXT: usize = 4096;
 pub const MAX_KEY_PRESSES: u8 = 32;
 pub const SCREEN_VIDEO: &str = "screen-video";
+pub const CLIPBOARD: &str = "clipboard";
+pub const MAX_CLIPBOARD_TEXT: usize = 45 * 1024;
 pub const MAX_SCREEN_CHUNK: usize = 45 * 1024;
 pub const MAX_SCREEN_CHUNKS: u16 = 8;
 pub const MAX_SCREEN_FRAME_BYTES: usize = MAX_SCREEN_CHUNK * MAX_SCREEN_CHUNKS as usize;
@@ -96,6 +98,11 @@ fn photo_chunk_of(encoded: &str) -> Option<Vec<u8>> {
 fn file_chunk_of(encoded: &str) -> Option<Vec<u8>> {
     let bytes = STANDARD.decode(encoded).ok()?;
     (!bytes.is_empty() && bytes.len() <= FILE_CHUNK).then_some(bytes)
+}
+
+fn clipboard_text_of(encoded: &str) -> Option<String> {
+    let text = String::from_utf8(STANDARD.decode(encoded).ok()?).ok()?;
+    copyable(&text).then_some(text)
 }
 
 fn is_sha256(text: &str) -> bool {
@@ -329,6 +336,12 @@ pub struct DndState {
     pub available: bool,
     pub on: bool,
     pub can_turn_off: bool,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ClipboardState {
+    pub send: bool,
+    pub receive: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
@@ -843,6 +856,14 @@ pub enum Message {
         file: MessageId,
         result: FileResult,
     },
+    #[serde(rename = "clipboard.state")]
+    ClipboardState {
+        id: MessageId,
+        send: bool,
+        receive: bool,
+    },
+    #[serde(rename = "clipboard.text")]
+    ClipboardText { id: MessageId, data: String },
 }
 
 fn cut(mut text: String, max: usize) -> String {
@@ -872,6 +893,10 @@ fn notification_fits(key: &str, app: &str, title: &str, text: &str) -> bool {
 
 pub fn shareable(text: &str) -> bool {
     text.len() <= MAX_SHARED_TEXT && !text.trim().is_empty()
+}
+
+pub fn copyable(text: &str) -> bool {
+    !text.is_empty() && text.len() <= MAX_CLIPBOARD_TEXT && !text.contains('\0')
 }
 
 impl Message {
@@ -1350,6 +1375,28 @@ impl Message {
         })
     }
 
+    pub fn clipboard_state(state: ClipboardState) -> Result<Self, Error> {
+        Ok(Self::ClipboardState {
+            id: MessageId::generate()?,
+            send: state.send,
+            receive: state.receive,
+        })
+    }
+
+    pub fn clipboard_text(text: &str) -> Result<Self, Error> {
+        if !copyable(text) {
+            return Err(Error::InvalidMessage);
+        }
+        Ok(Self::ClipboardText {
+            id: MessageId::generate()?,
+            data: STANDARD.encode(text),
+        })
+    }
+
+    pub fn clipboard_text_of(encoded: &str) -> Option<String> {
+        clipboard_text_of(encoded)
+    }
+
     pub fn file_chunk_bytes(encoded: &str) -> Option<Vec<u8>> {
         file_chunk_of(encoded)
     }
@@ -1418,7 +1465,9 @@ impl Message {
             | Self::FileGet { id, .. }
             | Self::FileChunk { id, .. }
             | Self::FileDigest { id, .. }
-            | Self::FileEnd { id, .. } => id,
+            | Self::FileEnd { id, .. }
+            | Self::ClipboardState { id, .. }
+            | Self::ClipboardText { id, .. } => id,
         }
     }
 
@@ -1428,7 +1477,9 @@ impl Message {
             | Self::FileGet { .. }
             | Self::FileChunk { .. }
             | Self::FileDigest { .. }
-            | Self::FileEnd { .. } => true,
+            | Self::FileEnd { .. }
+            | Self::ClipboardState { .. }
+            | Self::ClipboardText { .. } => true,
             other => other.sender() == role,
         }
     }
@@ -1593,6 +1644,8 @@ impl Message {
             } => file.is_valid() && *chunk < MAX_FILE_CHUNKS && file_chunk_of(data).is_some(),
             Self::FileDigest { file, sha256, .. } => file.is_valid() && is_sha256(sha256),
             Self::FileEnd { file, .. } => file.is_valid(),
+            Self::ClipboardState { .. } => true,
+            Self::ClipboardText { data, .. } => clipboard_text_of(data).is_some(),
         };
         if fits && self.id().is_valid() {
             Ok(())
@@ -1785,6 +1838,65 @@ mod tests {
             format!(r#"{{"type":"file.end","id":"{id}","file":"{id}","result":"maybe"}}"#),
             format!(
                 r#"{{"type":"file.offer","id":"{id}","file":"{id}","name":"a","size":1,"path":"b"}}"#
+            ),
+        ] {
+            assert_eq!(Message::decode(bad.as_bytes()), Err(Error::InvalidMessage));
+        }
+    }
+
+    #[test]
+    fn clipboard_text_is_bounded_and_fits_one_frame() {
+        for text in [
+            "\u{1}".repeat(MAX_CLIPBOARD_TEXT),
+            "\"".repeat(MAX_CLIPBOARD_TEXT),
+            "é".repeat(MAX_CLIPBOARD_TEXT / 2),
+            "one\r\n\ttwo 🙂".into(),
+            " ".into(),
+        ] {
+            let message = Message::clipboard_text(&text).unwrap();
+            let Message::ClipboardText { data, .. } =
+                Message::decode(&message.encode().unwrap()).unwrap()
+            else {
+                panic!("expected clipboard text");
+            };
+            assert_eq!(Message::clipboard_text_of(&data), Some(text));
+        }
+        for text in [
+            String::new(),
+            "a\0b".into(),
+            "x".repeat(MAX_CLIPBOARD_TEXT + 1),
+        ] {
+            assert_eq!(Message::clipboard_text(&text), Err(Error::InvalidMessage));
+        }
+        let id = "0".repeat(32);
+        for data in [
+            String::new(),
+            "plain words".into(),
+            STANDARD.encode([0xff, 0xfe]),
+            STANDARD.encode("a\0b"),
+            STANDARD.encode("x".repeat(MAX_CLIPBOARD_TEXT + 1)),
+        ] {
+            let bad = format!(r#"{{"type":"clipboard.text","id":"{id}","data":"{data}"}}"#);
+            assert_eq!(Message::decode(bad.as_bytes()), Err(Error::InvalidMessage));
+        }
+    }
+
+    #[test]
+    fn both_sides_say_how_they_share_the_clipboard() {
+        for (send, receive) in [(true, false), (false, true)] {
+            let state = Message::clipboard_state(ClipboardState { send, receive }).unwrap();
+            assert_eq!(Message::decode(&state.encode().unwrap()).unwrap(), state);
+            assert!(state.may_come_from(Role::Phone) && state.may_come_from(Role::Desktop));
+        }
+        let text = Message::clipboard_text("hello").unwrap();
+        assert!(text.may_come_from(Role::Phone) && text.may_come_from(Role::Desktop));
+        let id = "0".repeat(32);
+        for bad in [
+            format!(r#"{{"type":"clipboard.state","id":"{id}","send":true}}"#),
+            format!(r#"{{"type":"clipboard.state","id":"{id}","send":1,"receive":true}}"#),
+            r#"{"type":"clipboard.state","id":"x","send":true,"receive":true}"#.into(),
+            format!(
+                r#"{{"type":"clipboard.state","id":"{id}","send":true,"receive":true,"more":1}}"#
             ),
         ] {
             assert_eq!(Message::decode(bad.as_bytes()), Err(Error::InvalidMessage));

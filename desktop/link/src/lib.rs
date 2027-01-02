@@ -1,3 +1,4 @@
+mod clipboard;
 mod desktop;
 mod files;
 mod pairing;
@@ -9,6 +10,7 @@ mod socket;
 mod vault;
 mod video;
 
+pub use clipboard::{ClipboardCommand, ClipboardUpdate};
 pub use desktop::{
     Extras, FindCommand, ReplyCommand, Status, Timing, Update, run, run_service, run_with_extras,
     run_with_notification_refresh,
