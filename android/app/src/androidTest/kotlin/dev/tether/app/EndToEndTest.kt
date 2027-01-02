@@ -462,6 +462,9 @@ class EndToEndTest {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val tile = "${app.packageName}/${SoundTile::class.java.name}"
         fun choose(name: String) {
+            shell("cmd statusbar expand-settings")
+            SystemClock.sleep(SETTLE)
+            picture(device, if (name == "This phone") "tile-on-pc" else "tile-on-phone")
             shell("cmd statusbar click-tile $tile")
             val place = device.wait(Until.findObject(By.text(name)), PATIENCE)
             SystemClock.sleep(1_000)
