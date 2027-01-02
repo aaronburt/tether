@@ -33,6 +33,8 @@ pub const PHONE_STATUS: &str = "phone-status";
 pub const RING: &str = "ring";
 pub const LOCATION: &str = "location";
 pub const MEDIA: &str = "media";
+pub const MEDIA_VOLUME: &str = "media-volume";
+pub const MAX_MEDIA_VOLUME: u32 = 1_000;
 pub const DND: &str = "dnd";
 pub const CALL_CONTROL: &str = "call-control";
 pub const SCREEN: &str = "screen";
@@ -337,6 +339,24 @@ impl MediaState {
                 .iter()
                 .enumerate()
                 .all(|(i, action)| !self.actions[..i].contains(action))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct MediaVolume {
+    pub session: u32,
+    pub level: u32,
+    pub max: u32,
+}
+
+impl MediaVolume {
+    pub fn permits(&self, session: u32, level: u32) -> bool {
+        self.session == session && level <= self.max
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        self.session != 0 && (1..=MAX_MEDIA_VOLUME).contains(&self.max) && self.level <= self.max
     }
 }
 
@@ -722,6 +742,17 @@ pub enum Message {
         id: MessageId,
         session: u32,
         action: MediaAction,
+    },
+    #[serde(rename = "media.volume")]
+    MediaVolume {
+        id: MessageId,
+        volume: Option<MediaVolume>,
+    },
+    #[serde(rename = "media.set_volume")]
+    MediaSetVolume {
+        id: MessageId,
+        session: u32,
+        level: u32,
     },
     #[serde(rename = "dnd.set")]
     DndSet { id: MessageId, on: bool },
@@ -1117,6 +1148,25 @@ impl Message {
         Ok(message)
     }
 
+    pub fn media_volume(volume: Option<MediaVolume>) -> Result<Self, Error> {
+        let message = Self::MediaVolume {
+            id: MessageId::generate()?,
+            volume,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
+    pub fn media_set_volume(session: u32, level: u32) -> Result<Self, Error> {
+        let message = Self::MediaSetVolume {
+            id: MessageId::generate()?,
+            session,
+            level,
+        };
+        message.validate()?;
+        Ok(message)
+    }
+
     pub fn dnd_set(on: bool) -> Result<Self, Error> {
         Ok(Self::DndSet {
             id: MessageId::generate()?,
@@ -1482,6 +1532,8 @@ impl Message {
             | Self::PhoneFind { id, .. }
             | Self::MediaControl { id, .. }
             | Self::MediaState { id, .. }
+            | Self::MediaVolume { id, .. }
+            | Self::MediaSetVolume { id, .. }
             | Self::DndSet { id, .. }
             | Self::DndState { id, .. }
             | Self::TextSend { id, .. }
@@ -1542,6 +1594,7 @@ impl Message {
             | Self::PhoneRing { .. }
             | Self::PhoneLocate { .. }
             | Self::MediaControl { .. }
+            | Self::MediaSetVolume { .. }
             | Self::DndSet { .. }
             | Self::TextSend { .. }
             | Self::CallControl { .. }
@@ -1601,6 +1654,10 @@ impl Message {
             } => key.len() <= MAX_KEY && number.len() <= MAX_NUMBER && name.len() <= MAX_NAME,
             Self::MediaControl { session, .. } => *session != 0,
             Self::MediaState { state, .. } => state.as_ref().is_none_or(MediaState::is_valid),
+            Self::MediaVolume { volume, .. } => volume.as_ref().is_none_or(MediaVolume::is_valid),
+            Self::MediaSetVolume { session, level, .. } => {
+                *session != 0 && *level <= MAX_MEDIA_VOLUME
+            }
             Self::PhoneStatus { status, .. } => status.is_valid(),
             Self::PhoneColors { colors, .. } => {
                 colors.len() <= MAX_COLORS && colors.iter().all(|color| *color <= MAX_RGB)
@@ -2326,6 +2383,73 @@ mod tests {
                 Err(Error::InvalidMessage)
             );
         }
+    }
+
+    #[test]
+    fn volume_messages_hold_a_level_within_the_range_of_one_player() {
+        use serde_json::json;
+        let volume = MediaVolume {
+            session: 3,
+            level: 6,
+            max: 15,
+        };
+        for (message, wire, sender) in [
+            (
+                Message::media_volume(Some(volume)).unwrap(),
+                "media.volume",
+                Role::Phone,
+            ),
+            (
+                Message::media_volume(None).unwrap(),
+                "media.volume",
+                Role::Phone,
+            ),
+            (
+                Message::media_set_volume(3, 0).unwrap(),
+                "media.set_volume",
+                Role::Desktop,
+            ),
+        ] {
+            let bytes = message.encode().unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(value["type"], wire);
+            assert_eq!(message.sender(), sender);
+            assert_eq!(Message::decode(&bytes).unwrap(), message);
+        }
+        let id = "0".repeat(32);
+        for volume in [
+            json!({"session":0,"level":6,"max":15}),
+            json!({"session":3,"level":16,"max":15}),
+            json!({"session":3,"level":0,"max":0}),
+            json!({"session":3,"level":0,"max":MAX_MEDIA_VOLUME + 1}),
+            json!({"session":3,"level":-1,"max":15}),
+            json!({"session":3,"level":1.5,"max":15}),
+            json!({"session":3,"level":6}),
+            json!({"session":3,"level":6,"max":15,"extra":true}),
+        ] {
+            let bad = json!({"type":"media.volume","id":id,"volume":volume});
+            assert_eq!(
+                Message::decode(bad.to_string().as_bytes()),
+                Err(Error::InvalidMessage),
+                "{bad}"
+            );
+        }
+        for (session, level) in [
+            (json!(0), json!(1)),
+            (json!(3), json!(MAX_MEDIA_VOLUME + 1)),
+            (json!(3), json!(-1)),
+            (json!(3), json!(null)),
+        ] {
+            let bad = json!({"type":"media.set_volume","id":id,"session":session,"level":level});
+            assert_eq!(
+                Message::decode(bad.to_string().as_bytes()),
+                Err(Error::InvalidMessage),
+                "{bad}"
+            );
+        }
+        assert!(volume.permits(3, 15));
+        assert!(!volume.permits(3, 16));
+        assert!(!volume.permits(4, 6));
     }
 
     #[test]

@@ -24,6 +24,7 @@ pub struct Preferences {
     pub muted: bool,
     pub privacy: bool,
     pub clipboard: bool,
+    pub sound_volume: Option<u8>,
     pub alerts: AlertSettings,
     pub apps: BTreeMap<String, AppRule>,
 }

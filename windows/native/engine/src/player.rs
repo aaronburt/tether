@@ -5,10 +5,10 @@ use std::sync::{
 
 use tether_link::ScreenVideo;
 
-use crate::AppHandle;
+use crate::{AppHandle, Loudness};
 
 pub type Player = fn(AppHandle) -> SyncSender<VideoPacket>;
-pub type Speaker = fn() -> SyncSender<SoundPackets>;
+pub type Speaker = fn(Loudness) -> SyncSender<SoundPackets>;
 pub type SoundPackets = Vec<Vec<u8>>;
 
 #[derive(Debug, Default, Clone, Copy)]

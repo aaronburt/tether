@@ -6,9 +6,9 @@ use std::{
 use futures_util::{SinkExt, StreamExt};
 use tether_core::{
     CallEntry, CallKind, CallState, ClipboardState, DndState, FindState, IncomingCall, LocationFix,
-    MAX_CALLS, MAX_PHOTOS, MediaAction, MediaState, Notification, PhoneChannel, PhoneNetwork,
-    PhoneStatus, Photo, PowerState, ReplyResult, ScreenControl, ScreenKey, ScreenState,
-    ScreenStatus, Step, generate_phone_keys,
+    MAX_CALLS, MAX_PHOTOS, MediaAction, MediaState, MediaVolume, Notification, PhoneChannel,
+    PhoneNetwork, PhoneStatus, Photo, PowerState, ReplyResult, ScreenControl, ScreenKey,
+    ScreenState, ScreenStatus, Step, generate_phone_keys,
 };
 use tether_link::Pairing;
 use tokio::{
@@ -41,12 +41,14 @@ pub struct Phone {
     channel: Arc<PhoneChannel>,
     notifications: Vec<Notification>,
     media: MediaState,
+    volume: MediaVolume,
     find: FindState,
     streamed: Option<u32>,
     played: usize,
     sound_alone: bool,
     typed: Words,
     copied: Words,
+    loud: Words,
     sent: u64,
     fresh: bool,
 }
@@ -168,7 +170,7 @@ fn incoming() -> IncomingCall {
 }
 
 impl Phone {
-    pub fn new(pairing: &Pairing, typed: Words, copied: Words) -> Self {
+    pub fn new(pairing: &Pairing, typed: Words, copied: Words, loud: Words) -> Self {
         let keys = generate_phone_keys().expect("no phone keys");
         let channel = PhoneChannel::new(pairing.code().encode(), keys.private_key, keys.public_key)
             .expect("the pairing code was refused");
@@ -191,6 +193,11 @@ impl Phone {
                     MediaAction::VolumeUp,
                 ],
             },
+            volume: MediaVolume {
+                session: 1,
+                level: 9,
+                max: 15,
+            },
             find: FindState {
                 ring: true,
                 ringing: false,
@@ -201,6 +208,7 @@ impl Phone {
             sound_alone: false,
             typed,
             copied,
+            loud,
             sent: 0,
             fresh: false,
         };
@@ -234,6 +242,7 @@ impl Phone {
         });
         channel.set_find(self.find);
         channel.set_media(Some(self.media.clone()));
+        channel.set_media_volume(Some(self.volume));
         channel.set_dnd(DndState {
             available: true,
             on: false,
@@ -364,7 +373,10 @@ impl Phone {
 
     fn play(&mut self, alone: bool) -> Vec<Step> {
         self.sound_alone = alone;
-        self.channel.play_sound(alone)
+        let volume = (!alone).then_some(self.volume);
+        let mut steps = self.channel.play_sound(alone);
+        steps.extend(self.channel.set_media_volume(volume));
+        steps
     }
 
     fn call(&self, incoming: Option<IncomingCall>) -> Vec<Step> {
@@ -445,6 +457,11 @@ impl Phone {
                     _ => {}
                 }
                 channel.set_media(Some(self.media.clone()))
+            }
+            Step::SetMediaVolume { level, .. } => {
+                self.volume.level = level;
+                *self.loud.lock().expect("volume") = level.to_string();
+                channel.set_media_volume(Some(self.volume))
             }
             Step::SetDnd { on } => channel.set_dnd(DndState {
                 available: true,

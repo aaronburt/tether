@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use tether_core::{MediaAction, PhoneNetwork, PhoneStatus, PowerState};
-use tether_native_engine::{SoundView, ui::text};
+use tether_core::{MediaAction, MediaState, PhoneNetwork, PhoneStatus, PowerState};
+use tether_native_engine::{LOUDEST, SoundView, ui::text};
 use windows_reactor::*;
 
 use crate::{
@@ -65,8 +65,7 @@ impl Window {
                     .grid_row(1)
                     .content(self.places(ctx, open)),
                 StackPanel::new().grid_row(2).children((
-                    self.sound(ctx, open),
-                    self.media(ctx, open),
+                    self.player(ctx, open),
                     parts::divider(&self.p).margin(Thickness::new(0.0, 0.0, 0.0, 2.0)),
                     self.privacy(ctx, open),
                     self.place(
@@ -445,12 +444,38 @@ impl Window {
             )
     }
 
-    fn sound(&self, ctx: &ViewContext<Self>, open: bool) -> View {
-        let screen = &self.state.screen;
-        if !screen.sound_alone {
+    fn player(&self, ctx: &ViewContext<Self>, open: bool) -> View {
+        if !open {
+            return parts::down(0.0)
+                .children((self.mute(ctx, false), self.play_alone(ctx)))
+                .into();
+        }
+        let rows = parts::shown([self.track(), self.transport(ctx), self.volume(ctx)]);
+        if rows.is_empty() {
             return parts::nothing();
         }
-        let (glyph, name, title) = if screen.sound == SoundView::Muted {
+        parts::card(&self.p)
+            .corner_radius(8.0)
+            .margin(Thickness::new(8.0, 4.0, 8.0, 8.0))
+            .padding(12.0)
+            .automation_name("Phone media")
+            .content(parts::down(8.0).children(rows))
+            .into()
+    }
+
+    fn playing(&self) -> Option<&MediaState> {
+        self.state
+            .media
+            .as_ref()
+            .filter(|_| self.state.paired && self.secured())
+    }
+
+    fn mute(&self, ctx: &ViewContext<Self>, open: bool) -> View {
+        let screen = &self.state.screen;
+        if !screen.sound_here {
+            return parts::nothing();
+        }
+        let (glyph, name, tip) = if screen.sound == SoundView::Muted {
             (
                 glyphs::VOLUME_OFF,
                 "Unmute phone sound",
@@ -465,70 +490,51 @@ impl Window {
         };
         let mute = parts::icon_button(glyph, name, true)
             .on_click(ctx.message(Message::Screen(Viewing::Mute)));
-        if !open {
-            return mute
-                .width(40.0)
-                .height(36.0)
-                .margin(Thickness::xy(4.0, 2.0))
-                .tooltip(title);
+        if open {
+            return mute.tooltip("Only on this PC");
         }
-        Grid::new()
-            .columns([GridLength::STAR, GridLength::Auto])
-            .margin(Thickness::new(20.0, 4.0, 20.0, 4.0))
-            .children((
-                parts::caption(title, self.p.soft)
-                    .vertical_alignment(VerticalAlignment::Center)
-                    .text_trimming(TextTrimming::CharacterEllipsis),
-                Border::new()
-                    .grid_column(1)
-                    .content(mute.tooltip("Only on this PC")),
-            ))
-            .into()
+        mute.width(40.0)
+            .height(36.0)
+            .margin(Thickness::xy(4.0, 2.0))
+            .tooltip(tip)
     }
 
-    fn media(&self, ctx: &ViewContext<Self>, open: bool) -> View {
-        let p = &self.p;
-        let Some(media) = self
-            .state
-            .media
-            .as_ref()
-            .filter(|_| self.state.paired && self.secured())
-        else {
+    fn control(
+        &self,
+        ctx: &ViewContext<Self>,
+        media: &MediaState,
+        (action, glyph, name): (MediaAction, &str, &str),
+    ) -> Button {
+        parts::icon_button(glyph, name, media.actions.contains(&action))
+            .on_click(ctx.message(Message::Media(action)))
+    }
+
+    fn play_alone(&self, ctx: &ViewContext<Self>) -> View {
+        let Some(media) = self.playing() else {
             return parts::nothing();
         };
-        let title = if media.title.is_empty() {
+        let (_, _, name) = play_or_pause(media);
+        self.control(ctx, media, play_or_pause(media))
+            .width(40.0)
+            .height(36.0)
+            .margin(Thickness::xy(4.0, 2.0))
+            .tooltip(format!("{name} {}", title(media)))
+    }
+
+    fn track(&self) -> Option<View> {
+        let p = &self.p;
+        let media = self.playing()?;
+        let title = title(media);
+        let app = if media.title.is_empty() {
+            ""
+        } else {
             &media.app
-        } else {
-            &media.title
         };
-        let below = [
-            media.artist.as_str(),
-            if media.title.is_empty() {
-                ""
-            } else {
-                &media.app
-            },
-        ]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
-        let (action, glyph, name) = if media.playing {
-            (MediaAction::Pause, glyphs::PAUSE, "Pause")
-        } else {
-            (MediaAction::Play, glyphs::PLAY, "Play")
-        };
-        let control = |action, glyph, name: &str| {
-            parts::icon_button(glyph, name, media.actions.contains(&action))
-                .on_click(ctx.message(Message::Media(action)))
-        };
-        if !open {
-            return control(action, glyph, name)
-                .width(40.0)
-                .height(36.0)
-                .margin(Thickness::xy(4.0, 2.0))
-                .tooltip(format!("{name} {title}"));
-        }
+        let below = [media.artist.as_str(), app]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
         let cover: View = match text::artwork(media.artwork.as_deref()) {
             Some(png) => Image::new()
                 .source_data(EncodedImage::new(Arc::<[u8]>::from(png)))
@@ -556,6 +562,12 @@ impl Window {
                     )),
             ))
             .tooltip(format!("{title} · {below}"));
+        Some(about)
+    }
+
+    fn transport(&self, ctx: &ViewContext<Self>) -> Option<View> {
+        let media = self.playing()?;
+        let (action, glyph, name) = play_or_pause(media);
         let play = parts::plain_button(Kind::Standard, media.actions.contains(&action))
             .width(48.0)
             .height(32.0)
@@ -564,45 +576,92 @@ impl Window {
             .on_click(ctx.message(Message::Media(action)))
             .content(parts::glyph(glyph, 16.0))
             .tooltip(name);
-        let spread = [
-            control(MediaAction::VolumeDown, glyphs::VOLUME_DOWN, "Volume down")
-                .tooltip("Volume down"),
-            control(MediaAction::Previous, glyphs::PREVIOUS, "Previous track")
-                .tooltip("Previous track"),
-            play,
-            control(MediaAction::Next, glyphs::SKIP, "Next track").tooltip("Next track"),
-            control(MediaAction::VolumeUp, glyphs::VOLUME_UP, "Volume up").tooltip("Volume up"),
-        ];
-        parts::card(p)
-            .corner_radius(8.0)
-            .margin(Thickness::new(8.0, 4.0, 8.0, 8.0))
-            .padding(12.0)
-            .automation_name("Phone media")
-            .content(
-                parts::down(8.0).children((
-                    about,
-                    Grid::new()
-                        .columns(std::array::from_fn::<_, 9, _>(|column| {
-                            if column % 2 == 0 {
-                                GridLength::Auto
-                            } else {
-                                GridLength::STAR
-                            }
-                        }))
-                        .children(
-                            spread
-                                .into_iter()
-                                .enumerate()
-                                .map(|(index, view)| {
-                                    Border::new()
-                                        .grid_column(index as i32 * 2)
-                                        .content(view)
-                                        .into()
-                                })
-                                .collect::<Vec<View>>(),
-                        ),
+        let button = |action, glyph, name: &str| {
+            self.control(ctx, media, (action, glyph, name))
+                .tooltip(name)
+        };
+        let steps_only = self.state.volume.is_none()
+            && !self.state.screen.sound_here
+            && media.actions.contains(&MediaAction::VolumeUp);
+        let step = |action, glyph, name| steps_only.then(|| button(action, glyph, name));
+        let row = parts::across(16.0)
+            .horizontal_alignment(HorizontalAlignment::Center)
+            .children(parts::shown([
+                step(MediaAction::VolumeDown, glyphs::VOLUME_DOWN, "Volume down"),
+                Some(button(
+                    MediaAction::Previous,
+                    glyphs::PREVIOUS,
+                    "Previous track",
                 )),
-            )
-            .into()
+                Some(play),
+                Some(button(MediaAction::Next, glyphs::SKIP, "Next track")),
+                step(MediaAction::VolumeUp, glyphs::VOLUME_UP, "Volume up"),
+            ]));
+        Some(row.into())
+    }
+
+    pub fn volume(&self, ctx: &ViewContext<Self>) -> Option<View> {
+        let p = &self.p;
+        let screen = &self.state.screen;
+        if screen.sound_here {
+            let muted = screen.sound == SoundView::Muted;
+            let caption = if muted {
+                "Phone sound is muted"
+            } else {
+                "Phone sound plays here"
+            };
+            let slider = Slider::new()
+                .maximum(f64::from(LOUDEST))
+                .value(f64::from(screen.sound_volume))
+                .opacity(if muted { 0.5 } else { 1.0 })
+                .automation_name("Volume on this PC")
+                .on_value_changed(ctx.callback(Message::SoundVolume));
+            let row = parts::down(0.0).children((
+                parts::caption(caption, p.soft),
+                beside(self.mute(ctx, true), slider),
+            ));
+            return Some(row.into());
+        }
+        let volume = self.state.volume.filter(|_| self.playing().is_some())?;
+        let symbol = Border::new().width(32.0).height(32.0).content(parts::icon(
+            glyphs::VOLUME_UP,
+            16.0,
+            p.soft,
+        ));
+        let slider = Slider::new()
+            .maximum(f64::from(volume.max))
+            .value(f64::from(volume.level))
+            .automation_name("Phone volume")
+            .on_value_changed(ctx.callback(Message::PhoneVolume));
+        Some(beside(symbol.into(), slider))
+    }
+}
+
+fn beside(symbol: View, slider: Slider) -> View {
+    Grid::new()
+        .columns([GridLength::Auto, GridLength::STAR])
+        .column_spacing(8.0)
+        .children((
+            Border::new().content(symbol),
+            slider
+                .grid_column(1)
+                .vertical_alignment(VerticalAlignment::Center),
+        ))
+        .into()
+}
+
+fn title(media: &MediaState) -> &str {
+    if media.title.is_empty() {
+        &media.app
+    } else {
+        &media.title
+    }
+}
+
+fn play_or_pause(media: &MediaState) -> (MediaAction, &'static str, &'static str) {
+    if media.playing {
+        (MediaAction::Pause, glyphs::PAUSE, "Pause")
+    } else {
+        (MediaAction::Play, glyphs::PLAY, "Play")
     }
 }

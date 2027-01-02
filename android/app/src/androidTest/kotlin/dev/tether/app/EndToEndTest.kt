@@ -654,6 +654,7 @@ class EndToEndTest {
             await("media pause") { monitor.current?.playing == false }
             assertEquals(1, pauses.get())
             assertEquals(0, skips.get())
+            theVolumeFollowsThePcUntilItsSoundPlaysThere()
             allow(false)
             assertNull(monitor.current)
             allow(true)
@@ -662,6 +663,51 @@ class EndToEndTest {
         } finally {
             allow(false)
             session.release()
+        }
+    }
+
+    private fun theVolumeFollowsThePcUntilItsSoundPlaysThere() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = app.links.media
+        val session = checkNotNull(monitor.current).session
+        val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        fun level() = monitor.volume?.level?.toInt()
+        fun ask(session: UInt, level: Int) =
+            instrumentation.runOnMainSync { monitor.setVolume(session, level.toUInt()) }
+        try {
+            await("the phone's volume") { level() == before }
+            assertEquals(max.toUInt(), monitor.volume?.max)
+            val wanted = if (before == 3) 4 else 3
+            ask(session + 1u, wanted)
+            ask(session, max + 1)
+            assertEquals(before, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+            ask(session, wanted)
+            await("the level a PC chose") {
+                audio.getStreamVolume(AudioManager.STREAM_MUSIC) == wanted && level() == wanted
+            }
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, 2, 0)
+            await("a change made on the phone") { level() == 2 }
+
+            app.quietPhone.start()
+            instrumentation.runOnMainSync {
+                monitor.control(session, MediaAction.VOLUME_UP)
+                monitor.control(session, MediaAction.VOLUME_DOWN)
+                monitor.setVolume(session, wanted.toUInt())
+            }
+            assertTrue("a PC can't bring the echo back", phoneIsQuiet())
+            await("the volume to be left to the PC") {
+                monitor.volume == null && MediaAction.VOLUME_UP !in monitor.current!!.actions
+            }
+            SystemClock.sleep(SETTLE)
+            assertTrue("the phone stays quiet", phoneIsQuiet())
+            app.quietPhone.end()
+            await("the volume to come back") {
+                level() == 2 && MediaAction.VOLUME_UP in monitor.current!!.actions
+            }
+        } finally {
+            app.quietPhone.end()
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, before, 0)
         }
     }
 

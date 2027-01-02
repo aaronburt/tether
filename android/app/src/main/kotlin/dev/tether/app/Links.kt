@@ -57,9 +57,14 @@ class Links(context: Context) {
     internal val phoneStatus = PhoneStatusMonitor(appContext) { status ->
         each { it.setPhoneStatus(status) }
     }
-    internal val media = MediaMonitor(appContext, choices) { state ->
-        each { it.setMedia(state) }
-    }
+    private val quietPhone = (appContext as TetherApp).quietPhone
+    internal val media = MediaMonitor(
+        appContext,
+        choices,
+        quietPhone,
+        changed = { state -> each { it.setMedia(state) } },
+        volumeChanged = { volume -> each { it.setMediaVolume(volume) } },
+    )
     val clipboard = ClipboardSource(
         appContext,
         copied = { shareCopied(it) },
@@ -85,6 +90,7 @@ class Links(context: Context) {
     fun appCallShown() = calling.appCallShown()
 
     init {
+        quietPhone.changed = { main.execute(media::quietChanged) }
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         connectivity.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
@@ -165,6 +171,13 @@ class Links(context: Context) {
                         }
                     }
                 },
+                setVolume = { session, level ->
+                    main.execute {
+                        if (clients[id]?.first === channel && statuses.value[id] == Status.Connected) {
+                            media.setVolume(session, level)
+                        }
+                    }
+                },
                 callControl = { call, action ->
                     main.execute {
                         if (clients[id]?.first === channel && statuses.value[id] == Status.Connected) {
@@ -225,6 +238,7 @@ class Links(context: Context) {
             client.setClipboard(clipboardState())
             client.setCall(calling.state())
             media.current?.let(client::setMedia)
+            media.volume?.let(client::setMediaVolume)
             client.setScreen(screenStateFor(id))
             client.allowSound(soundAllowed)
             client.setPhotos(photosAllowed)
