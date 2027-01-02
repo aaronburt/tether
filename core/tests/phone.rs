@@ -1970,7 +1970,7 @@ fn sound_goes_only_to_a_desktop_that_plays_it_with_video_while_it_is_allowed_and
     assert!(channel.allow_sound(false).is_empty());
     assert!(send().is_empty());
     received(&mut session, &channel.allow_sound(true));
-    assert_eq!(send().len(), 1);
+    assert_eq!(received(&mut session, &send()).len(), 1);
 
     received(
         &mut session,
