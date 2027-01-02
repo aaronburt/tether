@@ -96,23 +96,15 @@ pub fn latency(milliseconds: Option<u64>) -> String {
     }
 }
 
-pub fn sync(view: &View, now: i64) -> (String, bool) {
-    let last = view
-        .last_sync
-        .map(|time| format!("Synced {}", when(time as i64, now)));
+pub fn sync_trouble(view: &View) -> Option<(&'static str, bool)> {
     if view.link != "secured" {
-        let status = status(view.link).to_string();
-        return (
-            last.map_or(status.clone(), |last| format!("{status} · {last}")),
-            false,
-        );
+        return None;
     }
     match view.sync {
-        SyncStatus::Syncing => ("Syncing…".into(), false),
-        SyncStatus::Unsupported => ("Update phone app to sync".into(), false),
-        SyncStatus::Unavailable => ("Check phone notification access".into(), true),
-        SyncStatus::TimedOut => ("Sync timed out".into(), true),
-        SyncStatus::Synced => (last.unwrap_or_default(), false),
+        SyncStatus::Syncing | SyncStatus::Synced => None,
+        SyncStatus::Unsupported => Some(("Update phone app to sync", false)),
+        SyncStatus::Unavailable => Some(("Check phone notification access", true)),
+        SyncStatus::TimedOut => Some(("Sync timed out", true)),
     }
 }
 
@@ -429,11 +421,15 @@ mod tests {
         assert_eq!(relay("offline"), "Can't reach your relay");
         assert!(!can_refresh(&view) && !can_share(&view));
         assert_eq!(unavailable(&view), "");
+        assert_eq!(sync_trouble(&view), None);
         assert_eq!(screen(&view).1, "Connect your phone to share its screen.");
         view.link = "secured";
         view.sync = SyncStatus::TimedOut;
         assert!(can_refresh(&view));
-        assert_eq!(sync(&view, 0), ("Sync timed out".into(), true));
+        assert_eq!(sync_trouble(&view), Some(("Sync timed out", true)));
+        view.sync = SyncStatus::Synced;
+        view.last_sync = Some(1);
+        assert_eq!(sync_trouble(&view), None);
         assert!(unavailable(&view).starts_with("Off or unavailable on your phone — location, "));
     }
 

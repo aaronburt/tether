@@ -33,7 +33,7 @@ the connection state alone.
   names and choices are saved for these rules.
 - **Refresh notifications** requests the current alerts from the phone. If the phone
   cannot answer, the PC keeps its current list. Check the connection details under
-  **Settings → Relay**.
+  **Settings → Relay**, which also shows the last sync.
 - Sidebar badges count unseen alerts and new missed calls in this session.
 
 Tether remembers the sidebar, both **View** choices and the size, position and
@@ -61,11 +61,11 @@ All are off by default.
 - A disconnect pop-up after 1, 2, 5, 10 or 30 minutes. Reconnecting cancels
   the pending alert. Muting or pausing pop-ups also silences phone alerts.
 
-**Privacy mode** hides message previews, caller names, numbers and the media player
-on this PC. The setting survives restarts. Search is cleared and paused. App names
-and times stay visible. This applies to new Windows pop-ups. Earlier pop-ups remain
-in Windows notification history. If you share your phone screen, its contents remain
-visible.
+**Privacy mode**, above Settings in the sidebar, hides message previews, caller
+names, numbers and the media player on this PC. The setting survives restarts.
+Search is cleared and paused. App names and times stay visible. This applies to
+new Windows pop-ups. Earlier pop-ups remain in Windows notification history. If
+you share your phone screen, its contents remain visible.
 
 ## Connection diagnostics
 

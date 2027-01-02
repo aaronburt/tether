@@ -44,6 +44,16 @@ try {
             $act = {
                 param($name)
                 switch ($name) {
+                    'search' {
+                        [void][Desktop]::SetForegroundWindow($window)
+                        Send-Keys '^f'
+                        Send-Keys 'zebra'
+                        [void](Find-Part $window '=No matching notifications')
+                    }
+                    'collapsed' {
+                        Write-Part $window 'search' ''
+                        [void](Find-Part $window '=Clear all')
+                    }
                     'call' { Send-Cue 'call' }
                     'reply' {
                         Send-Cue 'call-ends'
@@ -118,6 +128,7 @@ try {
             $steps = [ordered]@{
                 'notifications' = @()
                 'code-copied' = @('=Copy 482913')
+                'search' = @()
                 'collapsed' = @('PART_PaneToggleButton')
                 'call' = @('PART_PaneToggleButton')
                 'reply' = @()

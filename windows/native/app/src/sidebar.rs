@@ -68,6 +68,7 @@ impl Window {
                     self.sound(ctx, open),
                     self.media(ctx, open),
                     parts::divider(&self.p).margin(Thickness::new(0.0, 0.0, 0.0, 2.0)),
+                    self.privacy(ctx, open),
                     self.place(
                         ctx,
                         Section::Settings,
@@ -307,8 +308,83 @@ impl Window {
         id: &str,
         open: bool,
     ) -> View {
-        let p = &self.p;
         let current = self.section() == section;
+        let end = badge.map_or_else(parts::nothing, |badge| {
+            if open {
+                self.badge(&badge).into()
+            } else {
+                if badge.parse::<usize>().is_ok() {
+                    self.badge(&badge)
+                } else {
+                    Border::new()
+                        .width(8.0)
+                        .height(8.0)
+                        .corner_radius(4.0)
+                        .background(ThemeBrush::Accent)
+                }
+                .horizontal_alignment(HorizontalAlignment::Right)
+                .vertical_alignment(VerticalAlignment::Top)
+                .margin(2.0)
+                .into()
+            }
+        });
+        let button = self
+            .sidebar_row(
+                name,
+                parts::icon(glyph, 16.0, self.p.ink),
+                end,
+                (current, current),
+                open,
+            )
+            .automation_id(id)
+            .automation_name(name)
+            .on_click(ctx.message(Message::Go(section)));
+        if open {
+            button.into()
+        } else {
+            button.tooltip(name)
+        }
+    }
+
+    fn privacy(&self, ctx: &ViewContext<Self>, open: bool) -> View {
+        let on = self.private();
+        let (name, hint) = if on {
+            (
+                "Privacy mode is on",
+                "Show message previews, caller details and media",
+            )
+        } else {
+            (
+                "Privacy mode",
+                "Hide message previews, caller details and media",
+            )
+        };
+        let icon = if on {
+            parts::icon(glyphs::PRIVACY, 16.0, ThemeBrush::Accent)
+        } else {
+            parts::icon(glyphs::PRIVACY, 16.0, self.p.ink)
+        };
+        let end = parts::when(on && open, || parts::caption("On", self.p.ink).into());
+        self.sidebar_row("Privacy mode", icon, end, (false, on), open)
+            .automation_id("privacy")
+            .automation_name(name)
+            .on_click(ctx.message(Message::TogglePrivacy))
+            .tooltip(if open {
+                hint.to_owned()
+            } else {
+                format!("{name}. {hint}")
+            })
+    }
+
+    fn sidebar_row(
+        &self,
+        name: &str,
+        icon: FontIcon,
+        end: View,
+        (current, filled): (bool, bool),
+        open: bool,
+    ) -> Button {
+        let p = &self.p;
         let bar = Rectangle::new()
             .width(3.0)
             .height(16.0)
@@ -329,59 +405,29 @@ impl Window {
                 ])
                 .children((
                     bar,
-                    parts::icon(glyph, 16.0, p.ink),
+                    icon,
                     parts::line(name, p.ink)
                         .grid_column(1)
                         .margin(Thickness::new(4.0, 0.0, 8.0, 0.0))
                         .vertical_alignment(VerticalAlignment::Center),
-                    badge.as_ref().map_or_else(parts::nothing, |badge| {
-                        self.badge(badge)
-                            .grid_column(2)
-                            .vertical_alignment(VerticalAlignment::Center)
-                            .into()
-                    }),
+                    Border::new()
+                        .grid_column(2)
+                        .vertical_alignment(VerticalAlignment::Center)
+                        .content(end),
                 ))
                 .into()
         } else {
-            Grid::new()
-                .children((
-                    bar,
-                    parts::icon(glyph, 16.0, p.ink),
-                    badge.as_ref().map_or_else(parts::nothing, |badge| {
-                        if badge.parse::<usize>().is_ok() {
-                            self.badge(badge)
-                        } else {
-                            Border::new()
-                                .width(8.0)
-                                .height(8.0)
-                                .corner_radius(4.0)
-                                .background(ThemeBrush::Accent)
-                        }
-                        .horizontal_alignment(HorizontalAlignment::Right)
-                        .vertical_alignment(VerticalAlignment::Top)
-                        .margin(2.0)
-                        .into()
-                    }),
-                ))
-                .into()
+            Grid::new().children((bar, icon, end)).into()
         };
-        let button = parts::plain_button(Kind::Subtle, true)
-            .background(if current { p.sel } else { CLEAR })
+        parts::plain_button(Kind::Subtle, true)
+            .background(if filled { p.sel } else { CLEAR })
             .height(36.0)
             .margin(Thickness::xy(4.0, 2.0))
             .padding(0.0)
             .horizontal_alignment(HorizontalAlignment::Stretch)
             .horizontal_content_alignment(HorizontalAlignment::Stretch)
             .vertical_content_alignment(VerticalAlignment::Stretch)
-            .automation_id(id)
-            .automation_name(name)
-            .on_click(ctx.message(Message::Go(section)))
-            .content(content);
-        if open {
-            button.into()
-        } else {
-            button.tooltip(name)
-        }
+            .content(content)
     }
 
     fn badge(&self, value: &str) -> Border {

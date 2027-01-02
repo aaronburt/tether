@@ -8,9 +8,9 @@ maximized state on exit.
 
 ```
 +------------------------------------------------------------+
-| (=) (logo) Tether        [ Search ]          (privacy) _ x | 48px
+| (=) (logo) Tether                                      _ x | 48px
 +-------------------+----------------------------------------+
-| (o) Phone         | Page title                 actions     | 68px
+| (o) Phone         | Page title        [ Search ]  actions  | 68px
 |     Connected     |                                        |
 |     battery, wifi | cards, scroll                          |
 | Notifications     |                                        |
@@ -18,6 +18,7 @@ maximized state on exit.
 |                   |                                        |
 | Media player      |                                        |
 | ----------------- |                                        |
+| Privacy mode      |                                        |
 | Settings          |                                        |
 +-------------------+----------------------------------------+
   280px sidebar       the rest
@@ -30,7 +31,8 @@ page title. The setup screen has no sidebar: one 400px column, centred.
 | --- | --- |
 | Sidebar | 280px. In windows narrower than 1008px, or when collapsed, it is 48px with icons only. In a narrow window the title bar's button opens it over the content until you choose a page, click outside or press Esc |
 | Navigation item | 36px high, 16px symbol and label. The selected one has a fill and a 3px accent bar |
-| Settings | Always the last item of the sidebar, below a divider |
+| Privacy mode and Settings | Always the last two items of the sidebar, in that order, below a divider |
+| Search | In the page title's row on Notifications and Calls. 240px wide, down to 96px on Notifications when there is less room. At least 24px after the title |
 | Content area | Its own layer with a rounded top left corner. 24px side and bottom padding |
 | Cards | 4px corners, 1px edge, 16px side padding, 4px between cards of a group |
 | Map and live screen | 8px corners, fills the content area |

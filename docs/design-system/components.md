@@ -39,12 +39,13 @@ and the dialog are WinUI's own, with its hover, pressed, focus and disabled look
 | Accent button | The one main action of a page, such as Ring phone, Start, Send to phone or Continue | When disabled, the label says what is happening, such as "Connecting" |
 | Standard button | Every other action with a label, such as Clear all, Refresh, Stop or Unpair | "Unpairing", "Checking" |
 | Symbol button | 32px, no edge until hover. Each has a tooltip and an accessible name | A fill and the accent colour mark one that is on |
-| Title bar | Sidebar button, logo, name, search on Notifications and Calls, privacy | Ctrl+F goes to the search |
-| Navigation item | Symbol and label in a list below the phone, Settings at the foot | Selected: fill and accent bar. Badges count unread notifications, missed calls and unread shared items, and mark a live screen. With icons only, a badge sits on the icon |
+| Title bar | Sidebar button, logo and name | The sidebar button is hidden during setup |
+| Search | Field in the page title's row on Notifications and Calls | Ctrl+F goes to it. Disabled in privacy mode |
+| Navigation item | Symbol and label in a list below the phone, Privacy mode and Settings at the foot | Selected: fill and accent bar. Badges count unread notifications, missed calls and unread shared items, and mark a live screen. With icons only, a badge sits on the icon |
 | Phone | 40px round avatar with a status dot, phone name and "Connected", then battery, power and network | Without live status, show connection state and detail. Clicking it opens or leaves Settings |
 | Battery | The fill follows the percentage. A dash indicates an unavailable reading | Charging and full colour the icon green. Otherwise 20% or less uses the warning colour |
 | Media player | Card with artwork or a music symbol, track and artist, volume and transport buttons | Unsupported actions are disabled. With icons only, it leaves play or pause. Privacy mode hides it |
-| Privacy mode | Title bar button with a crossed eye | Masks notification content and callers on this PC, clears and pauses search |
+| Privacy mode | Sidebar row with a crossed eye, above Settings. When on: accent colour symbol, fill and "On" | Masks notification content and callers on this PC, clears and pauses search |
 | App group | 20px logo or initial, name, count and a chevron above its cards | Hover or focus reveals options and "Clear on PC and phone" |
 | Notification card | Title and time, then the selectable text. Without a title, the text starts the card. Ungrouped cards show the app above | Hover or focus puts reply, options and dismiss where the time is |
 | View menu | Group by app, Compact rows | A tick marks each that is on |
