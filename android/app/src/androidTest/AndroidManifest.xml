@@ -14,6 +14,10 @@
             android:exported="true"
             android:foregroundServiceType="shortService" />
         <service
+            android:name="dev.tether.app.TonePlayer"
+            android:exported="true"
+            android:foregroundServiceType="shortService" />
+        <service
             android:name="dev.tether.app.AppCaller"
             android:exported="true"
             android:foregroundServiceType="shortService" />

@@ -175,6 +175,14 @@ turned_twice screen_video "$work/desktop-a.log"
 turned_twice screen_frame "$work/desktop-b.log"
 if grep -q '^screen_frame ' "$work/desktop-a.log"; then exit 1; fi
 if grep -q '^screen_video ' "$work/desktop-b.log"; then exit 1; fi
+if grep -q '^sound [0-9]' "$work/desktop-b.log"; then exit 1; fi
+if grep -q '^sound allowed' "$work/desktop-b.log"; then exit 1; fi
+grep -q '^sound allowed=true$' "$work/desktop-a.log"
+adb logcat -d -v raw -s TetherSoundData:I | grep '^sound played aloud'
+adb logcat -d -v raw -s TetherSoundData:I | grep '^sound at volume 0'
+messages=$(grep -c '^sound 2 packets$' "$work/desktop-a.log")
+echo "desktop a received $messages sound messages"
+test "$messages" -ge 100
 echo "desktop a saw $(grep -c '^screen_video ' "$work/desktop-a.log") video frames, desktop b $(grep -c '^screen_frame ' "$work/desktop-b.log") pictures"
 
 grep -q 'altered one frame' "$work/recorder.log"
@@ -182,7 +190,7 @@ cat "$work"/desktop-*.log | grep -q 'could not be decrypted'
 
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 grep -q "$(hex '"type":"join"')" "$work/recording"
-for phrase in tether-secret-phrase tether-e2e 'Are you free later' 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors media.state media.control tether-e2e-track phone.status phone-status phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.video screen.seen screen.refresh screen-video screen.control screen-typing can_control call.state call.control can_silence 5550101 5550102 photos.state photos.pull photos.item photos.complete photos.get photos.chunk tether-e2e-photo text.send text.shared text.received text.state share-text file.state file.offer file.get file.chunk file.digest file.end tether-e2e-from-phone tether-e2e-from-desktop 555-0199; do
+for phrase in tether-secret-phrase tether-e2e 'Are you free later' 'Tether test' notification.posted notifications.pull notifications.item notifications.complete app.icon call.logged phone.colors media.state media.control tether-e2e-track phone.status phone-status phone.find phone.ring phone.locate phone.location dnd.set dnd.state can_turn_off screen.start screen.stop screen.state screen.frame screen.video screen.seen screen.refresh screen-video screen-sound sound.state sound.packets screen.control screen-typing can_control call.state call.control can_silence 5550101 5550102 photos.state photos.pull photos.item photos.complete photos.get photos.chunk tether-e2e-photo text.send text.shared text.received text.state share-text file.state file.offer file.get file.chunk file.digest file.end tether-e2e-from-phone tether-e2e-from-desktop 555-0199; do
     if grep -q "$(hex "$phrase")" "$work/recording"; then
         echo "found '$phrase' in the clear"
         exit 1

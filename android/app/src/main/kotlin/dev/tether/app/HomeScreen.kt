@@ -157,6 +157,14 @@ fun HomeScreen(
             }
         }
     }
+    var shareSound by remember { mutableStateOf(app.choices.shareSound) }
+    var askedSoundAt by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(resumed, access.soundAccess) {
+        shareSound = app.choices.shareSound
+        if (access.soundAccess) askedSoundAt = -1
+    }
+    val soundEnabled = shareSound && access.soundAccess
+    val soundDenied = askedSoundAt >= 0 && resumed > askedSoundAt && !access.soundAccess
     var allowScreenControl by remember { mutableStateOf(app.choices.allowScreenControl) }
     var askedScreenControlAt by rememberSaveable { mutableIntStateOf(-1) }
     LaunchedEffect(resumed, access.screenControlAccess) {
@@ -492,6 +500,32 @@ fun HomeScreen(
                     sharingLive = false
                 }
             }
+            SwitchRow(
+                title = "Share phone sound",
+                summary = when {
+                    soundEnabled && !allowScreen -> "Turn on Allow screen sharing to use sound"
+                    soundEnabled ->
+                        "While you share your screen, music, videos and games also play on the PC"
+
+                    access.soundAccess -> "Off. A PC sees your screen without sound"
+                    else ->
+                        "Off. Android asks to record audio for this. Tether never uses the microphone"
+                },
+                enabled = soundEnabled,
+                denied = soundDenied,
+                openAppInfo = access.openAppInfo,
+                onToggle = { enabled ->
+                    if (enabled && !access.soundAccess) {
+                        askedSoundAt = resumed
+                        access.askSound()
+                    } else {
+                        app.choices.shareSound = enabled
+                        shareSound = enabled
+                        askedSoundAt = -1
+                        LinkService.refresh(context)
+                    }
+                },
+            )
             SwitchRow(
                 title = "Allow screen control",
                 summary = when {

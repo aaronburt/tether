@@ -58,6 +58,15 @@ It needs **Allow screen control** on the phone and Android 13 or later. You cann
 type into Tether itself. For languages that build characters in a pop-up, such as
 Chinese or Japanese, paste the text instead. The previous app cannot type.
 
+## Hear the phone
+
+Turn on [Share phone sound](../../android/README.md#phone-sound) on the phone, and
+its music, videos and games play on this PC while you watch its screen. The
+speaker button above the picture mutes and unmutes them on this PC only. A
+crossed-out speaker that says **Phone sound is off** means the switch on the phone
+is off. The sound uses the default output of Windows and has its own slider in the
+volume mixer, under Tether. The previous app plays no sound.
+
 ## Send and receive files
 
 On **Links, text and files**, press **Send files** or drop files anywhere on the
@@ -115,6 +124,13 @@ the app looks for it at start and gets separate pictures without it. Never impor
 `mfplat.dll` directly: those editions could not start the app at all.
 `stage/src/screen.h264` is a generated one-second recording that the pretend phone
 sends and the decoder's tests play.
+
+Phone sound arrives as AAC. `app/src/sound.rs` decodes it with Windows, through
+`app/src/media.rs` like the video, and plays it on the default output.
+`engine/src/ui/sound.rs` decides how much to keep in hand and when to skip.
+`stage/src/sound.aac` is a generated half-second tone for the pretend phone and the
+tests. GitHub's Windows machines may have no sound output, so playing through real
+speakers has to be tried by hand.
 
 ## Build and run
 

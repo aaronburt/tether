@@ -149,6 +149,8 @@ types except `file.state` are the only ones that both sides may send.
 | `screen.video` | Phone to desktop | `frame_id`, `chunk`, `total`, `width`, `height`, `key`, `data` (base64 H.264, at most 45 KiB decoded) |
 | `screen.seen` | Desktop to phone | `frame_id` |
 | `screen.refresh` | Desktop to phone | |
+| `sound.state` | Phone to desktop | `allowed` (boolean) |
+| `sound.packets` | Phone to desktop | `packets`, 1–4 AAC packets (base64, 1–1,536 bytes each decoded) |
 | `screen.control` | Desktop to phone | `control` (`tap`, `swipe`, `back`, `home`, `recents`, `text` or `key`) |
 | `photos.state` | Phone to desktop | `available` |
 | `photos.pull` | Desktop to phone | |
@@ -528,6 +530,30 @@ Windows has no H.264 decoder, as in the N editions without the media pack. If
 Windows cannot play what a phone sends, the app reconnects without
 `"screen-video"` and says so.
 
+### Phone sound
+
+While the screen is shared as video, the PC can also play what the phone plays.
+It is negotiated as `"screen-sound"`, needs `"screen"` and `"screen-video"`, and
+is sent only while **Share phone sound** is on, which is off by default.
+
+- The sound is AAC-LC, always 48 kHz stereo at 128 kbit/s with 1,024 samples in a
+  packet, so no format is sent. Two packets travel together every 43 ms, which
+  adds 24 frames a second to the 30 to 40 that video takes.
+- `sound.state` says whether the phone shares its sound. It follows the
+  `welcome` and every change of the switch. It does not say that something is
+  playing.
+- `sound.packets` carries 1 to 4 packets. The phone sends it only while the
+  screen is live, and the desktop ignores it otherwise. Both messages are never
+  acknowledged with `ack`, resent or stored, and need no relay change.
+- After half a second of silence the phone sends nothing. It also drops sound
+  while video waits for a slow link or the connection has more than 128 KiB to
+  send, so sound stays with the picture instead of falling behind.
+- The PC keeps 40 to 160 ms of sound in hand to cover uneven delivery, and skips
+  ahead when it falls behind. It gives the speaker back after 2 seconds without
+  sound. Mute is local to the PC, and the phone is not told.
+- The phone goes on playing the sound itself. Sound comes only with video, never
+  with separate pictures.
+
 ## Links and text
 
 Short text and links go between the phone and a paired PC, negotiated on every
@@ -636,7 +662,7 @@ otherwise ignore it, so they keep the features they had. An older phone sends on
 Screen sharing (milestone 5) uses this same WebSocket layer with no relay
 changes. Pictures are throttled to 80 chunks per second (120 burst) and dropped
 whole when behind. Video is paced by what the desktop has seen, and takes 30 to 40
-of the 100 frames a second. [File transfer](#file-transfer) (milestone 6) uses it
+of the 100 frames a second, and phone sound another 24. [File transfer](#file-transfer) (milestone 6) uses it
 too, also with no relay changes.
 
 ## Android limits
@@ -672,6 +698,12 @@ too, also with no relay changes.
   (milestone 5). Optional screen control uses `BIND_ACCESSIBILITY_SERVICE` with
   `canPerformGestures="true"` and never reads window contents. Typing from the PC
   needs Android 13.
+- [Capturing what other apps play](https://developer.android.com/media/platform/av-capture)
+  uses the same approval as screen sharing and also needs the permission to
+  record audio. Tether never opens the microphone. Android gives it media, games
+  and sound with no stated use. Calls, alarms and notification sounds are left
+  out, and so is any app that forbids capture, as protected video and music
+  often do.
 - Google's [developer verification](https://www.heise.de/en/news/Starting-January-2027-Google-expands-Android-developer-verification-worldwide-11534186.html)
   starts rolling out worldwide in January 2027. A limited distribution account
   covers small hobby sharing, and installs over ADB still work.
