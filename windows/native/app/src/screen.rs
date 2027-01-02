@@ -7,7 +7,7 @@ use std::{
 
 use tether_core::{MAX_SHARED_TEXT, ScreenControl, ScreenKey, ScreenStatus};
 use tether_native_engine::{
-    self as engine, ScreenFrameEvent,
+    self as engine, ScreenFrameEvent, SoundView,
     ui::{
         text,
         typing::Typing,
@@ -54,6 +54,7 @@ pub enum Viewing {
     Focus(bool),
     FullScreen(bool),
     Pin,
+    Mute,
 }
 
 struct Press {
@@ -488,6 +489,11 @@ impl Window {
                     self.viewer.pinned = pinned;
                 }
             }
+            Viewing::Mute => {
+                let muted = self.state.screen.sound != SoundView::Muted;
+                let done = engine::mute_sound(self.app(), muted);
+                self.run(done);
+            }
         }
     }
 
@@ -799,6 +805,13 @@ impl Window {
                 .on_click(tell(act))
                 .tooltip(hint)
         };
+        let (glyph, sound, muted) = match screen.sound {
+            SoundView::On => (glyphs::VOLUME_UP, "Mute phone sound", false),
+            SoundView::Muted => (glyphs::VOLUME_OFF, "Unmute phone sound", true),
+            SoundView::Off | SoundView::Unavailable => {
+                (glyphs::VOLUME_OFF, "Phone sound is off", false)
+            }
+        };
         let full = viewer.full.is_some();
         self.header_with(
             None,
@@ -812,15 +825,17 @@ impl Window {
                     .into(),
                 parts::when(ready, || {
                     parts::across(4.0)
-                        .children((
-                            toggle(
+                        .children(parts::shown([
+                            (screen.sound != SoundView::Unavailable)
+                                .then(|| toggle(glyph, sound, sound, muted, Viewing::Mute)),
+                            Some(toggle(
                                 glyphs::TACK,
                                 "Always on top",
                                 "Always on top",
                                 viewer.pinned,
                                 Viewing::Pin,
-                            ),
-                            if full {
+                            )),
+                            Some(if full {
                                 toggle(
                                     glyphs::RESTORE,
                                     "Exit full screen",
@@ -836,8 +851,8 @@ impl Window {
                                     false,
                                     Viewing::FullScreen(true),
                                 )
-                            },
-                        ))
+                            }),
+                        ]))
                         .into()
                 }),
                 StackPanel::new()

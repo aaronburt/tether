@@ -1,6 +1,6 @@
 use std::{path::PathBuf, rc::Rc};
 
-use tether_native_engine::{self as engine, Event, Release, tray};
+use tether_native_engine::{self as engine, Event, Players, Release, tray};
 use windows_reactor::{
     Application, ApplicationContext, ApplicationView, ApplicationViewContext, Key, Menu, MenuItem,
     NotifyIcon,
@@ -9,7 +9,7 @@ use windows_reactor::{
 use crate::{
     Start,
     bridge::{self, Signal},
-    video,
+    sound, video,
     window::{Input, Session, Window},
 };
 
@@ -46,7 +46,10 @@ impl Application for Tray {
             input.identity.clone(),
             RELEASE,
             Some(&input.icon),
-            video::player(),
+            Players {
+                video: video::player(),
+                sound: sound::speaker(),
+            },
             bridge::deliver,
         );
         if !input.hidden {

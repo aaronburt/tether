@@ -7,6 +7,7 @@ mod find;
 #[allow(dead_code)]
 mod glyphs;
 mod inbox;
+mod media;
 mod pairing;
 mod parts;
 mod photos;
@@ -14,6 +15,7 @@ mod screen;
 mod settings;
 mod shared;
 mod sidebar;
+mod sound;
 mod theme;
 mod tray;
 mod video;
