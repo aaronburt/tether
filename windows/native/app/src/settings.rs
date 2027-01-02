@@ -442,18 +442,17 @@ impl Window {
     fn battery_rows(&self, ctx: &ViewContext<Self>) -> View {
         let alerts = self.state.preferences.alerts;
         let tick = |level: &str, when: &str, on: bool, change: fn(&mut AlertSettings, bool)| {
-            CheckBox::new()
+            let choice = CheckBox::new()
                 .is_checked(Some(on))
                 .min_width(0.0)
-                .min_height(44.0)
                 .automation_name(format!("Battery alert at {level}"))
                 .on_is_checked_changed(ctx.callback(move |checked: Option<bool>| {
                     let mut next = alerts;
                     change(&mut next, checked == Some(true));
                     Message::Setting(Setting::Alerts(next))
                 }))
-                .content(parts::words(&format!("At {level} when {when}")))
-                .into()
+                .content(format!("At {level} when {when}").as_str());
+            self.inside(choice, parts::nothing())
         };
         let chosen: Vec<&str> = [
             (alerts.low, "15%"),

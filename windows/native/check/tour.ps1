@@ -82,6 +82,10 @@ try {
                         Assert-Typed "pasted`ntext"
                         [void](Find-Part $window '=Typing on')
                     }
+                    'small' {
+                        [void][Desktop]::SetWindowPos($window, [IntPtr]::Zero, 0, 0, 780, 540, 0x0006)
+                        Start-Sleep -Seconds 1
+                    }
                     'startup' { Show-Part $window 'autostart' }
                 }
             }
@@ -108,6 +112,8 @@ try {
                 'settings' = @('nav-settings')
                 'startup' = @()
                 'unpair' = @('unpair')
+                'small' = @('CloseButton', 'nav-home')
+                'small-sidebar' = @('PART_PaneToggleButton')
             }
             foreach ($name in $steps.Keys) {
                 try {
@@ -133,7 +139,6 @@ try {
                     Save-Screen "$Out/$name-$look-failed.png"
                 }
             }
-            Press-Part $window 'CloseButton'
             $results += Measure-App 'native' "every screen seen, $look" $process
             [void][Desktop]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
             Start-Sleep -Seconds 5

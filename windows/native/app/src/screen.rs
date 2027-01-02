@@ -878,21 +878,27 @@ impl Window {
     pub fn screen(&self, ctx: &ViewContext<Self>) -> View {
         let ready = self.live() && self.viewer.showing().is_some();
         let full = self.viewer.full.is_some();
-        let viewer = if ready {
-            let content = Grid::new()
-                .rows([GridLength::STAR, GridLength::Auto])
-                .children((
-                    self.clip(self.frames(ctx, self.stage(BAR))),
-                    self.screen_bar(ctx),
-                ));
-            if full {
-                content.into()
-            } else {
-                self.framed(content.into())
-            }
-        } else {
-            self.screen_invitation()
+        let content = Grid::new()
+            .rows([GridLength::STAR, GridLength::Auto])
+            .children((
+                self.clip(self.frames(ctx, self.stage(BAR))),
+                parts::when(ready, || self.screen_bar(ctx)),
+            ));
+        let frame = match (full, ready) {
+            (true, _) => self
+                .frame()
+                .margin(0.0)
+                .corner_radius(0.0)
+                .border_thickness(0.0),
+            (_, true) => self.frame(),
+            _ => self.frame().background(CLEAR).border_brush(CLEAR),
         };
+        let viewer = Grid::new()
+            .children((
+                frame.content(content),
+                parts::when(!ready, || self.screen_invitation()),
+            ))
+            .into();
         self.sheet(
             parts::when(!full, || self.screen_header(ctx, ready)),
             parts::nothing(),

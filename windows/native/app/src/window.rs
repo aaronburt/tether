@@ -387,7 +387,7 @@ impl Window {
             .into()
     }
 
-    pub fn framed(&self, content: View) -> View {
+    pub fn frame(&self) -> Border {
         parts::card(&self.p)
             .background(self.p.bg)
             .corner_radius(8.0)
@@ -397,8 +397,6 @@ impl Window {
                 self.side(),
                 BELOW_CONTENT,
             ))
-            .content(content)
-            .into()
     }
 
     pub fn sheet(&self, header: View, tools: impl Into<View>, list: View) -> View {

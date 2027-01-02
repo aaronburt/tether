@@ -313,6 +313,6 @@ impl Window {
                 ),
             ],
         );
-        self.sheet(header, parts::nothing(), self.framed(map.into()))
+        self.sheet(header, parts::nothing(), self.frame().content(map).into())
     }
 }
