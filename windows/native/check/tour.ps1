@@ -196,8 +196,8 @@ try {
                 'licence' = @('=Licence of Snow')
                 'unpair' = @('credits-back', 'unpair')
                 'small' = @('CloseButton', 'nav-home')
-                'small-sidebar' = @('PART_PaneToggleButton')
-                'small-player' = @('=Open player')
+                'small-player' = @('PART_PaneToggleButton', '=Open player')
+                'small-sidebar' = @('=Close player', 'PART_PaneToggleButton')
             }
             foreach ($name in $steps.Keys) {
                 try {
