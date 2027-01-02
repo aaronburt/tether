@@ -805,13 +805,20 @@ impl Window {
                 .on_click(tell(act))
                 .tooltip(hint)
         };
-        let (glyph, sound, muted) = match screen.sound {
-            SoundView::On => (glyphs::VOLUME_UP, "Mute phone sound", false),
-            SoundView::Muted => (glyphs::VOLUME_OFF, "Unmute phone sound", true),
-            SoundView::Off | SoundView::Unavailable => {
-                (glyphs::VOLUME_OFF, "Phone sound is off", false)
-            }
+        let (glyph, sound, hint) = match screen.sound {
+            SoundView::On => (glyphs::VOLUME_UP, "Mute phone sound", "Mute on this PC"),
+            SoundView::Muted => (
+                glyphs::VOLUME_OFF,
+                "Unmute phone sound",
+                "Unmute on this PC",
+            ),
+            SoundView::Off | SoundView::Unavailable => (
+                glyphs::VOLUME_OFF,
+                "Phone sound is off",
+                "Turn on Share phone sound on your phone",
+            ),
         };
+        let muted = screen.sound == SoundView::Muted;
         let full = viewer.full.is_some();
         self.header_with(
             None,
@@ -827,7 +834,7 @@ impl Window {
                     parts::across(4.0)
                         .children(parts::shown([
                             (screen.sound != SoundView::Unavailable)
-                                .then(|| toggle(glyph, sound, sound, muted, Viewing::Mute)),
+                                .then(|| toggle(glyph, sound, hint, muted, Viewing::Mute)),
                             Some(toggle(
                                 glyphs::TACK,
                                 "Always on top",
