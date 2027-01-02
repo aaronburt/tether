@@ -1,4 +1,4 @@
-use crate::Pairing;
+use serde::{Serialize, de::DeserializeOwned};
 
 pub struct Vault {
     service: String,
@@ -11,7 +11,7 @@ impl Vault {
         }
     }
 
-    pub fn load(&self) -> Result<Option<Pairing>, String> {
+    pub fn load<T: DeserializeOwned>(&self) -> Result<Option<T>, String> {
         self.read()?
             .map(|text| {
                 serde_json::from_str(&text).map_err(|_| "the saved pairing is damaged".into())
@@ -19,7 +19,7 @@ impl Vault {
             .transpose()
     }
 
-    pub fn save(&self, pairing: &Pairing) -> Result<(), String> {
+    pub fn save<T: Serialize>(&self, pairing: &T) -> Result<(), String> {
         self.write(&serde_json::to_string(pairing).map_err(|error| error.to_string())?)
     }
 

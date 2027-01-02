@@ -289,10 +289,14 @@ impl Phone {
         &mut self,
         mut cues: broadcast::Receiver<Cue>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let (mut socket, _) = connect_async(self.channel.relay_url()).await?;
-        socket
-            .send(Frame::text(self.channel.join_request()))
-            .await?;
+        let (mut socket, _) = connect_async(self.channel.addresses().remove(0)).await?;
+        for step in self.channel.opened() {
+            match step {
+                Step::Join { request } => socket.send(Frame::text(request)).await?,
+                Step::Send { frame } => socket.send(Frame::binary(frame)).await?,
+                _ => {}
+            }
+        }
         let mut beat = interval(PICTURE_EVERY);
         beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut tune = interval(sound::MESSAGE_EVERY);

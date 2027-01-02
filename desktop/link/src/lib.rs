@@ -1,5 +1,6 @@
 mod clipboard;
 mod desktop;
+mod direct;
 mod files;
 mod pairing;
 mod phone;
@@ -12,9 +13,10 @@ mod video;
 
 pub use clipboard::{ClipboardCommand, ClipboardUpdate};
 pub use desktop::{
-    Extras, FindCommand, ReplyCommand, Status, Timing, Update, run, run_service, run_with_extras,
-    run_with_notification_refresh,
+    Extras, FindCommand, ReplyCommand, Status, Timing, Update, run, run_direct, run_service,
+    run_with_extras, run_with_notification_refresh,
 };
+pub use direct::DirectPairing;
 pub use files::{FileAccess, FileCommand, FileUpdate, safe_file_name};
 pub use pairing::Pairing;
 pub use phone::TestPhone;

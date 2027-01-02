@@ -93,10 +93,14 @@ impl Pocket {
     }
 
     async fn link(&mut self, asks: &mut mpsc::Receiver<Ask>) {
-        let Ok((mut socket, _)) = connect_async(self.channel.relay_url()).await else {
+        let Ok((mut socket, _)) = connect_async(self.channel.addresses().remove(0)).await else {
             return;
         };
-        let _ = socket.send(Frame::text(self.channel.join_request())).await;
+        for step in self.channel.opened() {
+            if let Step::Join { request } = step {
+                let _ = socket.send(Frame::text(request)).await;
+            }
+        }
         loop {
             let steps = tokio::select! {
                 Some(ask) = asks.recv() => ask(&self.channel),

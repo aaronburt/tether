@@ -100,21 +100,21 @@ impl Phone {
     async fn connect(code: String) -> Self {
         let keys = generate_phone_keys().unwrap();
         let channel = PhoneChannel::new(code, keys.private_key, keys.public_key).unwrap();
-        let (mut socket, _) = connect_async(channel.relay_url()).await.unwrap();
-        socket
-            .send(Frame::text(channel.join_request()))
-            .await
-            .unwrap();
-        Self {
+        let (socket, _) = connect_async(channel.addresses().remove(0)).await.unwrap();
+        let opening = channel.opened();
+        let mut phone = Self {
             channel,
             socket,
             steps: Vec::new(),
-        }
+        };
+        phone.perform(opening).await;
+        phone
     }
 
     async fn perform(&mut self, steps: Vec<Step>) {
         for step in steps {
             match step {
+                Step::Join { request } => self.socket.send(Frame::text(request)).await.unwrap(),
                 Step::Send { frame } => self.socket.send(Frame::binary(frame)).await.unwrap(),
                 other => self.steps.push(other),
             }

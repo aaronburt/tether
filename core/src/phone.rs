@@ -10,11 +10,12 @@ use crate::{
     MAX_NOTIFICATIONS, MAX_PHOTO_BYTES, MAX_PHOTOS, MAX_SCREEN_CHUNK, MAX_SCREEN_CHUNKS,
     MAX_SCREEN_DIMENSION, MAX_SCREEN_FRAME_BYTES, MEDIA, MediaAction, MediaState, Message,
     MessageId, NAME_PREFIX, NOTIFICATION_PULL, Notification, NotificationRef, PHONE_SOUND,
-    PHONE_STATUS, PHOTO_CHUNK, PHOTOS, PROTOCOL_VERSION, PairingCode, PhoneStatus, Photo,
-    PublicKey, REPLY, RING, Refusal, RelayEvent, ReplyResult, Role, SCREEN, SCREEN_CONTROL,
-    SCREEN_SOUND, SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenFrameChunk,
-    ScreenState, ScreenStatus, ScreenVideoChunk, Secret, Session,
+    PHONE_STATUS, PHOTO_CHUNK, PHOTOS, PROTOCOL_VERSION, PhoneStatus, Photo, PublicKey, REPLY,
+    RING, Refusal, RelayEvent, ReplyResult, Role, SCREEN, SCREEN_CONTROL, SCREEN_SOUND,
+    SCREEN_TYPING, SCREEN_VIDEO, SHARE_TEXT, ScreenControl, ScreenFrameChunk, ScreenState,
+    ScreenStatus, ScreenVideoChunk, Secret, Session,
     message::{JPEG_SOI, MAX_KEY, starts_video},
+    pairing::ScannedCode,
     phone_clipboard::PhoneClipboard,
     phone_files::PhoneFiles,
 };
@@ -31,8 +32,9 @@ pub struct PhoneKeys {
 
 #[derive(Debug, uniffi::Record)]
 pub struct DesktopSummary {
-    pub relay: String,
     pub fingerprint: String,
+    pub direct: bool,
+    pub needs_local_network: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -44,6 +46,9 @@ pub enum LinkState {
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
 pub enum Step {
+    Join {
+        request: String,
+    },
     Send {
         frame: Vec<u8>,
     },
@@ -153,13 +158,14 @@ pub fn generate_phone_keys() -> Result<PhoneKeys, Error> {
 
 #[uniffi::export]
 pub fn read_pairing_code(code: String) -> Result<DesktopSummary, Error> {
-    let code = PairingCode::parse(&code)?;
+    let code = ScannedCode::parse(&code)?;
     Ok(DesktopSummary {
-        relay: code.relay,
-        fingerprint: code.desktop_key.as_bytes()[..4]
+        fingerprint: code.desktop_key().as_bytes()[..4]
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect(),
+        direct: matches!(code, ScannedCode::Direct(_)),
+        needs_local_network: code.needs_local_network(),
     })
 }
 
@@ -482,7 +488,7 @@ fn secure(
 
 #[derive(uniffi::Object)]
 pub struct PhoneChannel {
-    code: PairingCode,
+    code: ScannedCode,
     keys: KeyPair,
     state: Mutex<State>,
 }
@@ -506,7 +512,7 @@ impl PhoneChannel {
         public_key: Vec<u8>,
     ) -> Result<Arc<Self>, Error> {
         Ok(Arc::new(Self {
-            code: PairingCode::parse(&code)?,
+            code: ScannedCode::parse(&code)?,
             keys: KeyPair::from_parts(
                 Secret::from_bytes(bytes(private_key)?),
                 PublicKey::from_bytes(bytes(public_key)?),
@@ -562,22 +568,31 @@ impl PhoneChannel {
         }))
     }
 
-    pub fn relay_url(&self) -> String {
-        self.code.relay.clone()
+    pub fn addresses(&self) -> Vec<String> {
+        self.code.urls()
     }
 
-    pub fn join_request(&self) -> String {
+    pub fn opened(&self) -> Vec<Step> {
         self.state().link = Link::Idle;
-        serde_json::to_string(&ClientRequest::Join {
-            version: PROTOCOL_VERSION,
-            role: Role::Phone,
-            channel: self.code.channel,
-            token: self.code.token.clone(),
-        })
-        .expect("plain struct")
+        match &self.code {
+            ScannedCode::Relay(code) => {
+                let request = serde_json::to_string(&ClientRequest::Join {
+                    version: PROTOCOL_VERSION,
+                    role: Role::Phone,
+                    channel: code.channel,
+                    token: code.token.clone(),
+                })
+                .expect("plain struct");
+                vec![Step::Join { request }]
+            }
+            ScannedCode::Direct(_) => self.greet(),
+        }
     }
 
     pub fn received_text(&self, text: String) -> Vec<Step> {
+        if matches!(self.code, ScannedCode::Direct(_)) {
+            return vec![Step::Reconnect];
+        }
         match serde_json::from_str(&text) {
             Ok(RelayEvent::Joined { peer_present: true } | RelayEvent::Peer { present: true }) => {
                 self.greet()
@@ -1697,9 +1712,9 @@ impl PhoneChannel {
     fn greet(&self) -> Vec<Step> {
         let started = Initiator::start(
             &self.keys,
-            &self.code.desktop_key,
-            &self.code.psk,
-            &self.code.channel,
+            self.code.desktop_key(),
+            self.code.psk(),
+            self.code.channel(),
         );
         match started {
             Ok((initiator, first)) => {

@@ -264,12 +264,10 @@ struct Handset {
 
 impl Handset {
     async fn connect(channel: Arc<PhoneChannel>) -> Self {
-        let (mut socket, _) = connect_async(channel.relay_url()).await.unwrap();
-        socket
-            .send(Frame::text(channel.join_request()))
-            .await
-            .unwrap();
+        let (socket, _) = connect_async(channel.addresses().remove(0)).await.unwrap();
         let mut handset = Self { socket, channel };
+        let steps = handset.channel.opened();
+        handset.perform(&steps).await;
         loop {
             if handset.turn().await.contains(&Step::Changed {
                 state: LinkState::Secured,
@@ -294,6 +292,11 @@ impl Handset {
     async fn perform(&mut self, steps: &[Step]) {
         for step in steps {
             match step {
+                Step::Join { request } => self
+                    .socket
+                    .send(Frame::text(request.clone()))
+                    .await
+                    .unwrap(),
                 Step::Send { frame } => self
                     .socket
                     .send(Frame::binary(frame.clone()))
